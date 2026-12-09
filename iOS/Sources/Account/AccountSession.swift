@@ -66,6 +66,42 @@ final class AccountSession {
         } catch { show(error) }
     }
 
+    /// 写入测试：把词书里的第一个 topic 标记为已学，然后立刻回读计划对比。
+    /// 一次只提交一个词，失败也不会污染整组进度。
+    private(set) var writeReport: String?
+
+    func submitFirstTopic() async {
+        guard signedIn, !busy, let plan, plan.bookId != 0 else { return }
+        guard let topic = plan.topics.first else {
+            writeReport = "词书里没有可提交的 topic。"
+            return
+        }
+        busy = true
+        defer { busy = false }
+        let before = plan.book?.learning
+        let day = Self.studyDayNumber(plan.studyDay(at: .now))
+        do {
+            _ = try await client.write(.submitStudyRecord(
+                book: plan.bookId, topics: [topic], stage: 50_000, studyDay: day
+            ))
+            await loadPlan()
+            let after = self.plan?.book?.learning
+            writeReport = """
+            已提交 topic \(topic)（book \(plan.bookId)，study_day \(day)）
+            新学 \(before?.done ?? -1)/\(before?.total ?? -1) → \(after?.done ?? -1)/\(after?.total ?? -1)
+            """
+        } catch {
+            writeReport = "提交失败：\(error.localizedDescription)"
+        }
+    }
+
+    private static func studyDayNumber(_ day: Date) -> Int32 {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .autoupdatingCurrent
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        return Int32((parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0))
+    }
+
     func signOut() {
         guard !busy else { return }
         clearAccount()

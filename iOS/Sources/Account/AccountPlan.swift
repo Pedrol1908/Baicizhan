@@ -17,6 +17,10 @@ struct AccountBook: Sendable {
 struct AccountPlan: Sendable {
     let book: AccountBook?
     let readAt: Date
+    /// 写入测试需要的服务端标识：词书 id、学习记录版本、词书内的 topic 序列。
+    var bookId: Int32 = 0
+    var recordVersion: Int64 = 0
+    var topics: [Int32] = []
 
     func studyDay(at localTime: Date, calendar: Calendar = .autoupdatingCurrent) -> Date {
         // Advance the server clock by the elapsed time since this snapshot was read.
@@ -74,7 +78,9 @@ struct AccountPlanReader {
                                 today: year * 10_000 + month * 100 + day, size: size)
         let book = AccountBook(title: try info.field(2).text, dailyNew: dailyNew, groupSize: size,
                                learning: counts.learning, review: counts.review, studyDay: serverDate)
-        return AccountPlan(book: book, readAt: .now)
+        return AccountPlan(book: book, readAt: .now, bookId: currentID,
+                           recordVersion: Int64(version),
+                           topics: roadmap.compactMap { Int32(exactly: $0) })
     }
 
     private func bookID(_ value: PlanValue) throws -> Int32 {

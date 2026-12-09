@@ -50,6 +50,56 @@ enum PlanQuery: Equatable, Sendable {
     }
 }
 
+/// The only write the account screen may issue: mark topics of one book as studied.
+/// Field numbers come from the app's Thrift IDL (re/idl.txt):
+///   GameApiService.submit_study_record(1: SubmitRecordReq)
+///   SubmitRecordReq   { 2: i32 book_id, 3: list<StudyRecordItem> words }
+///   StudyRecordItem   { 1 topic, 2 stage, 3 removed, 4 interval,
+///                       5 next_review_day, 6 last_study_day, 7 last_modify_time }
+enum PlanWrite: Equatable, Sendable {
+    case submitStudyRecord(book: Int32, topics: [Int32], stage: Int32, studyDay: Int32)
+
+    var method: String { "submit_study_record" }
+    var service: String { "game" }
+    var host: String { "game.baicizhan.com" }
+
+    func frame() -> Data {
+        var message: [UInt8] = [0x82, 0x21, 1, UInt8(method.utf8.count)]
+        message.append(contentsOf: method.utf8)
+        switch self {
+        case let .submitStudyRecord(book, topics, stage, studyDay):
+            message.append(0x1c)                                  // args.1 = SubmitRecordReq
+            message += [0x25]                                     // req.2 = book_id (i32)
+            Self.writeZigZag(Int64(book), to: &message)
+            message += [0x19]                                     // req.3 = words (list)
+            guard topics.count < 15 else { break }
+            message.append(UInt8(topics.count << 4) | 12)         // size, element = struct
+            for topic in topics {
+                message += [0x15]                                 // 1: topic (i32)
+                Self.writeZigZag(Int64(topic), to: &message)
+                message += [0x15]                                 // 2: stage (i32)
+                Self.writeZigZag(Int64(stage), to: &message)
+                message += [0x45]                                 // 6: last_study_day (i32)
+                Self.writeZigZag(Int64(studyDay), to: &message)
+                message.append(0)                                 // end item
+            }
+            message.append(0)                                     // end SubmitRecordReq
+        }
+        message.append(0)                                         // end args
+        var length = UInt32(message.count).bigEndian
+        return withUnsafeBytes(of: &length) { Data($0) } + Data(message)
+    }
+
+    private static func writeZigZag(_ value: Int64, to message: inout [UInt8]) {
+        var raw = UInt64(bitPattern: (value << 1) ^ (value >> 63))
+        while raw >= 128 {
+            message.append(UInt8(raw & 127) | 128)
+            raw >>= 7
+        }
+        message.append(UInt8(raw))
+    }
+}
+
 enum PlanError: Error, LocalizedError, Equatable {
     case invalidData, changed, expired, rateLimited, loginUnavailable, invalidPhone, invalidCode, denied, server(Int)
 
@@ -123,11 +173,15 @@ struct PlanReply {
     }
 
     mutating func result(for query: PlanQuery) throws -> PlanValue {
+        try result(method: query.method)
+    }
+
+    mutating func result(method: String) throws -> PlanValue {
         let length = try take(4).reduce(0) { ($0 << 8) | Int($1) }
         guard length == bytes.count - 4, try byte() == 0x82 else { throw PlanError.invalidData }
         let header = try byte()
         guard header == 0x41 || header == 0x61, try unsigned() == 1,
-              try blob() == Data(query.method.utf8) else { throw PlanError.invalidData }
+              try blob() == Data(method.utf8) else { throw PlanError.invalidData }
         let result = try structure(depth: 0)
         guard index == bytes.count else { throw PlanError.invalidData }
         if header == 0x41, let value = result[0] { return value }

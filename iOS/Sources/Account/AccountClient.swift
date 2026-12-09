@@ -141,6 +141,23 @@ final class AccountClient {
         return try reply.result(for: query)
     }
 
+    /// 提交一组学习记录。字段映射见 PlanWrite；返回解析后的结果结构。
+    func write(_ write: PlanWrite) async throws -> PlanValue {
+        let path = "/rpc/\(write.service)/\(write.method)/\(Int64(Date.now.timeIntervalSince1970 * 1000))"
+        let url = URL(string: "https://\(write.host)\(path)")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-thrift", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/x-thrift", forHTTPHeaderField: "Accept")
+        request.httpBody = write.frame()
+        let (data, response) = try await perform(request)
+        guard response.statusCode == 200 else {
+            throw PlanError.remote(code: response.statusCode, message: "")
+        }
+        var reply = try PlanReply(data)
+        return try reply.result(method: write.method)
+    }
+
     private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (file, response) = try await session.download(for: request)
         defer { try? FileManager.default.removeItem(at: file) }
