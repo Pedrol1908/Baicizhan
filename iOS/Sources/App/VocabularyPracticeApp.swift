@@ -23,21 +23,26 @@ enum StudyTheme {
 
 struct RootView: View {
     let store: StudyStore
+    @State private var account = AccountSession()
+    @Environment(\.scenePhase) private var phase
     @State private var presentation: RoundPresentation?
 
     var body: some View {
         TabView {
             Tab("今天", systemImage: "sun.max") {
-                TodayView(store: store, openRound: { presentation = RoundPresentation(id: $0) })
+                TodayView(store: store, account: account, openRound: { presentation = RoundPresentation(id: $0) })
             }
             Tab("词库", systemImage: "books.vertical") {
                 LibraryView(store: store)
             }
             Tab("进度", systemImage: "chart.bar.xaxis") {
-                ProgressHistoryView(store: store)
+                ProgressHistoryView(store: store, account: account)
             }
         }
         .tint(StudyTheme.accent)
+        .task(id: phase) {
+            if phase == .active { await account.refreshIfNeeded() }
+        }
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(item: $presentation) { item in
             PracticeView(store: store, roundID: item.id) { next in

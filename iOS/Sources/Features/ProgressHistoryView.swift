@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProgressHistoryView: View {
     let store: StudyStore
+    let account: AccountSession
 
     var body: some View {
         NavigationStack {
@@ -10,7 +11,7 @@ struct ProgressHistoryView: View {
                     LabeledContent("已学词数", value: store.state.progress.count.formatted())
                     LabeledContent("完成组数", value: store.state.receipts.count.formatted())
                 }
-                Section("学习计划") {
+                Section("本机学习计划") {
                     Stepper(value: Binding(
                         get: { store.state.dailyGoal },
                         set: { store.setGoal($0) }
@@ -45,7 +46,11 @@ struct ProgressHistoryView: View {
                 }
                 Section("同步状态") {
                     LabeledContent("学习进度", value: "本机保存")
-                    LabeledContent("官方百词斩", value: "待接入授权")
+                    LabeledContent("百词斩账号计划", value: account.plan != nil ? "已读取" : (account.signedIn ? "待读取" : "待登录"))
+                    if account.signedIn {
+                        Button("退出此设备的账号登录") { account.signOut() }
+                            .disabled(account.busy)
+                    }
                 }
             }
             .navigationTitle("进度")

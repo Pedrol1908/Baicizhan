@@ -1,0 +1,232 @@
+import Foundation
+
+/// The account screen can issue only the reads it needs to display a daily plan.
+enum PlanQuery: Equatable, Sendable {
+    case home
+    case plans
+    case sync(Int32)
+    case roadmap(Int32)
+    case records(Int32)
+
+    var method: String {
+        switch self {
+        case .home: return "home_v2"
+        case .plans: return "get_user_plans_bundle"
+        case .sync: return "sync_info"
+        case .roadmap: return "get_roadmap"
+        case .records: return "get_study_record"
+        }
+    }
+
+    var service: String { self == .plans ? "user_study" : "game" }
+    var host: String { self == .plans ? "learn.baicizhan.com" : "game.baicizhan.com" }
+
+    func frame() -> Data {
+        // CompactProtocol message header (CALL, version 1, sequence 1).
+        var message: [UInt8] = [0x82, 0x21, 1, UInt8(method.utf8.count)]
+        message.append(contentsOf: method.utf8)
+        switch self {
+        case .home, .plans: break
+        case .sync(let book), .roadmap(let book):
+            message.append(0x15) // field 1, i32
+            writeBookID(book, to: &message)
+        case .records(let book):
+            message += [0x1c, 0x15] // field 1, struct containing book and two flags
+            writeBookID(book, to: &message)
+            message += [0x11, 0x12, 0]
+        }
+        message.append(0)
+        var length = UInt32(message.count).bigEndian
+        return withUnsafeBytes(of: &length) { Data($0) } + Data(message)
+    }
+
+    private func writeBookID(_ id: Int32, to message: inout [UInt8]) {
+        var value = UInt32(bitPattern: (id << 1) ^ (id >> 31))
+        while value >= 128 {
+            message.append(UInt8(value & 127) | 128)
+            value >>= 7
+        }
+        message.append(UInt8(value))
+    }
+}
+
+enum PlanError: Error, LocalizedError, Equatable {
+    case invalidData, changed, expired, rateLimited, loginUnavailable, invalidPhone, invalidCode, denied, server(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidData: return "账号服务返回的数据不完整，请重新读取。"
+        case .changed: return "当前词书或学习进度正在变化，请稍后刷新。"
+        case .expired: return "账号登录已失效，请重新登录。"
+        case .rateLimited: return "请求过于频繁，请稍后再试。"
+        case .loginUnavailable: return "官方登录流程未能完成，请稍后重试。"
+        case .invalidPhone: return "请输入 11 位手机号。"
+        case .invalidCode: return "请输入短信中的 6 位验证码。"
+        case .denied: return "登录服务未接受请求，请确认手机号、验证码及账号验证状态。"
+        case .server(let status): return "百词斩服务返回错误（\(status)）。"
+        }
+    }
+
+    static func remote(code: Int, message: String) -> Self {
+        let normalized = message.lowercased().replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: " ", with: "")
+        let expired = ["未登录", "请登录", "登录失效", "重新登录", "登录过期", "notlogin",
+                       "unauthorized", "accesstoken", "invalidtoken", "tokenexpired", "tokenisinvalid"]
+        if code == 401 || expired.contains(where: normalized.contains) { return .expired }
+        if code == 429 { return .rateLimited }
+        return .server(code)
+    }
+}
+
+enum PlanValue: Sendable {
+    case number(Int64), boolean(Bool), binary(Data), list([PlanValue]), fields([Int: PlanValue]), other
+
+    func field(_ key: Int) throws -> PlanValue {
+        guard case .fields(let fields) = self, let result = fields[key] else { throw PlanError.invalidData }
+        return result
+    }
+
+    var items: [PlanValue] { get throws {
+        guard case .list(let values) = self else { throw PlanError.invalidData }
+        return values
+    } }
+
+    var integer: Int { get throws {
+        guard case .number(let n) = self, let value = Int(exactly: n) else { throw PlanError.invalidData }
+        return value
+    } }
+
+    var text: String { get throws {
+        guard case .binary(let data) = self, let text = String(data: data, encoding: .utf8) else {
+            throw PlanError.invalidData
+        }
+        return text
+    } }
+
+    var flag: Bool { get throws {
+        guard case .boolean(let flag) = self else { throw PlanError.invalidData }
+        return flag
+    } }
+}
+
+/// Bounded reader for a length-prefixed Thrift CompactProtocol reply. Unknown map
+/// and fixed-width fields can be consumed without requiring their application schema.
+struct PlanReply {
+    static let maximumBytes = 16 * 1024 * 1024
+    private let bytes: [UInt8]
+    private var index = 0
+    private var budget = 1_000_000
+
+    init(_ data: Data) throws {
+        guard (5...Self.maximumBytes).contains(data.count) else { throw PlanError.invalidData }
+        bytes = Array(data)
+    }
+
+    mutating func result(for query: PlanQuery) throws -> PlanValue {
+        let length = try take(4).reduce(0) { ($0 << 8) | Int($1) }
+        guard length == bytes.count - 4, try byte() == 0x82 else { throw PlanError.invalidData }
+        let header = try byte()
+        guard header == 0x41 || header == 0x61, try unsigned() == 1,
+              try blob() == Data(query.method.utf8) else { throw PlanError.invalidData }
+        let result = try structure(depth: 0)
+        guard index == bytes.count else { throw PlanError.invalidData }
+        if header == 0x41, let value = result[0] { return value }
+        if header == 0x61 {
+            throw PlanError.remote(code: (try? result[2]?.integer) ?? -1, message: (try? result[1]?.text) ?? "")
+        }
+        for value in result.values {
+            if case .fields(let error) = value {
+                throw PlanError.remote(code: (try? error[3]?.integer) ?? -1, message: (try? error[4]?.text) ?? "")
+            }
+        }
+        throw PlanError.invalidData
+    }
+
+    private mutating func byte() throws -> UInt8 {
+        guard index < bytes.count else { throw PlanError.invalidData }
+        defer { index += 1 }
+        return bytes[index]
+    }
+
+    private mutating func take(_ count: Int) throws -> ArraySlice<UInt8> {
+        guard count >= 0, count <= bytes.count - index else { throw PlanError.invalidData }
+        let start = index
+        index += count
+        return bytes[start..<index]
+    }
+
+    private mutating func unsigned() throws -> UInt64 {
+        var value: UInt64 = 0
+        for shift in stride(from: 0, through: 63, by: 7) {
+            let part = try byte()
+            guard shift != 63 || part <= 1 else { throw PlanError.invalidData }
+            value |= UInt64(part & 127) << shift
+            if part & 128 == 0 { return value }
+        }
+        throw PlanError.invalidData
+    }
+
+    private mutating func signed() throws -> Int64 {
+        let raw = try unsigned()
+        return Int64(bitPattern: raw >> 1) ^ -Int64(raw & 1)
+    }
+
+    private mutating func count(upTo limit: Int) throws -> Int {
+        let n = try unsigned()
+        guard n <= UInt64(limit) else { throw PlanError.invalidData }
+        return Int(n)
+    }
+
+    private mutating func blob() throws -> Data {
+        let size = try count(upTo: bytes.count - index)
+        return Data(try take(size))
+    }
+
+    private mutating func structure(depth: Int) throws -> [Int: PlanValue] {
+        var fields: [Int: PlanValue] = [:]
+        var key = 0
+        while true {
+            let tag = try byte()
+            if tag == 0 { return fields }
+            let delta = Int(tag >> 4)
+            key = delta == 0 ? Int(try signed()) : key + delta
+            guard Int16(exactly: key) != nil else { throw PlanError.invalidData }
+            fields[key] = try value(tag & 15, depth: depth + 1, inlineBool: true)
+        }
+    }
+
+    private mutating func value(_ type: UInt8, depth: Int, inlineBool: Bool = false) throws -> PlanValue {
+        guard budget > 0, depth < 48 else { throw PlanError.invalidData }
+        budget -= 1
+        switch type {
+        case 1, 2:
+            let flag = inlineBool ? type : try byte()
+            guard flag == 1 || flag == 2 else { throw PlanError.invalidData }
+            return .boolean(flag == 1)
+        case 3: return .number(Int64(Int8(bitPattern: try byte())))
+        case 4, 5, 6: return .number(try signed())
+        case 7: _ = try take(8); return .other
+        case 8: return .binary(try blob())
+        case 9, 10:
+            let tag = try byte()
+            let n = tag >> 4 == 15 ? try count(upTo: budget) : Int(tag >> 4)
+            guard n <= bytes.count - index else { throw PlanError.invalidData }
+            var values: [PlanValue] = []
+            for _ in 0..<n { values.append(try value(tag & 15, depth: depth + 1)) }
+            return .list(values)
+        case 11:
+            let n = try count(upTo: budget / 2)
+            if n > 0 {
+                let types = try byte()
+                for _ in 0..<n {
+                    _ = try value(types >> 4, depth: depth + 1)
+                    _ = try value(types & 15, depth: depth + 1)
+                }
+            }
+            return .other
+        case 12: return .fields(try structure(depth: depth))
+        case 13: _ = try take(16); return .other
+        default: throw PlanError.invalidData
+        }
+    }
+}

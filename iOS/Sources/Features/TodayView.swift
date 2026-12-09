@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TodayView: View {
     let store: StudyStore
+    let account: AccountSession
     let openRound: (UUID) -> Void
 
     var body: some View {
@@ -9,6 +10,7 @@ struct TodayView: View {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 20) {
+                        AccountPlanCard(account: account)
                         todayCard(on: context.date)
                         actions(on: context.date)
                     }
