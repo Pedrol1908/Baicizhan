@@ -11,6 +11,7 @@ final class AccountSession {
     private(set) var message: String?
     private(set) var sentTo: String?
     private(set) var resendAfter = Date.distantPast
+    @ObservationIgnored private var refreshPending = false
 
     init(client: AccountClient = AccountClient()) {
         self.client = client
@@ -33,27 +34,28 @@ final class AccountSession {
         guard !signedIn, !busy, phone == sentTo else { return }
         busy = true
         message = nil
-        defer { busy = false }
         do {
             try await client.signIn(phone: phone, code: code)
             signedIn = true
             sentTo = nil
-            await loadPlan()
         } catch { show(error) }
+        busy = false
+        if signedIn { await refresh() }
     }
 
     func refresh() async {
-        guard signedIn, !busy else { return }
+        guard signedIn else { return }
+        if busy {
+            refreshPending = true
+            return
+        }
         busy = true
-        message = nil
         defer { busy = false }
-        await loadPlan()
-    }
-
-    func refreshIfNeeded() async {
-        if let plan, Date.now.timeIntervalSince(plan.readAt) < 60,
-           Calendar.current.isDateInToday(plan.readAt) { return }
-        await refresh()
+        repeat {
+            refreshPending = false
+            message = nil
+            await loadPlan()
+        } while refreshPending && signedIn && message == nil
     }
 
     private func loadPlan() async {

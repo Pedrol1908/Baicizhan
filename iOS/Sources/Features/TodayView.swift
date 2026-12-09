@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TodayView: View {
+    @Environment(\.scenePhase) private var phase
     let store: StudyStore
     let account: AccountSession
     let openRound: (UUID) -> Void
@@ -10,18 +11,30 @@ struct TodayView: View {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 20) {
-                        AccountPlanCard(account: account)
+                        AccountPlanCard(account: account, now: context.date)
                         todayCard(on: context.date)
                         actions(on: context.date)
                     }
                     .frame(maxWidth: 600)
                     .padding(20)
                     .frame(maxWidth: .infinity)
+                    .onChange(of: account.plan?.studyDay(at: context.date)) { _, day in
+                        if let day, let plan = account.plan, day != plan.studyDay(at: plan.readAt) {
+                            refreshWhenActive()
+                        }
+                    }
                 }
             }
             .background(StudyTheme.background)
             .navigationTitle("今天")
+            .onAppear { refreshWhenActive() }
+            .onChange(of: phase) { _, _ in refreshWhenActive() }
         }
+    }
+
+    private func refreshWhenActive() {
+        guard phase == .active else { return }
+        Task { await account.refresh() }
     }
 
     private func todayCard(on day: Date) -> some View {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AccountPlanCard: View {
     let account: AccountSession
+    let now: Date
     @State private var showingLogin = false
 
     var body: some View {
@@ -24,8 +25,9 @@ struct AccountPlanCard: View {
                         Text(book.title).font(.title2.weight(.semibold))
                         Text("每日新学 \(book.dailyNew) 词 · 每组 \(book.groupSize) 词")
                             .font(.subheadline).foregroundStyle(.secondary)
-                        row("今日新学", book.learning)
-                        row("今日复习", book.review)
+                        let currentDay = plan.studyDay(at: now) == plan.studyDay(at: plan.readAt)
+                        row(currentDay ? "今日新学" : "上次新学", book.learning)
+                        row(currentDay ? "今日复习" : "上次复习", book.review)
                     } else {
                         Text("账号当前没有在学词书。")
                     }

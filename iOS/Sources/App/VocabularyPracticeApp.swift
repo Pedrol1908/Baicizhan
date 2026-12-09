@@ -24,7 +24,6 @@ enum StudyTheme {
 struct RootView: View {
     let store: StudyStore
     @State private var account = AccountSession()
-    @Environment(\.scenePhase) private var phase
     @State private var presentation: RoundPresentation?
 
     var body: some View {
@@ -40,9 +39,6 @@ struct RootView: View {
             }
         }
         .tint(StudyTheme.accent)
-        .task(id: phase) {
-            if phase == .active { await account.refreshIfNeeded() }
-        }
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(item: $presentation) { item in
             PracticeView(store: store, roundID: item.id) { next in

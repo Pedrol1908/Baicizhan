@@ -46,6 +46,77 @@ final class AccountPlanTests: XCTestCase {
         XCTAssertNil(previous.book?.review)
     }
 
+    func testGroupsFollowAccountSettingsAndWhatWasStudiedThePreviousDay() async throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        func record(_ topic: Int, _ stage: Int64, studied: Int64, due: Int64) -> PlanValue {
+            .fields([1: .number(Int64(topic)), 2: .number(stage), 3: .boolean(false),
+                     4: .number(2), 5: .number(due), 6: .number(studied)])
+        }
+        func book(size: Int64 = 2, target: Int64 = 2, learned: Bool = false,
+                  reviewed: Bool = false, tomorrow: Bool = false) async throws -> AccountBook {
+            var rows: [PlanValue] = []
+            for id in [1, 2] {
+                rows.append(reviewed
+                    ? record(id, 50_000, studied: 20240301, due: 20240305)
+                    : record(id, 30_000, studied: 20240228, due: 20240301))
+            }
+            for id in [3, 4] { rows.append(record(id, 30_000, studied: 20240228, due: 20240302)) }
+            if learned {
+                for id in [5, 6] { rows.append(record(id, 30_000, studied: 20240301, due: 20240302)) }
+            }
+            let done: Int64 = learned && !tomorrow ? 1 : 0
+            let reader = AccountPlanReader(read: { query in
+                switch query {
+                case .home:
+                    let info: PlanValue = .fields([1: .number(721), 2: .binary(Data("词书".utf8)), 4: .number(size)])
+                    let progress: PlanValue = .fields([1: .number(target), 2: .number(done), 4: .list([])])
+                    return .fields([4: .list([.fields([1: info, 2: progress])])])
+                case .plans:
+                    return .fields([3: .list([.fields([1: .number(721), 4: .number(size * target)])])])
+                case .sync:
+                    let clock: Int64 = 1_709_222_400_000 + (tomorrow ? 86_400_000 : 0)
+                    return .fields([3: .number(7), 5: .number(clock), 6: .number(721)])
+                case .records:
+                    return .fields([1: .list(rows), 4: .number(7)])
+                case .roadmap:
+                    return .fields([1: .list((1...12).map { .number(Int64($0)) })])
+                }
+            }, timeZone: zone)
+            let snapshot = try await reader.load()
+            return try XCTUnwrap(snapshot.book)
+        }
+
+        let initial = try await book()
+        XCTAssertEqual(initial.learning, PlanGroups(done: 0, total: 2))
+        XCTAssertEqual(initial.review, PlanGroups(done: 0, total: 1))
+        let otherAccount = try await book(size: 1, target: 3)
+        XCTAssertEqual(otherAccount.dailyNew, 3)
+        XCTAssertEqual(otherAccount.learning, PlanGroups(done: 0, total: 3))
+        XCTAssertEqual(otherAccount.review, PlanGroups(done: 0, total: 2))
+
+        let afterPractice = try await book(learned: true, reviewed: true)
+        XCTAssertEqual(afterPractice.learning, PlanGroups(done: 1, total: 2))
+        XCTAssertEqual(afterPractice.review, PlanGroups(done: 1, total: 1))
+        let studiedYesterday = try await book(learned: true, reviewed: true, tomorrow: true)
+        let skippedNewWords = try await book(reviewed: true, tomorrow: true)
+        XCTAssertEqual(studiedYesterday.learning, PlanGroups(done: 0, total: 2))
+        XCTAssertEqual(studiedYesterday.review, PlanGroups(done: 0, total: 2))
+        XCTAssertEqual(skippedNewWords.review, PlanGroups(done: 0, total: 1))
+    }
+
+    func testVisiblePlanRollsOverAtServerMidnightEvenWithDeviceClockOffset() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let midnight = Date(timeIntervalSince1970: 1_709_222_400)
+        let readAt = midnight.addingTimeInterval(-3 * 3600)
+        let book = AccountBook(title: "", dailyNew: 10, groupSize: 2, learning: nil,
+                               review: nil, studyDay: midnight.addingTimeInterval(-1))
+        let plan = AccountPlan(book: book, readAt: readAt)
+        XCTAssertEqual(plan.studyDay(at: readAt, calendar: calendar),
+                       calendar.startOfDay(for: midnight.addingTimeInterval(-1)))
+        XCTAssertEqual(plan.studyDay(at: readAt.addingTimeInterval(1), calendar: calendar), midnight)
+    }
+
     func testUnstableRecordVersionsAreNeverPublished() async throws {
         actor Reads {
             var count = 0

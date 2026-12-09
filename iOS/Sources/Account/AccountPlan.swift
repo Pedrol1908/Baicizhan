@@ -17,6 +17,13 @@ struct AccountBook: Sendable {
 struct AccountPlan: Sendable {
     let book: AccountBook?
     let readAt: Date
+
+    func studyDay(at localTime: Date, calendar: Calendar = .autoupdatingCurrent) -> Date {
+        // Advance the server clock by the elapsed time since this snapshot was read.
+        let elapsed = max(0, localTime.timeIntervalSince(readAt))
+        let serverTime = (book?.studyDay ?? readAt).addingTimeInterval(elapsed)
+        return calendar.startOfDay(for: serverTime)
+    }
 }
 
 struct AccountPlanReader {
