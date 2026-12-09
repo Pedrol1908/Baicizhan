@@ -1,0 +1,7 @@
+.DS_Store
+iOS/VocabularyPractice.xcodeproj/
+iOS/build/
+iOS/build-test/
+iOS/build*.log
+iOS/Payload/
+iOS/*.ipa

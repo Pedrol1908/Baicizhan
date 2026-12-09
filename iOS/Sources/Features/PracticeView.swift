@@ -1,0 +1,234 @@
+import AVFoundation
+import SwiftUI
+
+@MainActor
+final class WordSpeech {
+    static let shared = WordSpeech()
+    private let synthesizer = AVSpeechSynthesizer()
+
+    func say(_ word: String) {
+        synthesizer.stopSpeaking(at: .immediate)
+        let speech = AVSpeechUtterance(string: word)
+        speech.voice = AVSpeechSynthesisVoice(language: "en-US")
+        speech.rate = 0.45
+        synthesizer.speak(speech)
+    }
+
+    func stop() {
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+}
+
+struct PracticeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var spellingFocused: Bool
+    @State private var spelling = ""
+    let store: StudyStore
+    let roundID: UUID
+
+    private var round: StudyRound? {
+        guard store.state.round?.id == roundID else { return nil }
+        return store.state.round
+    }
+
+    private var receipt: StudyReceipt? {
+        store.state.receipts.last { $0.id == roundID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let round, let prompt = round.current, let word = word(for: prompt) {
+                    practice(round, prompt: prompt, word: word)
+                } else if let receipt {
+                    result(receipt)
+                } else {
+                    ContentUnavailableView("练习无法继续", systemImage: "exclamationmark.circle")
+                }
+            }
+            .background(StudyTheme.background)
+            .navigationTitle(round?.mode.title ?? "结算")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+        .tint(StudyTheme.accent)
+        .onChange(of: round?.current?.id, initial: true) { _, _ in
+            spelling = ""
+            spellingFocused = false
+            if let round, let prompt = round.current,
+               prompt.kind == .listening, round.feedback == nil, let word = word(for: prompt) {
+                WordSpeech.shared.say(word.text)
+            }
+        }
+        .onDisappear { WordSpeech.shared.stop() }
+        .alert("操作未完成", isPresented: Binding(
+            get: { store.alert != nil },
+            set: { shown in if !shown { store.alert = nil } }
+        )) {
+            Button("好", role: .cancel) { store.alert = nil }
+        } message: {
+            Text(store.alert ?? "")
+        }
+    }
+
+    private func word(for prompt: StudyPrompt) -> VocabularyWord? {
+        store.state.words.first { $0.id == prompt.wordID }
+    }
+
+    private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("第 \(round.position + 1) / \(round.prompts.count) 题")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    ProgressView(value: Double(round.position), total: Double(max(1, round.prompts.count)))
+                        .accessibilityLabel("本组练习进度")
+                }
+                question(prompt, word: word)
+                if prompt.kind == .spelling {
+                    spellingInput(feedback: round.feedback)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(prompt.choices, id: \.self) { choice in
+                            option(choice, feedback: round.feedback)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 600)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            if let feedback = round.feedback { feedbackBar(feedback) }
+        }
+    }
+
+    private func question(_ prompt: StudyPrompt, word: VocabularyWord) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(prompt.kind.instruction)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            switch prompt.kind {
+            case .meaning:
+                HStack {
+                    Text(word.text).font(.largeTitle.weight(.semibold))
+                    audioButton(word)
+                }
+            case .sentence:
+                Text(word.example ?? word.text)
+                    .font(.title2.weight(.medium))
+            case .listening:
+                audioButton(word).labelStyle(.titleAndIcon)
+            case .spelling:
+                Text(word.meaning).font(.title2.weight(.medium))
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: RoundedRectangle(cornerRadius: 23))
+    }
+
+    private func audioButton(_ word: VocabularyWord) -> some View {
+        Button("播放发音", systemImage: "speaker.wave.2") { WordSpeech.shared.say(word.text) }
+            .buttonStyle(.bordered)
+    }
+
+    private func option(_ choice: String, feedback: AnswerFeedback?) -> some View {
+        let isExpected = feedback?.expected == choice
+        let isMiss = feedback?.response == choice && feedback?.correct == false
+        return Button {
+            store.answer(choice, roundID: roundID)
+        } label: {
+            HStack(spacing: 12) {
+                Text(choice).font(.body.weight(.medium))
+                Spacer(minLength: 6)
+                if isExpected { Image(systemName: "checkmark.circle.fill").foregroundStyle(StudyTheme.accent) }
+                if isMiss { Image(systemName: "xmark.circle.fill").foregroundStyle(.orange) }
+            }
+            .foregroundStyle(.primary)
+            .padding(16)
+            .background(isExpected ? StudyTheme.accent.opacity(0.1) : Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .disabled(feedback != nil)
+    }
+
+    private func spellingInput(feedback: AnswerFeedback?) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TextField("输入英文单词", text: $spelling)
+                .font(.title3.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($spellingFocused)
+                .disabled(feedback != nil)
+                .padding(14)
+                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+                .onSubmit { submitSpelling() }
+            if feedback == nil {
+                Button("确认拼写") { submitSpelling() }
+                    .buttonStyle(.glassProminent)
+                    .disabled(spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func submitSpelling() {
+        guard !spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        store.answer(spelling, roundID: roundID)
+        spellingFocused = false
+    }
+
+    private func feedbackBar(_ feedback: AnswerFeedback) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(
+                feedback.correct ? "答对了" : "正确答案是 \(feedback.expected)",
+                systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle"
+            )
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
+            Button {
+                store.advance(roundID: roundID)
+            } label: {
+                Text(round.map { $0.position + 1 == $0.prompts.count } == true ? "查看结算" : "下一题")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.regularMaterial)
+    }
+
+    private func result(_ receipt: StudyReceipt) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Label("\(receipt.mode.title)完成", systemImage: "checkmark.seal.fill")
+                    .font(.title.weight(.semibold))
+                    .foregroundStyle(StudyTheme.accent)
+                LabeledContent("本组单词", value: "\(receipt.wordCount) 词")
+                LabeledContent("答对", value: "\(receipt.correctAnswers) / \(receipt.attempts) 题")
+                LabeledContent("答错过的词", value: "\(receipt.missedWords) 词")
+                Button { dismiss() } label: {
+                    Text("返回今天").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+            }
+            .padding(24)
+            .frame(maxWidth: 460, alignment: .leading)
+            .background(.background, in: RoundedRectangle(cornerRadius: 24))
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}

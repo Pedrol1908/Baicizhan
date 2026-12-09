@@ -1,0 +1,40 @@
+name: VocabularyPractice
+options:
+  bundleIdPrefix: com.pedrol1908
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+  configs:
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: -Osize
+targets:
+  VocabularyPractice:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice
+        INFOPLIST_FILE: Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+    scheme:
+      testTargets:
+        - VocabularyPracticeTests
+  VocabularyPracticeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: VocabularyPractice
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.tests

@@ -1,0 +1,126 @@
+import Foundation
+
+struct WordProgress: Codable, Sendable {
+    var level: Int
+    var lastStudied: Date
+    var due: Date
+}
+
+struct StudyReceipt: Identifiable, Codable, Sendable {
+    let id: UUID
+    let mode: StudyMode
+    let date: Date
+    let wordCount: Int
+    let attempts: Int
+    let correctAnswers: Int
+    let missedWords: Int
+
+    var accuracy: Double { attempts == 0 ? 0 : Double(correctAnswers) / Double(attempts) }
+}
+
+struct StudyState: Codable, Sendable {
+    var words: [VocabularyWord]
+    var dailyGoal = 10
+    private(set) var progress: [UUID: WordProgress] = [:]
+    private(set) var receipts: [StudyReceipt] = []
+    private(set) var round: StudyRound?
+
+    init(words: [VocabularyWord]) {
+        self.words = words
+    }
+
+    private static let intervals = [1, 2, 4, 7, 14, 30, 60]
+    private static let groupSize = 6
+
+    func sessions(on day: Date, calendar: Calendar = .current) -> [StudyReceipt] {
+        receipts.filter { calendar.isDate($0.date, inSameDayAs: day) }
+    }
+
+    func count(_ mode: StudyMode, on day: Date, calendar: Calendar = .current) -> Int {
+        sessions(on: day, calendar: calendar).reduce(0) { total, receipt in
+            total + (receipt.mode == mode ? receipt.wordCount : 0)
+        }
+    }
+
+    func available(_ mode: StudyMode, now: Date, calendar: Calendar = .current) -> [VocabularyWord] {
+        switch mode {
+        case .learning:
+            let remaining = max(0, dailyGoal - count(.learning, on: now, calendar: calendar))
+            return Array(words.lazy.filter { progress[$0.id] == nil }.prefix(remaining))
+        case .review:
+            return words.filter { word in
+                guard let record = progress[word.id] else { return false }
+                return record.due <= now
+            }.sorted { left, right in
+                let leftDue = progress[left.id]?.due ?? now
+                let rightDue = progress[right.id]?.due ?? now
+                if leftDue == rightDue { return left.text < right.text }
+                return leftDue < rightDue
+            }
+        case .spelling:
+            let studied = words.filter { progress[$0.id] != nil }
+            return studied.isEmpty ? words : studied
+        }
+    }
+
+    mutating func start(_ mode: StudyMode, now: Date, calendar: Calendar = .current) -> UUID? {
+        if let round { return round.id }
+        let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
+        guard !batch.isEmpty else { return nil }
+        let session = StudyRound(mode: mode, words: batch, library: words)
+        round = session
+        return session.id
+    }
+
+    mutating func answer(_ response: String, roundID: UUID) {
+        guard round?.id == roundID,
+              let wordID = round?.current?.wordID,
+              let word = words.first(where: { $0.id == wordID }) else { return }
+        round?.answer(response, word: word)
+    }
+
+    mutating func advance(roundID: UUID, now: Date, calendar: Calendar = .current) {
+        guard var session = round, session.id == roundID else { return }
+        session.advance()
+        guard session.isFinished else {
+            round = session
+            return
+        }
+
+        if session.mode != .spelling {
+            for wordID in session.wordIDs {
+                let old = progress[wordID]
+                let missed = session.missedWords.contains(wordID)
+                let level: Int
+                if missed {
+                    level = max(0, (old?.level ?? 0) - 1)
+                } else {
+                    level = min(Self.intervals.count - 1, (old?.level ?? -1) + 1)
+                }
+
+                let interval = missed ? 1 : Self.intervals[level]
+                let startToday = calendar.startOfDay(for: now)
+                let due = calendar.date(byAdding: .day, value: interval, to: startToday) ?? now
+                progress[wordID] = WordProgress(level: level, lastStudied: now, due: due)
+            }
+        }
+
+        receipts.append(StudyReceipt(
+            id: session.id, mode: session.mode, date: now, wordCount: session.wordIDs.count,
+            attempts: session.attempts, correctAnswers: session.correctAnswers, missedWords: session.missedWords.count
+        ))
+        round = nil
+    }
+
+    mutating func add(_ incoming: [VocabularyWord]) -> ImportReport {
+        var existing = Set(words.map(\.key))
+        let unique = incoming.filter { existing.insert($0.key).inserted }
+        words.append(contentsOf: unique)
+        return ImportReport(added: unique.count, skipped: incoming.count - unique.count)
+    }
+}
+
+struct ImportReport: Sendable {
+    let added: Int
+    let skipped: Int
+}

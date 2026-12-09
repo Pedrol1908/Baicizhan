@@ -1,0 +1,70 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/baicizhan-ios]
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 24
+    defaults:
+      run:
+        working-directory: iOS
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate iOS project
+        run: |
+          /usr/libexec/PlistBuddy -c "Add :BuildCommit string $(git rev-parse --short HEAD)" Resources/Info.plist
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Run simulator unit tests
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((d["udid"] for k, ds in devices.items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")), ""))')
+          if [ -z "$UDID" ]; then
+            echo "An iPhone simulator is required for these tests."
+            exit 1
+          fi
+          xcodebuild test \
+            -project VocabularyPractice.xcodeproj \
+            -scheme VocabularyPractice \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build-test.log | tail -140
+
+      - name: Build and package unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project VocabularyPractice.xcodeproj \
+            -scheme VocabularyPractice \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build.log | tail -100
+          APP="build/Build/Products/Release-iphoneos/VocabularyPractice.app"
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry VocabularyPractice-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VocabularyPractice-unsigned-ipa
+          path: iOS/VocabularyPractice-unsigned.ipa
+          retention-days: 14
