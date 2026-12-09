@@ -40,7 +40,9 @@ struct RootView: View {
         .tint(StudyTheme.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(item: $presentation) { item in
-            PracticeView(store: store, roundID: item.id)
+            PracticeView(store: store, roundID: item.id) { next in
+                presentation = RoundPresentation(id: next)
+            }
         }
         .alert("操作未完成", isPresented: Binding(
             get: { store.alert != nil && presentation == nil },

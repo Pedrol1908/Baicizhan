@@ -14,6 +14,7 @@ struct StudyReceipt: Identifiable, Codable, Sendable {
     let attempts: Int
     let correctAnswers: Int
     let missedWords: Int
+    var wordIDs: [UUID]?
 
     var accuracy: Double { attempts == 0 ? 0 : Double(correctAnswers) / Double(attempts) }
 }
@@ -24,13 +25,28 @@ struct StudyState: Codable, Sendable {
     private(set) var progress: [UUID: WordProgress] = [:]
     private(set) var receipts: [StudyReceipt] = []
     private(set) var round: StudyRound?
+    private var pausedRounds: [String: StudyRound]?
+    var reviewSpelling: Bool?
 
     init(words: [VocabularyWord]) {
         self.words = words
     }
 
     private static let intervals = [1, 2, 4, 7, 14, 30, 60]
-    private static let groupSize = 6
+    static let groupSize = 10
+
+    func activeRound(_ mode: StudyMode) -> StudyRound? {
+        round?.mode == mode ? round : pausedRounds?[mode.rawValue]
+    }
+
+    func groups(_ mode: StudyMode, on day: Date, calendar: Calendar = .current) -> (done: Int, total: Int) {
+        let done = sessions(on: day, calendar: calendar).filter { $0.mode == mode }.count
+        let availableWords = available(mode, now: day, calendar: calendar)
+        let activeIDs = Set(activeRound(mode)?.wordIDs ?? [])
+        let other = availableWords.filter { !activeIDs.contains($0.id) }.count
+        let remaining = (activeIDs.isEmpty ? 0 : 1) + (other + Self.groupSize - 1) / Self.groupSize
+        return (done, done + remaining)
+    }
 
     func sessions(on day: Date, calendar: Calendar = .current) -> [StudyReceipt] {
         receipts.filter { calendar.isDate($0.date, inSameDayAs: day) }
@@ -64,10 +80,19 @@ struct StudyState: Codable, Sendable {
     }
 
     mutating func start(_ mode: StudyMode, now: Date, calendar: Calendar = .current) -> UUID? {
-        if let round { return round.id }
-        let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
-        guard !batch.isEmpty else { return nil }
-        let session = StudyRound(mode: mode, words: batch, library: words)
+        if let round, round.mode == mode { return round.id }
+        let session: StudyRound
+        if let paused = pausedRounds?.removeValue(forKey: mode.rawValue) {
+            session = paused
+        } else {
+            let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
+            guard !batch.isEmpty else { return nil }
+            session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true)
+        }
+        if let round {
+            if pausedRounds == nil { pausedRounds = [:] }
+            pausedRounds?[round.mode.rawValue] = round
+        }
         round = session
         return session.id
     }
@@ -107,7 +132,8 @@ struct StudyState: Codable, Sendable {
 
         receipts.append(StudyReceipt(
             id: session.id, mode: session.mode, date: now, wordCount: session.wordIDs.count,
-            attempts: session.attempts, correctAnswers: session.correctAnswers, missedWords: session.missedWords.count
+            attempts: session.attempts, correctAnswers: session.correctAnswers, missedWords: session.missedWords.count,
+            wordIDs: session.wordIDs
         ))
         round = nil
     }

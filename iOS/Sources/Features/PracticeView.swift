@@ -25,6 +25,7 @@ struct PracticeView: View {
     @State private var spelling = ""
     let store: StudyStore
     let roundID: UUID
+    let openRound: (UUID) -> Void
 
     private var round: StudyRound? {
         guard store.state.round?.id == roundID else { return nil }
@@ -60,7 +61,7 @@ struct PracticeView: View {
             spelling = ""
             spellingFocused = false
             if let round, let prompt = round.current,
-               prompt.kind == .listening, round.feedback == nil, let word = word(for: prompt) {
+               (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil, let word = word(for: prompt) {
                 WordSpeech.shared.say(word.text)
             }
         }
@@ -125,7 +126,7 @@ struct PracticeView: View {
             case .sentence:
                 Text(word.example ?? word.text)
                     .font(.title2.weight(.medium))
-            case .listening:
+            case .listening, .audioWord:
                 audioButton(word).labelStyle(.titleAndIcon)
             case .spelling:
                 Text(word.meaning).font(.title2.weight(.medium))
@@ -197,9 +198,11 @@ struct PracticeView: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
             Button {
+                spelling = ""
                 store.advance(roundID: roundID)
             } label: {
-                Text(round.map { $0.position + 1 == $0.prompts.count } == true ? "查看结算" : "下一题")
+                Text(!feedback.correct && round?.needsCorrection == true ? "重新作答" :
+                    (round.map { $0.position + 1 == $0.prompts.count } == true ? "结算本组" : "下一题"))
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
@@ -219,10 +222,29 @@ struct PracticeView: View {
                 LabeledContent("本组单词", value: "\(receipt.wordCount) 词")
                 LabeledContent("答对", value: "\(receipt.correctAnswers) / \(receipt.attempts) 题")
                 LabeledContent("答错过的词", value: "\(receipt.missedWords) 词")
-                Button { dismiss() } label: {
-                    Text("返回今天").frame(maxWidth: .infinity)
+                if let ids = receipt.wordIDs {
+                    Divider()
+                    ForEach(ids, id: \.self) { id in
+                        if let word = store.state.words.first(where: { $0.id == id }) {
+                            LabeledContent(word.text, value: word.meaning)
+                        }
+                    }
                 }
-                .buttonStyle(.glassProminent)
+                Text("本组进度已保存在此 iPhone")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if !store.state.available(receipt.mode, now: .now).isEmpty {
+                    Button {
+                        if let id = store.begin(receipt.mode) { openRound(id) }
+                    } label: {
+                        Text("下一组").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                }
+                Button { dismiss() } label: {
+                    Text("休息一下").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
             }
             .padding(24)
             .frame(maxWidth: 460, alignment: .leading)

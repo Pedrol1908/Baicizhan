@@ -18,6 +18,7 @@ enum QuestionKind: String, Codable, Sendable {
     case meaning
     case sentence
     case listening
+    case audioWord
     case spelling
 
     var instruction: String {
@@ -25,6 +26,7 @@ enum QuestionKind: String, Codable, Sendable {
         case .meaning: return "选择正确释义"
         case .sentence: return "根据例句选择释义"
         case .listening: return "听发音，选择正确释义"
+        case .audioWord: return "听发音，选择单词"
         case .spelling: return "根据释义拼出单词"
         }
     }
@@ -36,17 +38,19 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     let kind: QuestionKind
     let choices: [String]
     let isRetry: Bool
+    let stage: Int?
 
-    init(wordID: UUID, kind: QuestionKind, choices: [String], isRetry: Bool = false) {
+    init(wordID: UUID, kind: QuestionKind, choices: [String], isRetry: Bool = false, stage: Int? = nil) {
         id = UUID()
         self.wordID = wordID
         self.kind = kind
         self.choices = choices
         self.isRetry = isRetry
+        self.stage = stage
     }
 
     func retry() -> StudyPrompt {
-        StudyPrompt(wordID: wordID, kind: kind, choices: choices, isRetry: true)
+        StudyPrompt(wordID: wordID, kind: kind, choices: choices, isRetry: true, stage: stage)
     }
 }
 
@@ -66,31 +70,35 @@ struct StudyRound: Identifiable, Codable, Sendable {
     private(set) var attempts = 0
     private(set) var correctAnswers = 0
     private(set) var missedWords: Set<UUID> = []
+    private(set) var needsCorrection: Bool?
 
-    init(mode: StudyMode, words: [VocabularyWord], library: [VocabularyWord]) {
+    init(mode: StudyMode, words: [VocabularyWord], library: [VocabularyWord], reviewSpelling: Bool = false) {
         id = UUID()
         self.mode = mode
         wordIDs = words.map(\.id)
         let meanings = Array(Set(library.map(\.meaning)))
+        let spellings = Array(Set(library.map(\.text)))
         var questions: [StudyPrompt] = []
 
         let stages: [QuestionKind]
         switch mode {
-        case .learning: stages = [.sentence, .meaning, .listening]
-        case .review: stages = [.meaning, .listening]
+        case .learning: stages = [.sentence, .meaning, .audioWord]
+        case .review: stages = reviewSpelling ? [.meaning, .spelling] : [.meaning]
         case .spelling: stages = [.spelling]
         }
 
-        for kind in stages {
+        for (stage, kind) in stages.enumerated() {
             for word in words {
                 if kind == .sentence, word.example == nil { continue }
-                if kind == .spelling || meanings.count < 2 {
-                    questions.append(StudyPrompt(wordID: word.id, kind: .spelling, choices: []))
+                let pool = kind == .audioWord ? spellings : meanings
+                if kind == .spelling || pool.count < 2 {
+                    questions.append(StudyPrompt(wordID: word.id, kind: .spelling, choices: [], stage: stage))
                     continue
                 }
-                let alternatives = meanings.filter { $0 != word.meaning }.shuffled().prefix(3)
-                let choices = (Array(alternatives) + [word.meaning]).shuffled()
-                questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices))
+                let expected = kind == .audioWord ? word.text : word.meaning
+                let alternatives = pool.filter { $0 != expected }.shuffled().prefix(3)
+                let choices = (Array(alternatives) + [expected]).shuffled()
+                questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices, stage: stage))
             }
         }
         prompts = questions
@@ -113,7 +121,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
             correct = VocabularyWord.normalized(submitted) == word.key
         } else {
             guard prompt.choices.contains(submitted) else { return }
-            expected = word.meaning
+            expected = prompt.kind == .audioWord ? word.text : word.meaning
             correct = submitted == expected
         }
 
@@ -122,14 +130,25 @@ struct StudyRound: Identifiable, Codable, Sendable {
             correctAnswers += 1
         } else {
             missedWords.insert(word.id)
-            if !prompt.isRetry { prompts.append(prompt.retry()) }
+            if needsCorrection != true {
+                // New rounds repeat the word at the end of the current pass.
+                // A saved round from the first release has no pass information.
+                let end = prompts.indices.dropFirst(position + 1).first { prompts[$0].stage != prompt.stage } ?? prompts.count
+                prompts.insert(prompt.retry(), at: end)
+            }
+            needsCorrection = true
         }
         feedback = AnswerFeedback(response: submitted, expected: expected, correct: correct)
     }
 
     mutating func advance() {
-        guard feedback != nil else { return }
+        guard let feedback else { return }
+        if !feedback.correct && needsCorrection == true {
+            self.feedback = nil
+            return
+        }
         position += 1
-        feedback = nil
+        needsCorrection = nil
+        self.feedback = nil
     }
 }

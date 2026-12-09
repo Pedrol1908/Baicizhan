@@ -44,6 +44,10 @@ final class StudyStore {
         perform { $0.dailyGoal = value }
     }
 
+    func setReviewSpelling(_ enabled: Bool) {
+        perform { $0.reviewSpelling = enabled }
+    }
+
     func importWords(from url: URL) async -> ImportReport? {
         do {
             let words = try await Task.detached(priority: .userInitiated) {

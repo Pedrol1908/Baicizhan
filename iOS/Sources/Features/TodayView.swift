@@ -10,19 +10,7 @@ struct TodayView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 20) {
                         todayCard(on: context.date)
-                        if let round = store.state.round {
-                            Button {
-                                openRound(round.id)
-                            } label: {
-                                Label("继续\(round.mode.title)", systemImage: "arrow.right.circle.fill")
-                                    .font(.headline)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                            }
-                            .buttonStyle(.glassProminent)
-                        } else {
-                            actions(on: context.date)
-                        }
+                        actions(on: context.date)
                     }
                     .frame(maxWidth: 600)
                     .padding(20)
@@ -35,28 +23,11 @@ struct TodayView: View {
     }
 
     private func todayCard(on day: Date) -> some View {
-        let learned = store.state.count(.learning, on: day)
-        let reviewed = store.state.count(.review, on: day)
-        let goal = store.state.dailyGoal
-
-        return VStack(alignment: .leading, spacing: 18) {
-            Text("今日目标")
+        VStack(alignment: .leading, spacing: 16) {
+            Text("今日计划 · 本机")
                 .font(.headline)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(learned.formatted())
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .monospacedDigit()
-                Text("/ \(goal) 个新词")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            ProgressView(value: Double(min(learned, goal)), total: Double(max(goal, 1)))
-                .tint(StudyTheme.accent)
-                .accessibilityLabel("今日新词进度")
-            Label("已复习 \(reviewed) 词", systemImage: "checkmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            groupProgress(.learning, on: day)
+            groupProgress(.review, on: day)
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,6 +42,17 @@ struct TodayView: View {
                         ))
                 }
         }
+    }
+
+    private func groupProgress(_ mode: StudyMode, on day: Date) -> some View {
+        let groups = store.state.groups(mode, on: day)
+        return VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(mode.title, value: "\(groups.done) / \(groups.total) 组")
+                .monospacedDigit()
+            ProgressView(value: Double(groups.done), total: Double(max(1, groups.total)))
+                .tint(StudyTheme.accent)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func actions(on day: Date) -> some View {
@@ -95,7 +77,7 @@ struct TodayView: View {
                     .background(StudyTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(mode.title)
+                    Text(store.state.activeRound(mode) == nil ? mode.title : "继续\(mode.title)")
                         .font(.headline)
                         .foregroundStyle(.primary)
                     Text(caption)
@@ -111,10 +93,10 @@ struct TodayView: View {
             .padding(14)
             .background(.background, in: RoundedRectangle(cornerRadius: 18))
             .contentShape(RoundedRectangle(cornerRadius: 18))
-            .opacity(enabled ? 1 : 0.7)
+            .opacity(enabled || store.state.activeRound(mode) != nil ? 1 : 0.7)
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
+        .disabled(!enabled && store.state.activeRound(mode) == nil)
     }
 }

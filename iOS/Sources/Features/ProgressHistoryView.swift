@@ -17,6 +17,10 @@ struct ProgressHistoryView: View {
                     ), in: 1...100) {
                         LabeledContent("每日新词", value: "\(store.state.dailyGoal) 词")
                     }
+                    Toggle("复习时加入完整拼写", isOn: Binding(
+                        get: { store.state.reviewSpelling == true },
+                        set: { store.setReviewSpelling($0) }
+                    ))
                 }
                 Section("结算记录") {
                     if store.state.receipts.isEmpty {

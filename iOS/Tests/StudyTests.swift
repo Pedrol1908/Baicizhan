@@ -41,7 +41,7 @@ final class StudyTests: XCTestCase {
         }
     }
 
-    func testWrongAnswerIsRequeuedOnceAndRestoresAfterEncoding() throws {
+    func testWrongAnswerRequiresCorrectionAndRepeatsBeforeNextStage() throws {
         let list = library()
         var state = StudyState(words: list)
         let id = try XCTUnwrap(state.start(.learning, now: date))
@@ -58,8 +58,13 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(round.id, id)
         XCTAssertEqual(round.prompts.count, originalCount + 1)
         XCTAssertEqual(round.attempts, 1)
-        XCTAssertEqual(round.prompts.last?.isRetry, true)
+        XCTAssertEqual(round.prompts[1].isRetry, true)
         XCTAssertEqual(round.feedback?.correct, false)
+        state.advance(roundID: id, now: date)
+        XCTAssertEqual(state.round?.current?.id, prompt.id)
+        state.answer(word.meaning, roundID: id)
+        state.advance(roundID: id, now: date)
+        XCTAssertEqual(state.round?.current?.isRetry, true)
     }
 
     func testFinishingRoundRecordsProgressOnlyOnceAndMakesWordsDueTomorrow() throws {
@@ -73,7 +78,7 @@ final class StudyTests: XCTestCase {
         for _ in 0..<questionCount {
             let prompt = try XCTUnwrap(state.round?.current)
             let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
-            state.answer(word.meaning, roundID: id)
+            state.answer(prompt.kind == .audioWord ? word.text : word.meaning, roundID: id)
             state.advance(roundID: id, now: date, calendar: calendar)
         }
         state.advance(roundID: id, now: date, calendar: calendar)
@@ -97,6 +102,41 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(state.receipts.first?.mode, .spelling)
         XCTAssertTrue(state.progress.isEmpty)
         XCTAssertEqual(state.available(.learning, now: date).map(\.id), [word.id])
+    }
+
+    func testDailyGroupsIncludePartialLastGroupAndReviewResumesSeparately() throws {
+        let words = (1...15).map { VocabularyWord(text: "word\($0)", meaning: "义\($0)") }
+        var state = StudyState(words: words)
+        state.dailyGoal = 15
+        XCTAssertEqual(state.groups(.learning, on: date).total, 2)
+        let first = try XCTUnwrap(state.start(.learning, now: date))
+        XCTAssertEqual(state.round?.wordIDs.count, 10)
+        for prompt in try XCTUnwrap(state.round).prompts {
+            let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
+            state.answer(prompt.kind == .audioWord ? word.text : word.meaning, roundID: first)
+            state.advance(roundID: first, now: date)
+        }
+        XCTAssertEqual(state.groups(.learning, on: date).done, 1)
+        XCTAssertEqual(state.groups(.learning, on: date).total, 2)
+        let next = try XCTUnwrap(state.start(.learning, now: date))
+        XCTAssertEqual(state.round?.wordIDs.count, 5)
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: date))
+        state.reviewSpelling = true
+        let review = try XCTUnwrap(state.start(.review, now: tomorrow))
+        XCTAssertEqual(state.round?.prompts.map(\.kind), Array(repeating: .meaning, count: 10) + Array(repeating: .spelling, count: 10))
+        XCTAssertEqual(state.groups(.review, on: tomorrow).total, 1)
+        state = try JSONDecoder().decode(StudyState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(state.start(.learning, now: tomorrow), next)
+        XCTAssertEqual(state.start(.review, now: tomorrow), review)
+        for prompt in try XCTUnwrap(state.round).prompts {
+            let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
+            state.answer(prompt.kind == .spelling ? word.text : word.meaning, roundID: review)
+            state.advance(roundID: review, now: tomorrow)
+        }
+        XCTAssertEqual(state.groups(.review, on: tomorrow).done, 1)
+        XCTAssertEqual(state.groups(.review, on: tomorrow).total, 1)
+        XCTAssertEqual(state.activeRound(.learning)?.id, next)
+        XCTAssertEqual(state.receipts.last?.wordIDs?.count, 10)
     }
 
     @MainActor
