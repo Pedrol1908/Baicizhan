@@ -236,7 +236,7 @@ struct PracticeView: View {
 
     private var mediaPlaceholder: some View {
         ZStack {
-            LinearGradient(colors: [StudyTheme.accent.opacity(0.12), .secondarySystemBackground],
+            LinearGradient(colors: [StudyTheme.accent.opacity(0.12), Color(.secondarySystemBackground)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             Image(systemName: "photo")
                 .font(.largeTitle)

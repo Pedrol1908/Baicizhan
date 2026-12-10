@@ -143,7 +143,7 @@ struct OfficialLibraryService {
     /// Reads one complete official word card. The result is best-effort: a
     /// word-list page still works when media or a sentence is absent.
     func resource(for key: OfficialRoadmapTopic) async throws -> OfficialWordResource? {
-        let reply = try await read(.topicResource(key))
+        let reply = try await read(.topicResource(PlanTopicKey(topicID: key.topicID, wordLevelID: key.wordLevelID, tagID: key.tagID)))
         let root = responseObject(reply)
         let dict = root.optionalField(2)
         let basic = dict?.optionalField(1)
