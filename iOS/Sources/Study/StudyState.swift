@@ -107,9 +107,12 @@ struct StudyState: Codable, Sendable {
     mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord]) -> UUID? {
         if let round, round.mode == group.mode { return round.id }
         guard !selectedWords.isEmpty else { return nil }
-        let session = StudyRound(mode: group.mode, words: selectedWords, library: words,
+        let known = Set(words.map(\.id))
+        words.append(contentsOf: selectedWords.filter { !known.contains($0.id) })
+        let session = StudyRound(mode: group.mode, words: selectedWords, library: selectedWords,
                                   reviewSpelling: reviewSpelling == true,
                                   topics: group.topics, bookID: group.bookID, studyDay: group.studyDay)
+        sourceBookID = group.bookID
         if let round {
             if pausedRounds == nil { pausedRounds = [:] }
             pausedRounds?[round.mode.rawValue] = round

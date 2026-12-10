@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TodayView: View {
     @Environment(\.scenePhase) private var phase
+    @State private var preparing: StudyMode?
     let store: StudyStore
     let account: AccountSession
     let openRound: (UUID) -> Void
@@ -39,18 +40,8 @@ struct TodayView: View {
         guard phase == .active else { return }
         Task {
             await account.refresh()
-            await syncOfficialWords()
             await syncPending()
         }
-    }
-
-    private func syncOfficialWords() async {
-        guard let plan = account.plan, let book = plan.book,
-              plan.bookId != 0, store.state.sourceBookID != plan.bookId else { return }
-        let official = OfficialBook(id: plan.bookId, name: book.title, totalWords: 0,
-                                    groupCount: book.groupSize, bookFlag: 0, image: nil, desc: nil)
-        guard let words = try? await account.loadOfficialWords(official), !words.isEmpty else { return }
-        store.replaceWords(words, bookID: plan.bookId)
     }
 
     private func syncPending() async {
@@ -112,25 +103,39 @@ struct TodayView: View {
         let reviewActive = store.state.activeRound(.review) != nil
         return VStack(spacing: 10) {
             action(.learning, symbol: "book.closed",
-                   caption: learningActive ? "继续当前组" : (learning.map { "\($0.topics.count) 个新词" } ?? "今日新学已完成"),
-                   enabled: learningActive || learning != nil) {
-                if let active = store.state.activeRound(.learning) {
-                    openRound(active.id)
-                } else if let group = learning, let id = store.begin(group, plan: plan) {
-                    openRound(id)
-                }
+                   caption: preparing == .learning ? "正在载入官方词书…" :
+                    (learningActive ? "继续当前组" : (learning.map { "\($0.topics.count) 个新词" } ?? "今日新学已完成")),
+                   enabled: learningActive || learning != nil,
+                   loading: preparing == .learning) {
+                startAccount(.learning, plan: plan, on: day)
             }
             action(.review, symbol: "arrow.clockwise",
-                   caption: reviewActive ? "继续当前组" : (review.map { "\($0.topics.count) 词到复习时间" } ?? "今日复习已完成"),
-                   enabled: reviewActive || review != nil) {
-                if let active = store.state.activeRound(.review) {
-                    openRound(active.id)
-                } else if let group = review, let id = store.begin(group, plan: plan) {
-                    openRound(id)
-                }
+                   caption: preparing == .review ? "正在载入官方词书…" :
+                    (reviewActive ? "继续当前组" : (review.map { "\($0.topics.count) 词到复习时间" } ?? "今日复习已完成")),
+                   enabled: reviewActive || review != nil,
+                   loading: preparing == .review) {
+                startAccount(.review, plan: plan, on: day)
             }
             action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
                 if let id = store.begin(.spelling) { openRound(id) }
+            }
+        }
+    }
+
+    private func startAccount(_ mode: StudyMode, plan: AccountPlan, on day: Date) {
+        if let active = store.state.activeRound(mode) {
+            openRound(active.id)
+            return
+        }
+        guard preparing == nil, let group = plan.nextGroup(mode, at: day) else { return }
+        preparing = mode
+        Task { @MainActor in
+            defer { preparing = nil }
+            do {
+                let words = try await account.loadGroupWords(for: group)
+                if let id = store.begin(group, words: words) { openRound(id) }
+            } catch {
+                store.alert = "载入官方词书失败：\(error.localizedDescription)"
             }
         }
     }
@@ -152,7 +157,7 @@ struct TodayView: View {
     }
 
     private func action(_ mode: StudyMode, symbol: String, caption: String, enabled: Bool,
-                        start: @escaping () -> Void) -> some View {
+                        loading: Bool = false, start: @escaping () -> Void) -> some View {
         Button(action: start) {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
@@ -170,10 +175,14 @@ struct TodayView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 5)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                if loading {
+                    ProgressView()
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(14)
             .background(.background, in: RoundedRectangle(cornerRadius: 18))
@@ -182,6 +191,6 @@ struct TodayView: View {
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
-        .disabled(!enabled && store.state.activeRound(mode) == nil)
+        .disabled((!enabled && store.state.activeRound(mode) == nil) || loading)
     }
 }

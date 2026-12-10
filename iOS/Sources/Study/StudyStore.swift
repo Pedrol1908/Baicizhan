@@ -32,8 +32,22 @@ final class StudyStore {
         perform { $0.start(mode, now: .now) } ?? nil
     }
 
-    /// Starts a round from the account plan. The topic ids are the exact server sequence;
-    /// a local word is only used as the question content for the matching topic.
+    /// Starts a round from words already fetched from the official word book.
+    /// The topic ids are the exact server sequence and are submitted as one group.
+    func begin(_ group: AccountStudyGroup, words: [VocabularyWord]) -> UUID? {
+        guard words.count == group.topics.count, !words.isEmpty else {
+            alert = "无法从官方词书载入这组单词，请稍后重试。"
+            return nil
+        }
+        guard words.allSatisfy({ $0.topicID != nil }) else {
+            alert = "这组单词缺少官方 topic，不能提交学习记录。"
+            return nil
+        }
+        return perform { $0.start(group: group, selectedWords: words) } ?? nil
+    }
+
+    /// Legacy entry point retained for local fixtures and older saved screens.
+    /// The online path above passes the exact official words instead of guessing.
     func begin(_ group: AccountStudyGroup, plan: AccountPlan) -> UUID? {
         let selected = plan.words(for: group.topics, in: state.words)
         guard selected.count == group.topics.count else {

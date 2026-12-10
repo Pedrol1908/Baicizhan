@@ -5,9 +5,15 @@ import SwiftUI
 final class WordSpeech {
     static let shared = WordSpeech()
     private let synthesizer = AVSpeechSynthesizer()
+    private var player: AVPlayer?
 
-    func say(_ word: String) {
-        synthesizer.stopSpeaking(at: .immediate)
+    func say(_ word: String, audioURL: String? = nil) {
+        stop()
+        if let audioURL, let url = URL(string: audioURL) {
+            player = AVPlayer(url: url)
+            player?.play()
+            return
+        }
         let speech = AVSpeechUtterance(string: word)
         speech.voice = AVSpeechSynthesisVoice(language: "en-US")
         speech.rate = 0.45
@@ -15,6 +21,8 @@ final class WordSpeech {
     }
 
     func stop() {
+        player?.pause()
+        player = nil
         synthesizer.stopSpeaking(at: .immediate)
     }
 }
@@ -23,6 +31,8 @@ struct PracticeView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
+    @State private var hintVisible = false
+    @State private var nextLoading = false
     let store: StudyStore
     let account: AccountSession
     let roundID: UUID
@@ -41,7 +51,22 @@ struct PracticeView: View {
         NavigationStack {
             Group {
                 if let round, let prompt = round.current, let word = word(for: prompt) {
-                    practice(round, prompt: prompt, word: word)
+                    VStack(spacing: 0) {
+                        header(round)
+                        if let feedback = round.feedback, feedback.correct,
+                           showsDetail(round, prompt: prompt, word: word) {
+                            ScrollView {
+                                detailCard(word, feedback: feedback)
+                                    .frame(maxWidth: 600)
+                                    .padding(.horizontal, 18)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 140)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        } else {
+                            practice(round, prompt: prompt, word: word)
+                        }
+                    }
                 } else if let receipt {
                     result(receipt)
                 } else {
@@ -49,21 +74,17 @@ struct PracticeView: View {
                 }
             }
             .background(StudyTheme.background)
-            .navigationTitle(round?.mode.title ?? "结算")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭", systemImage: "xmark") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .tint(StudyTheme.accent)
         .onChange(of: round?.current?.id, initial: true) { _, _ in
             spelling = ""
+            hintVisible = false
             spellingFocused = false
             if let round, let prompt = round.current,
-               (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil, let word = word(for: prompt) {
-                WordSpeech.shared.say(word.text)
+               (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil,
+               let word = word(for: prompt) {
+                WordSpeech.shared.say(word.text, audioURL: word.audioUS)
             }
         }
         .onDisappear { WordSpeech.shared.stop() }
@@ -88,81 +109,184 @@ struct PracticeView: View {
         store.state.words.first { $0.id == prompt.wordID }
     }
 
-    private func hasNextGroup(_ receipt: StudyReceipt) -> Bool {
-        if receipt.topics != nil {
-            return account.plan?.nextGroup(receipt.mode, at: .now) != nil
+    private func header(_ round: StudyRound) -> some View {
+        let percent = Int((Double(round.position + 1) / Double(max(1, round.prompts.count))) * 100)
+        return VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34, alignment: .leading)
+                }
+                Text(round.mode == .learning ? "需学习 \(round.wordIDs.count)" : "需复习 \(round.wordIDs.count)")
+                    .font(.headline)
+                Spacer()
+                Text("当前进度：\(percent)%")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            ProgressView(value: Double(round.position + 1), total: Double(max(1, round.prompts.count)))
+                .tint(StudyTheme.accent)
         }
-        return !store.state.available(receipt.mode, now: .now).isEmpty
-    }
-
-    private func startNext(_ receipt: StudyReceipt) -> UUID? {
-        if receipt.topics != nil, let plan = account.plan,
-           let group = plan.nextGroup(receipt.mode, at: .now) {
-            return store.begin(group, plan: plan)
-        }
-        return store.begin(receipt.mode)
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .background(StudyTheme.background)
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("第 \(round.position + 1) / \(round.prompts.count) 题")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    ProgressView(value: Double(round.position), total: Double(max(1, round.prompts.count)))
-                        .accessibilityLabel("本组练习进度")
-                }
-                question(prompt, word: word)
+            VStack(alignment: .leading, spacing: 16) {
+                questionCard(round, prompt: prompt, word: word)
                 if prompt.kind == .spelling {
                     spellingInput(feedback: round.feedback)
                 } else {
-                    VStack(spacing: 10) {
-                        ForEach(prompt.choices, id: \.self) { choice in
-                            option(choice, feedback: round.feedback)
-                        }
-                    }
+                    optionGrid(prompt, feedback: round.feedback)
                 }
             }
             .frame(maxWidth: 600)
-            .padding(20)
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 140)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
-            if let feedback = round.feedback { feedbackBar(feedback) }
-        }
-    }
-
-    private func question(_ prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(prompt.kind.instruction)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            switch prompt.kind {
-            case .meaning:
-                HStack {
-                    Text(word.text).font(.largeTitle.weight(.semibold))
-                    audioButton(word)
-                }
-            case .sentence:
-                Text(word.example ?? word.text)
-                    .font(.title2.weight(.medium))
-            case .listening, .audioWord:
-                audioButton(word).labelStyle(.titleAndIcon)
-            case .spelling:
-                Text(word.meaning).font(.title2.weight(.medium))
+            if let feedback = round.feedback {
+                feedbackBar(feedback, round: round)
+            } else {
+                actionBar(word)
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 23))
     }
 
-    private func audioButton(_ word: VocabularyWord) -> some View {
-        Button("播放发音", systemImage: "speaker.wave.2") { WordSpeech.shared.say(word.text) }
-            .buttonStyle(.bordered)
+    private func questionCard(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
+        let showMedia = prompt.kind == .sentence || (round.mode == .review && prompt.kind == .meaning)
+        let showSentence = prompt.kind == .sentence || (round.mode == .review && prompt.kind == .meaning)
+        return VStack(spacing: 14) {
+            if showMedia {
+                media(word)
+            }
+            if prompt.kind == .audioWord {
+                Button {
+                    WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+                } label: {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 34, weight: .medium))
+                        .frame(width: 78, height: 78)
+                        .background(StudyTheme.accent.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("播放发音")
+            } else {
+                Text(word.text)
+                    .font(.system(size: 36, weight: .bold))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            phoneticRow(word)
+            if showSentence, let sentence = word.example {
+                VStack(alignment: .leading, spacing: 8) {
+                    highlightedSentence(sentence, word: word.text)
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if (hintVisible || round.feedback?.correct == false), let translation = word.exampleTranslation {
+                        Text(translation)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(.background, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func media(_ word: VocabularyWord) -> some View {
+        Group {
+            if let imageURL = word.imageURL, let url = URL(string: imageURL) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else if phase.error != nil {
+                        mediaPlaceholder
+                    } else {
+                        ZStack {
+                            mediaPlaceholder
+                            ProgressView()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 200)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+            } else {
+                mediaPlaceholder
+                    .frame(height: 200)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+            }
+        }
+    }
+
+    private var mediaPlaceholder: some View {
+        ZStack {
+            LinearGradient(colors: [StudyTheme.accent.opacity(0.12), .secondarySystemBackground],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "photo")
+                .font(.largeTitle)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func phoneticRow(_ word: VocabularyWord) -> some View {
+        HStack(spacing: 8) {
+            if let phonetic = word.phoneticUS {
+                Text("美 \(phonetic)")
+            } else if let phonetic = word.phoneticUK {
+                Text("英 \(phonetic)")
+            }
+            if word.audioUS != nil || word.phoneticUS != nil {
+                Button {
+                    WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+                } label: {
+                    Image(systemName: "speaker.wave.2")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("播放单词发音")
+            }
+            if let phonetic = word.phoneticUK {
+                Text("英 \(phonetic)")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func highlightedSentence(_ sentence: String, word: String) -> Text {
+        guard let range = sentence.range(of: word, options: .caseInsensitive) else {
+            return Text(sentence)
+        }
+        let before = String(sentence[..<range.lowerBound])
+        let match = String(sentence[range])
+        let after = String(sentence[range.upperBound...])
+        return Text(before) + Text(match).bold() + Text(after)
+    }
+
+    private func optionGrid(_ prompt: StudyPrompt, feedback: AnswerFeedback?) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                  spacing: 12) {
+            ForEach(prompt.choices, id: \.self) { choice in
+                option(choice, feedback: feedback)
+            }
+        }
     }
 
     private func option(_ choice: String, feedback: AnswerFeedback?) -> some View {
@@ -171,16 +295,34 @@ struct PracticeView: View {
         return Button {
             store.answer(choice, roundID: roundID)
         } label: {
-            HStack(spacing: 12) {
-                Text(choice).font(.body.weight(.medium))
-                Spacer(minLength: 6)
-                if isExpected { Image(systemName: "checkmark.circle.fill").foregroundStyle(StudyTheme.accent) }
-                if isMiss { Image(systemName: "xmark.circle.fill").foregroundStyle(.orange) }
+            HStack(alignment: .center, spacing: 8) {
+                Text(choice)
+                    .font(.system(size: 17, weight: .medium))
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 2)
+                if isExpected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(StudyTheme.accent)
+                }
+                if isMiss {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.red)
+                }
             }
-            .foregroundStyle(.primary)
-            .padding(16)
-            .background(isExpected ? StudyTheme.accent.opacity(0.1) : Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+            .background(
+                isExpected ? StudyTheme.accent.opacity(0.12) :
+                    (isMiss ? Color.red.opacity(0.12) : Color(.secondarySystemGroupedBackground)),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(isExpected ? StudyTheme.accent.opacity(0.55) :
+                                (isMiss ? Color.red.opacity(0.45) : .clear), lineWidth: 1)
+            }
         }
         .buttonStyle(.plain)
         .disabled(feedback != nil)
@@ -212,7 +354,40 @@ struct PracticeView: View {
         spellingFocused = false
     }
 
-    private func feedbackBar(_ feedback: AnswerFeedback) -> some View {
+    private func actionBar(_ word: VocabularyWord) -> some View {
+        HStack(spacing: 28) {
+            Button {
+                hintVisible.toggle()
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "lightbulb")
+                    Text("提示").font(.caption)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .disabled(hintVisible)
+            Button {
+                if let url = word.sentenceAudioURL {
+                    WordSpeech.shared.say(word.example ?? word.text, audioURL: url)
+                } else {
+                    WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+                }
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "speaker.wave.2")
+                    Text("发音").font(.caption)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .font(.system(size: 20, weight: .medium))
+        .foregroundStyle(StudyTheme.accent)
+        .padding(.horizontal, 42)
+        .padding(.vertical, 10)
+        .background(.regularMaterial)
+    }
+
+    private func feedbackBar(_ feedback: AnswerFeedback, round: StudyRound) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(
                 feedback.correct ? "答对了" : "正确答案是 \(feedback.expected)",
@@ -222,10 +397,11 @@ struct PracticeView: View {
             .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
             Button {
                 spelling = ""
+                hintVisible = false
                 store.advance(roundID: roundID)
             } label: {
-                Text(!feedback.correct && round?.needsCorrection == true ? "重新作答" :
-                    (round.map { $0.position + 1 == $0.prompts.count } == true ? "结算本组" : "下一题"))
+                Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
+                    (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
@@ -234,6 +410,42 @@ struct PracticeView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.regularMaterial)
+    }
+
+    private func showsDetail(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> Bool {
+        if prompt.kind == .sentence { return true }
+        return round.missedWords.contains(word.id)
+    }
+
+    private func detailCard(_ word: VocabularyWord, feedback: AnswerFeedback) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(word.text)
+                    .font(.system(size: 38, weight: .bold))
+                Spacer()
+                Label("答对了", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(StudyTheme.accent)
+            }
+            phoneticRow(word)
+            Text(word.meaning)
+                .font(.title3)
+                .fixedSize(horizontal: false, vertical: true)
+            if let sentence = word.example {
+                VStack(alignment: .leading, spacing: 8) {
+                    highlightedSentence(sentence, word: word.text)
+                        .font(.body)
+                    if let translation = word.exampleTranslation {
+                        Text(translation).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    media(word)
+                }
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .padding(20)
+        .background(.background, in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func result(_ receipt: StudyReceipt) -> some View {
@@ -265,11 +477,16 @@ struct PracticeView: View {
                 }
                 if hasNextGroup(receipt) {
                     Button {
-                        if let id = startNext(receipt) { openRound(id) }
+                        Task { await startNext(receipt) }
                     } label: {
-                        Text("下一组").frame(maxWidth: .infinity)
+                        if nextLoading {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else {
+                            Text("下一组").frame(maxWidth: .infinity)
+                        }
                     }
                     .buttonStyle(.glassProminent)
+                    .disabled(nextLoading)
                 }
                 Button { dismiss() } label: {
                     Text("休息一下").frame(maxWidth: .infinity)
@@ -282,5 +499,28 @@ struct PracticeView: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func hasNextGroup(_ receipt: StudyReceipt) -> Bool {
+        if receipt.topics != nil {
+            return account.plan?.nextGroup(receipt.mode, at: .now) != nil
+        }
+        return !store.state.available(receipt.mode, now: .now).isEmpty
+    }
+
+    private func startNext(_ receipt: StudyReceipt) async {
+        if receipt.topics != nil, let plan = account.plan,
+           let group = plan.nextGroup(receipt.mode, at: .now) {
+            nextLoading = true
+            defer { nextLoading = false }
+            do {
+                let words = try await account.loadGroupWords(for: group)
+                if let id = store.begin(group, words: words) { openRound(id) }
+            } catch {
+                store.alert = "载入下一组失败：\(error.localizedDescription)"
+            }
+            return
+        }
+        if let id = store.begin(receipt.mode) { openRound(id) }
     }
 }

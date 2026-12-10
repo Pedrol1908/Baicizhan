@@ -1,6 +1,6 @@
 import Foundation
 
-enum StudyMode: String, Codable, Sendable {
+enum StudyMode: String, Codable, Sendable, Equatable {
     case learning
     case review
     case spelling

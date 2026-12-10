@@ -114,7 +114,13 @@ enum PlanQuery: Equatable, Sendable {
             message.append(UInt8(count << 4) | elementType)
         } else {
             message.append(0xF0 | elementType)
-            writeZigZag(Int64(count), to: &message)
+            // CompactProtocol uses an unsigned varint for list sizes >= 15.
+            var raw = UInt64(count)
+            while raw >= 128 {
+                message.append(UInt8(raw & 127) | 128)
+                raw >>= 7
+            }
+            message.append(UInt8(raw))
         }
     }
 

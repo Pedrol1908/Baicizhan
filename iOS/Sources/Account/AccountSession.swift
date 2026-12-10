@@ -69,6 +69,7 @@ final class AccountSession {
 
     private(set) var officialBooks: [OfficialBook] = []
     private(set) var loadingOfficialBooks = false
+    @ObservationIgnored private var roadmapCache: [Int32: [OfficialRoadmapTopic]] = [:]
 
     /// Loads the official word-book catalog from UserStudyApiService.get_all_books_basic_info_v4.
     func refreshOfficialBooks() async -> [OfficialBook] {
@@ -86,11 +87,57 @@ final class AccountSession {
         }
     }
 
+    /// Loads the exact group topics and their complete official cards. This is
+    /// intentionally group-sized: asking the server for every topic in a
+    /// 3000-word book at once is rejected by the word-list RPC.
+    func loadGroupWords(for group: AccountStudyGroup) async throws -> [VocabularyWord] {
+        guard signedIn else { throw PlanError.expired }
+        let service = OfficialLibraryService(read: client.read)
+        var keys = roadmapCache[group.bookID]
+        if keys == nil {
+            keys = try await service.roadmap(bookID: group.bookID)
+            roadmapCache[group.bookID] = keys
+        }
+        let byTopic = Dictionary(uniqueKeysWithValues: (keys ?? []).map { ($0.topicID, $0) })
+        let selectedKeys = group.topics.compactMap { byTopic[$0] }
+        guard selectedKeys.count == group.topics.count else { throw PlanError.invalidData }
+
+        let meta = try await service.wordMeta(selectedKeys)
+        let metaByTopic = Dictionary(uniqueKeysWithValues: meta.map { ($0.key.topicID, $0) })
+        guard selectedKeys.allSatisfy({ metaByTopic[$0.topicID] != nil }) else { throw PlanError.invalidData }
+
+        var result: [VocabularyWord] = []
+        for key in selectedKeys {
+            let resource = try? await service.resource(for: key)
+            let item = metaByTopic[key.topicID]
+            let word = resource?.word ?? item?.word ?? ""
+            guard !word.isEmpty else { throw PlanError.invalidData }
+            let meaning = (resource?.meaning.isEmpty == false ? resource?.meaning : item?.meaning) ?? ""
+            result.append(VocabularyWord(
+                text: word, meaning: meaning,
+                example: resource?.sentence, topicID: key.topicID,
+                phoneticUS: resource?.phoneticUS, phoneticUK: resource?.phoneticUK,
+                audioUS: resource?.audioUS ?? resolvedMediaURL(item?.accentUSAAudio),
+                audioUK: resource?.audioUK,
+                exampleTranslation: resource?.sentenceTranslation,
+                imageURL: resource?.imageURL,
+                sentenceAudioURL: resource?.sentenceAudioURL
+            ))
+        }
+        return result
+    }
+
     /// Loads the words of one official book from its roadmap and word-list metadata.
     func loadOfficialWords(_ book: OfficialBook) async throws -> [VocabularyWord] {
         guard signedIn else { throw PlanError.expired }
         let service = OfficialLibraryService(read: client.read)
         return try await service.words(for: book)
+    }
+
+    private func resolvedMediaURL(_ value: String?) -> String? {
+        guard let value, !value.isEmpty else { return nil }
+        if value.hasPrefix("http://") || value.hasPrefix("https://") { return value }
+        return "https://7n.bczcdn.com" + (value.hasPrefix("/") ? value : "/" + value)
     }
 
     /// Switches the account's current book through UserStudyApiService.select_book.
@@ -104,6 +151,7 @@ final class AccountSession {
                 book: book.id, dailyPlanCount: Int32(daily), reviewPlanCount: 30,
                 mode: -1, groupCount: 0
             ))
+            roadmapCache.removeAll()
             await loadPlan()
             return plan?.bookId == book.id
         } catch {

@@ -7,13 +7,31 @@ struct VocabularyWord: Identifiable, Hashable, Codable, Sendable {
     let example: String?
     /// Optional Baicizhan topic id. When present it is used to match server topics exactly.
     let topicID: Int32?
+    /// The following fields are populated from the official get_topic_resource_v2 card.
+    let phoneticUS: String?
+    let phoneticUK: String?
+    let audioUS: String?
+    let audioUK: String?
+    let exampleTranslation: String?
+    let imageURL: String?
+    let sentenceAudioURL: String?
 
-    init(id: UUID = UUID(), text: String, meaning: String, example: String? = nil, topicID: Int32? = nil) {
+    init(id: UUID = UUID(), text: String, meaning: String, example: String? = nil,
+         topicID: Int32? = nil, phoneticUS: String? = nil, phoneticUK: String? = nil,
+         audioUS: String? = nil, audioUK: String? = nil, exampleTranslation: String? = nil,
+         imageURL: String? = nil, sentenceAudioURL: String? = nil) {
         self.id = id
         self.text = text
         self.meaning = meaning
         self.example = example
         self.topicID = topicID
+        self.phoneticUS = phoneticUS
+        self.phoneticUK = phoneticUK
+        self.audioUS = audioUS
+        self.audioUK = audioUK
+        self.exampleTranslation = exampleTranslation
+        self.imageURL = imageURL
+        self.sentenceAudioURL = sentenceAudioURL
     }
 
     var key: String { Self.normalized(text) }
