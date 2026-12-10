@@ -1,6 +1,39 @@
 import AVFoundation
 import SwiftUI
 
+/// Measure each label at its final column width, then give every tile the tallest height.
+private struct ChoiceGridLayout: Layout {
+    private let gap: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width: CGFloat
+        if let proposed = proposal.width, proposed.isFinite {
+            width = proposed
+        } else {
+            let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+            width = ideal * 2 + gap
+        }
+        let column = ProposedViewSize(width: max(0, (width - gap) / 2), height: nil)
+        let height = subviews.map { $0.sizeThatFits(column).height }.max() ?? 0
+        let rows = CGFloat((subviews.count + 1) / 2)
+        return CGSize(width: width, height: rows * height + (rows - 1) * gap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let rows = CGFloat((subviews.count + 1) / 2)
+        let width = max(0, (bounds.width - gap) / 2)
+        let height = max(0, (bounds.height - (rows - 1) * gap) / rows)
+        for (index, tile) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index % 2) * (width + gap)
+            let y = bounds.minY + CGFloat(index / 2) * (height + gap)
+            tile.place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: width, height: height))
+        }
+    }
+}
+
 @MainActor
 final class WordSpeech {
     static let shared = WordSpeech()
@@ -29,6 +62,7 @@ final class WordSpeech {
 
 struct PracticeView: View {
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var answerMarkWidth: CGFloat = 22
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
     @State private var hintVisible = false
@@ -53,19 +87,7 @@ struct PracticeView: View {
                 if let round, let prompt = round.current, let word = word(for: prompt) {
                     VStack(spacing: 0) {
                         header(round)
-                        if let feedback = round.feedback, feedback.correct,
-                           showsDetail(round, prompt: prompt, word: word) {
-                            ScrollView {
-                                detailCard(word, feedback: feedback)
-                                    .frame(maxWidth: 600)
-                                    .padding(.horizontal, 18)
-                                    .padding(.top, 8)
-                                    .padding(.bottom, 140)
-                                    .frame(maxWidth: .infinity)
-                            }
-                        } else {
-                            practice(round, prompt: prompt, word: word)
-                        }
+                        practice(round, prompt: prompt, word: word)
                     }
                 } else if let receipt {
                     result(receipt)
@@ -121,6 +143,7 @@ struct PracticeView: View {
                         .foregroundStyle(.primary)
                         .frame(width: 34, height: 34, alignment: .leading)
                 }
+                .accessibilityLabel("返回今天")
                 Text(round.mode == .learning ? "需学习 \(round.wordIDs.count)" : "需复习 \(round.wordIDs.count)")
                     .font(.headline)
                 Spacer()
@@ -139,23 +162,37 @@ struct PracticeView: View {
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        ScrollView {
+        let showingBack = round.feedback?.correct == true && showsDetail(round, prompt: prompt, word: word)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                questionCard(round, prompt: prompt, word: word)
-                if prompt.kind == .spelling {
-                    spellingInput(feedback: round.feedback)
+                if showingBack {
+                    detailCard(word)
                 } else {
-                    optionGrid(prompt, feedback: round.feedback)
+                    questionCard(round, prompt: prompt, word: word)
+                    if prompt.kind == .spelling {
+                        spellingInput(feedback: round.feedback)
+                    } else {
+                        optionGrid(prompt, feedback: round.feedback)
+                    }
+                    if let feedback = round.feedback {
+                        Label(feedback.correct ? "答对了" : "正确答案是 \(feedback.expected)",
+                              systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .frame(maxWidth: 600)
             .padding(.horizontal, 18)
             .padding(.top, 8)
-            .padding(.bottom, 140)
+            .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
+        .id(showingBack)
+        .id(prompt.id)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if let feedback = round.feedback {
                 feedbackBar(feedback, round: round)
             } else {
@@ -281,8 +318,7 @@ struct PracticeView: View {
     }
 
     private func optionGrid(_ prompt: StudyPrompt, feedback: AnswerFeedback?) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-                  spacing: 12) {
+        ChoiceGridLayout {
             ForEach(prompt.choices, id: \.self) { choice in
                 option(choice, feedback: feedback)
             }
@@ -297,22 +333,21 @@ struct PracticeView: View {
         } label: {
             HStack(alignment: .center, spacing: 8) {
                 Text(choice)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .multilineTextAlignment(.leading)
                     .foregroundStyle(.primary)
-                Spacer(minLength: 2)
-                if isExpected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(StudyTheme.accent)
-                }
-                if isMiss {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.red)
-                }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: isMiss ? "xmark.circle.fill" : "checkmark.circle.fill")
+                    .frame(width: answerMarkWidth)
+                    .foregroundStyle(isMiss ? Color.red : StudyTheme.accent)
+                    .opacity(isExpected || isMiss ? 1 : 0)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
             .background(
                 isExpected ? StudyTheme.accent.opacity(0.12) :
                     (isMiss ? Color.red.opacity(0.12) : Color(.secondarySystemGroupedBackground)),
@@ -326,6 +361,9 @@ struct PracticeView: View {
         }
         .buttonStyle(.plain)
         .disabled(feedback != nil)
+        .accessibilityLabel(Text(choice))
+        .accessibilityValue(isExpected ? "正确答案" : (isMiss ? "答错" : ""))
+        .accessibilityIdentifier("practice.choice")
     }
 
     private func spellingInput(feedback: AnswerFeedback?) -> some View {
@@ -388,25 +426,18 @@ struct PracticeView: View {
     }
 
     private func feedbackBar(_ feedback: AnswerFeedback, round: StudyRound) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(
-                feedback.correct ? "答对了" : "正确答案是 \(feedback.expected)",
-                systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle"
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
-            Button {
-                spelling = ""
-                hintVisible = false
-                store.advance(roundID: roundID)
-            } label: {
-                Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
-                    (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
+        Button {
+            spelling = ""
+            hintVisible = false
+            store.advance(roundID: roundID)
+        } label: {
+            Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
+                (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))
+                .font(.headline)
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.glassProminent)
+        .accessibilityIdentifier("practice.advance")
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.regularMaterial)
@@ -417,7 +448,7 @@ struct PracticeView: View {
         return round.missedWords.contains(word.id)
     }
 
-    private func detailCard(_ word: VocabularyWord, feedback: AnswerFeedback) -> some View {
+    private func detailCard(_ word: VocabularyWord) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(word.text)

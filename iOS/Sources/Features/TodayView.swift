@@ -191,6 +191,7 @@ struct TodayView: View {
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("practice.start.\(mode.rawValue)")
         .disabled((!enabled && store.state.activeRound(mode) == nil) || loading)
     }
 }

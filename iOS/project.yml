@@ -27,6 +27,7 @@ targets:
     scheme:
       testTargets:
         - VocabularyPracticeTests
+        - VocabularyPracticeUITests
   VocabularyPracticeTests:
     type: bundle.unit-test
     platform: iOS
@@ -38,3 +39,15 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.tests
+  VocabularyPracticeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: VocabularyPractice
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.uitests
+        TEST_TARGET_NAME: VocabularyPractice

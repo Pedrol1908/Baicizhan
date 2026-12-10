@@ -120,14 +120,18 @@ struct StudyRound: Identifiable, Codable, Sendable {
 
     mutating func answer(_ response: String, word: VocabularyWord) {
         guard feedback == nil, let prompt = current, prompt.wordID == word.id else { return }
-        let submitted = response.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !submitted.isEmpty else { return }
+        let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let submitted: String
         let expected: String
         let correct: Bool
         if prompt.kind == .spelling {
+            submitted = trimmed
             expected = word.text
             correct = VocabularyWord.normalized(submitted) == word.key
         } else {
+            // A displayed definition may include leading or trailing line breaks.
+            submitted = prompt.choices.contains(response) ? response : trimmed
             guard prompt.choices.contains(submitted) else { return }
             expected = prompt.kind == .audioWord ? word.text : word.meaning
             correct = submitted == expected

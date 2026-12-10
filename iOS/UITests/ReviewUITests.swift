@@ -1,0 +1,94 @@
+import XCTest
+
+final class ReviewUITests: XCTestCase {
+    private struct Word: Encodable {
+        let id = UUID()
+        let text: String
+        let meaning: String
+    }
+
+    private struct Due: Encodable {
+        let level = 0
+        let lastStudied = Date(timeIntervalSinceReferenceDate: 0)
+        let due = Date(timeIntervalSinceReferenceDate: 0)
+    }
+
+    private struct Fixture: Encodable {
+        let words: [Word]
+        let dailyGoal = 10
+        let progress: [UUID: Due]
+        let receipts: [Int] = []
+    }
+
+    @MainActor
+    func testLongReviewChoicesAndCorrectionThroughSettlement() throws {
+        continueAfterFailure = false
+        let target = Word(text: "notice", meaning: "n. 通知；告示；提醒人们留意某件事的文字。\nv. 察觉；注意到原先没有看见的细节。")
+        let wrong = Word(text: "steady", meaning: "平稳的")
+        let fixture = Fixture(words: [target, wrong, Word(text: "brief", meaning: "简短的"),
+                                      Word(text: "settle", meaning: "解决；安顿下来")],
+                              progress: [target.id: Due()])
+        let app = XCUIApplication()
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        func choice(startingWith prefix: String) -> XCUIElement {
+            choices.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        let correct = choice(startingWith: "n. 通知")
+        let incorrect = choice(startingWith: wrong.meaning)
+        XCTAssertTrue(incorrect.waitForExistence(timeout: 8))
+        let scroll = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+        scroll.swipeUp()
+        assertAligned(choices)
+        incorrect.tap()
+        assertAligned(choices)
+        let advance = app.buttons["practice.advance"]
+        func advanceFrom(_ label: String) {
+            XCTAssertTrue(advance.waitForExistence(timeout: 5))
+            XCTAssertEqual(advance.label, label)
+            XCTAssertTrue(advance.isHittable)
+            advance.tap()
+        }
+        advanceFrom("重新作答")
+        correct.tap()
+        // Reopen the same saved round on the explanation side.
+        app.buttons["返回今天"].tap()
+        start.tap()
+        advanceFrom("下一题")
+        // This is the repeat of the missed word at the end of the meaning pass.
+        XCTAssertTrue(correct.waitForExistence(timeout: 5))
+        scroll.swipeUp()
+        correct.tap()
+        advanceFrom("下一题")
+        let field = app.textFields["输入英文单词"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("notice\n")
+        advanceFrom("结算本组")
+        XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func assertAligned(_ choices: XCUIElementQuery) {
+        let frames = choices.allElementsBoundByIndex.map(\.frame).sorted { lhs, rhs in
+            lhs.minY == rhs.minY ? lhs.minX < rhs.minX : lhs.minY < rhs.minY
+        }
+        XCTAssertEqual(frames.count, 4)
+        guard frames.count == 4 else { return }
+        XCTAssertGreaterThan(frames[0].height, 88)
+        for frame in frames.dropFirst() {
+            XCTAssertEqual(frame.width, frames[0].width, accuracy: 1)
+            XCTAssertEqual(frame.height, frames[0].height, accuracy: 1)
+        }
+        XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 1)
+        XCTAssertEqual(frames[2].minY, frames[3].minY, accuracy: 1)
+        XCTAssertEqual(frames[0].minX, frames[2].minX, accuracy: 1)
+        XCTAssertEqual(frames[1].minX, frames[3].minX, accuracy: 1)
+        XCTAssertLessThan(frames[0].maxX, frames[1].minX)
+        XCTAssertLessThan(frames[0].maxY, frames[2].minY)
+    }
+}

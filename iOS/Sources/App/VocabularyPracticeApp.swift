@@ -1,9 +1,24 @@
 import SwiftUI
 
+#if DEBUG && targetEnvironment(simulator)
+private let reviewUIFixture = ProcessInfo.processInfo.environment["VOCABULARY_UI_TEST_PROGRESS"]
+#endif
+
 @main
 @MainActor
 struct VocabularyPracticeApp: App {
     @State private var store = StudyStore()
+
+    #if DEBUG && targetEnvironment(simulator)
+    init() {
+        if let fixture = reviewUIFixture {
+            let file = URL.temporaryDirectory.appending(path: "review-ui-test.json")
+            do { try Data(fixture.utf8).write(to: file, options: .atomic) }
+            catch { preconditionFailure("Cannot prepare the isolated review fixture: \(error)") }
+            _store = State(initialValue: StudyStore(stateURL: file))
+        }
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -25,6 +40,15 @@ struct RootView: View {
     let store: StudyStore
     @State private var account = AccountSession()
     @State private var presentation: RoundPresentation?
+
+    #if DEBUG && targetEnvironment(simulator)
+    init(store: StudyStore) {
+        self.store = store
+        if reviewUIFixture != nil {
+            _account = State(initialValue: AccountSession(client: AccountClient(configuration: .ephemeral)))
+        }
+    }
+    #endif
 
     var body: some View {
         TabView {

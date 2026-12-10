@@ -67,6 +67,28 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(state.round?.current?.isRetry, true)
     }
 
+    func testReviewCanCorrectMultilineChoicesAndResumeOnTheBackOfTheCard() throws {
+        let target = VocabularyWord(text: "notice", meaning: " n. 通知\nv. 注意到\n")
+        let other = VocabularyWord(text: "brief", meaning: "简短的\n")
+        var round = StudyRound(mode: .review, words: [target], library: [target, other])
+        let first = try XCTUnwrap(round.current)
+        for _ in 0..<2 {
+            round.answer(other.meaning, word: target)
+            XCTAssertEqual(round.feedback?.correct, false)
+            round.advance()
+            XCTAssertEqual(round.current?.id, first.id)
+        }
+        round.answer(target.meaning, word: target)
+        round = try JSONDecoder().decode(StudyRound.self, from: JSONEncoder().encode(round))
+        XCTAssertEqual(round.feedback?.correct, true)
+        XCTAssertEqual(round.prompts.filter(\.isRetry).count, 1)
+        round.advance()
+        XCTAssertEqual(round.current?.isRetry, true)
+        round.answer(target.meaning, word: target)
+        round.advance()
+        XCTAssertEqual(round.current?.kind, .spelling)
+    }
+
     func testFinishingRoundRecordsProgressOnlyOnceAndMakesWordsDueTomorrow() throws {
         let words = library()
         var calendar = Calendar(identifier: .gregorian)
