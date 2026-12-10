@@ -62,11 +62,16 @@ final class WordSpeech {
 
 struct PracticeView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var answerMarkWidth: CGFloat = 22
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
     @State private var hintVisible = false
     @State private var nextLoading = false
+    @State private var submitting = false
+    @State private var syncFailure: String?
+    @State private var answeringID: UUID?
+    @State private var startedAnswerAt: TimeInterval?
     let store: StudyStore
     let account: AccountSession
     let roundID: UUID
@@ -79,6 +84,11 @@ struct PracticeView: View {
 
     private var receipt: StudyReceipt? {
         store.state.receipts.last { $0.id == roundID }
+    }
+
+    private var visiblePromptID: UUID? {
+        guard scenePhase == .active, round?.feedback == nil else { return nil }
+        return round?.current?.id
     }
 
     var body: some View {
@@ -101,7 +111,7 @@ struct PracticeView: View {
         .tint(StudyTheme.accent)
         .onChange(of: round?.current?.id, initial: true) { _, _ in
             spelling = ""
-            hintVisible = false
+            hintVisible = round?.pausedHint == true
             spellingFocused = false
             if let round, let prompt = round.current,
                (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil,
@@ -109,13 +119,14 @@ struct PracticeView: View {
                 WordSpeech.shared.say(word.text, audioURL: word.audioUS)
             }
         }
-        .onDisappear { WordSpeech.shared.stop() }
+        .onChange(of: visiblePromptID, initial: true) { _, id in startTiming(id) }
+        .onDisappear {
+            startTiming(nil)
+            WordSpeech.shared.stop()
+        }
         .task(id: receipt?.id) {
-            guard let receipt, receipt.topics != nil, receipt.synced != true else { return }
-            while account.busy { try? await Task.sleep(for: .milliseconds(200)) }
-            if await account.submit(receipt) {
-                store.markSynced(receipt.id, synced: true)
-            }
+            guard let receipt, receipt.nativeRound != nil, receipt.synced != true else { return }
+            await sync(receipt)
         }
         .alert("操作未完成", isPresented: Binding(
             get: { store.alert != nil },
@@ -131,8 +142,34 @@ struct PracticeView: View {
         store.state.words.first { $0.id == prompt.wordID }
     }
 
+    private func elapsedMS() -> Int {
+        guard let start = startedAnswerAt else { return 0 }
+        let seconds = ProcessInfo.processInfo.systemUptime - start
+        return Int(min(30, max(0, seconds)) * 1_000)
+    }
+
+    private func startTiming(_ promptID: UUID?) {
+        guard promptID != answeringID else { return }
+        if let previous = answeringID, round?.current?.id == previous, round?.feedback == nil {
+            store.pauseAnswer(roundID: roundID, promptID: previous, elapsedMilliseconds: elapsedMS(), usedHint: hintVisible)
+        }
+        answeringID = promptID
+        startedAnswerAt = promptID == nil ? nil : ProcessInfo.processInfo.systemUptime
+    }
+
+    private func submitAnswer(_ response: String) {
+        guard scenePhase == .active, let id = round?.current?.id, round?.feedback == nil else { return }
+        let milliseconds = answeringID == id ? elapsedMS() : 0
+        store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible)
+        if round?.feedback != nil {
+            startedAnswerAt = nil
+            answeringID = nil
+        }
+    }
+
     private func header(_ round: StudyRound) -> some View {
-        let percent = Int((Double(round.position + 1) / Double(max(1, round.prompts.count))) * 100)
+        let completed = round.position + (round.feedback?.correct == true ? 1 : 0)
+        let percent = Int((Double(completed) / Double(max(1, round.prompts.count))) * 100)
         return VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Button {
@@ -144,7 +181,7 @@ struct PracticeView: View {
                         .frame(width: 34, height: 34, alignment: .leading)
                 }
                 .accessibilityLabel("返回今天")
-                Text(round.mode == .learning ? "需学习 \(round.wordIDs.count)" : "需复习 \(round.wordIDs.count)")
+                Text("\(round.mode.title) · \(round.wordIDs.count) 词")
                     .font(.headline)
                 Spacer()
                 Text("当前进度：\(percent)%")
@@ -152,7 +189,7 @@ struct PracticeView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            ProgressView(value: Double(round.position + 1), total: Double(max(1, round.prompts.count)))
+            ProgressView(value: Double(completed), total: Double(max(1, round.prompts.count)))
                 .tint(StudyTheme.accent)
         }
         .padding(.horizontal, 18)
@@ -168,7 +205,7 @@ struct PracticeView: View {
                 if showingBack {
                     detailCard(word)
                 } else {
-                    questionCard(round, prompt: prompt, word: word)
+                    questionCard(prompt: prompt, word: word, feedback: round.feedback)
                     if prompt.kind == .spelling {
                         spellingInput(feedback: round.feedback)
                     } else {
@@ -181,6 +218,10 @@ struct PracticeView: View {
                             .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                if round.feedback?.correct == true && round.feedback?.usedHint == true {
+                    Text("本题用过提示，稍后会再练一次。")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: 600)
@@ -196,19 +237,21 @@ struct PracticeView: View {
             if let feedback = round.feedback {
                 feedbackBar(feedback, round: round)
             } else {
-                actionBar(word)
+                actionBar(word, prompt: prompt)
             }
         }
     }
 
-    private func questionCard(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        let showMedia = prompt.kind == .sentence || (round.mode == .review && prompt.kind == .meaning)
-        let showSentence = prompt.kind == .sentence || (round.mode == .review && prompt.kind == .meaning)
-        return VStack(spacing: 14) {
-            if showMedia {
+    private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
+        VStack(spacing: 14) {
+            Text(prompt.kind.instruction)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            if prompt.kind == .sentence, word.imageURL != nil {
                 media(word)
             }
-            if prompt.kind == .audioWord {
+            switch prompt.kind {
+            case .audioWord, .listening:
                 Button {
                     WordSpeech.shared.say(word.text, audioURL: word.audioUS)
                 } label: {
@@ -219,19 +262,26 @@ struct PracticeView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("播放发音")
-            } else {
+                if hintVisible { phoneticRow(word) }
+            case .spelling:
+                Text(word.meaning)
+                    .font(.title2.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if hintVisible { Text("\(word.text.count) 个字符").foregroundStyle(.secondary) }
+            case .sentence, .meaning:
                 Text(word.text)
                     .font(.system(size: 36, weight: .bold))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+                phoneticRow(word)
             }
-            phoneticRow(word)
-            if showSentence, let sentence = word.example {
+            if (prompt.kind == .sentence || (prompt.kind == .meaning && (hintVisible || feedback?.correct == false))),
+               let sentence = word.example {
                 VStack(alignment: .leading, spacing: 8) {
                     highlightedSentence(sentence, word: word.text)
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
-                    if (hintVisible || round.feedback?.correct == false), let translation = word.exampleTranslation {
+                    if (hintVisible || feedback?.correct == false), let translation = word.exampleTranslation {
                         Text(translation)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -286,8 +336,6 @@ struct PracticeView: View {
         HStack(spacing: 8) {
             if let phonetic = word.phoneticUS {
                 Text("美 \(phonetic)")
-            } else if let phonetic = word.phoneticUK {
-                Text("英 \(phonetic)")
             }
             if word.audioUS != nil || word.phoneticUS != nil {
                 Button {
@@ -329,7 +377,7 @@ struct PracticeView: View {
         let isExpected = feedback?.expected == choice
         let isMiss = feedback?.response == choice && feedback?.correct == false
         return Button {
-            store.answer(choice, roundID: roundID)
+            submitAnswer(choice)
         } label: {
             HStack(alignment: .center, spacing: 8) {
                 Text(choice)
@@ -390,24 +438,33 @@ struct PracticeView: View {
 
     private func submitSpelling() {
         guard !spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        store.answer(spelling, roundID: roundID)
+        submitAnswer(spelling)
         spellingFocused = false
     }
 
-    private func actionBar(_ word: VocabularyWord) -> some View {
-        HStack(spacing: 28) {
-            Button {
-                hintVisible.toggle()
-            } label: {
-                VStack(spacing: 3) {
-                    Image(systemName: "lightbulb")
-                    Text("提示").font(.caption)
+    private func actionBar(_ word: VocabularyWord, prompt: StudyPrompt) -> some View {
+        let hasHint: Bool
+        switch prompt.kind {
+        case .spelling: hasHint = true
+        case .sentence: hasHint = word.exampleTranslation != nil
+        case .meaning: hasHint = word.example != nil
+        case .audioWord, .listening: hasHint = word.phoneticUS != nil || word.phoneticUK != nil
+        }
+        return HStack(spacing: 28) {
+            if hasHint {
+                Button {
+                    hintVisible = true
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "lightbulb")
+                        Text("提示").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+                .disabled(hintVisible)
             }
-            .disabled(hintVisible)
             Button {
-                if let url = word.sentenceAudioURL {
+                if prompt.kind == .sentence, let url = word.sentenceAudioURL {
                     WordSpeech.shared.say(word.example ?? word.text, audioURL: url)
                 } else {
                     WordSpeech.shared.say(word.text, audioURL: word.audioUS)
@@ -471,7 +528,7 @@ struct PracticeView: View {
                     if let translation = word.exampleTranslation {
                         Text(translation).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    media(word)
+                    if word.imageURL != nil { media(word) }
                 }
                 .padding(16)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -490,6 +547,9 @@ struct PracticeView: View {
                 LabeledContent("本组单词", value: "\(receipt.wordCount) 词")
                 LabeledContent("答对", value: "\(receipt.correctAnswers) / \(receipt.attempts) 题")
                 LabeledContent("答错过的词", value: "\(receipt.missedWords) 词")
+                if let best = receipt.maxCombo {
+                    LabeledContent("最长连续独立答对", value: "\(best) 题")
+                }
                 if let ids = receipt.wordIDs {
                     Divider()
                     ForEach(ids, id: \.self) { id in
@@ -499,10 +559,19 @@ struct PracticeView: View {
                     }
                 }
                 if receipt.topics != nil {
-                    Label(receipt.synced == true ? "已同步到百词斩账号" : "正在同步到百词斩账号…",
-                          systemImage: receipt.synced == true ? "checkmark.icloud" : "arrow.triangle.2.circlepath")
-                        .font(.footnote)
-                        .foregroundStyle(receipt.synced == true ? StudyTheme.accent : .secondary)
+                    if receipt.nativeRound == nil && receipt.synced != true {
+                        Text("旧版组记录已保存在此 iPhone。").font(.footnote).foregroundStyle(.secondary)
+                    } else if receipt.synced == true {
+                        Label("已同步到百词斩账号", systemImage: "checkmark.icloud")
+                            .font(.footnote).foregroundStyle(StudyTheme.accent)
+                    } else if submitting {
+                        ProgressView("正在同步到百词斩账号…").font(.footnote)
+                    } else {
+                        Text(syncFailure ?? "本组已保存在此 iPhone，等待同步。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("重试同步") { Task { await sync(receipt) } }
+                            .disabled(account.busy || !account.signedIn)
+                    }
                 } else {
                     Text("本组进度已保存在此 iPhone")
                         .font(.footnote)
@@ -536,18 +605,27 @@ struct PracticeView: View {
 
     private func hasNextGroup(_ receipt: StudyReceipt) -> Bool {
         if receipt.topics != nil {
-            return account.plan?.nextGroup(receipt.mode, at: .now) != nil
+            return receipt.synced == true && receipt.bookID == account.plan?.bookId &&
+                account.nextPracticeGroup(receipt.mode, in: store, at: .now) != nil
         }
         return !store.state.available(receipt.mode, now: .now).isEmpty
     }
 
     private func startNext(_ receipt: StudyReceipt) async {
-        if receipt.topics != nil, let plan = account.plan,
-           let group = plan.nextGroup(receipt.mode, at: .now) {
+        if receipt.topics != nil {
+            guard !nextLoading, receipt.synced == true, let plan = account.plan, receipt.bookID == plan.bookId,
+                  account.nextPracticeGroup(receipt.mode, in: store, at: .now) != nil else { return }
             nextLoading = true
             defer { nextLoading = false }
             do {
+                let group = try await account.openGroup(receipt.mode, expected: plan, store: store)
+                guard account.canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
+                if let id = store.resume(group: group) {
+                    openRound(id)
+                    return
+                }
                 let words = try await account.loadGroupWords(for: group)
+                guard !Task.isCancelled, account.canPresentPracticeGroup(group, in: store) else { return }
                 if let id = store.begin(group, words: words) { openRound(id) }
             } catch {
                 store.alert = "载入下一组失败：\(error.localizedDescription)"
@@ -555,5 +633,15 @@ struct PracticeView: View {
             return
         }
         if let id = store.begin(receipt.mode) { openRound(id) }
+    }
+
+    private func sync(_ receipt: StudyReceipt) async {
+        guard !submitting else { return }
+        submitting = true
+        defer { submitting = false }
+        syncFailure = nil
+        if !(await account.sync(receipt, store: store)) {
+            syncFailure = account.syncReport ?? account.message ?? "本组已保存在此 iPhone，尚未同步。"
+        }
     }
 }

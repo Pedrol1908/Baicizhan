@@ -70,7 +70,7 @@ final class StudyTests: XCTestCase {
     func testReviewCanCorrectMultilineChoicesAndResumeOnTheBackOfTheCard() throws {
         let target = VocabularyWord(text: "notice", meaning: " n. 通知\nv. 注意到\n")
         let other = VocabularyWord(text: "brief", meaning: "简短的\n")
-        var round = StudyRound(mode: .review, words: [target], library: [target, other])
+        var round = StudyRound(mode: .review, words: [target], library: [target, other], reviewSpelling: true)
         let first = try XCTUnwrap(round.current)
         for _ in 0..<2 {
             round.answer(other.meaning, word: target)
@@ -87,6 +87,40 @@ final class StudyTests: XCTestCase {
         round.answer(target.meaning, word: target)
         round.advance()
         XCTAssertEqual(round.current?.kind, .spelling)
+    }
+
+    func testSingleWordReviewHonorsSpellingSettingAndKeepsFourDistinctOptions() throws {
+        let word = VocabularyWord(text: "notice", meaning: "注意到")
+        let normal = StudyRound(mode: .review, words: [word], library: [word])
+        let practiceSpelling = StudyRound(mode: .review, words: [word], library: [word], reviewSpelling: true)
+        XCTAssertEqual(normal.prompts.map(\.kind), [.meaning])
+        XCTAssertEqual(practiceSpelling.prompts.map(\.kind), [.meaning, .spelling])
+        let options = try XCTUnwrap(normal.current).choices
+        XCTAssertEqual(Set(options).count, 4)
+        XCTAssertTrue(options.contains(word.meaning))
+    }
+
+    func testNativeRoundKeepsForegroundTimeAndRechecksHintedAnswers() throws {
+        let word = VocabularyWord(text: "notice", meaning: "注意到", topicID: 11)
+        let native = NativeRound(id: "fixture", bookID: 7, mode: .review, day: 20261210,
+                                 category: 1, life: 0, rows: [.init(topic: 11, interval: 1, updatedDay: 20261209)])
+        var round = StudyRound(mode: .review, words: [word], library: [word],
+                               topics: [11], bookID: 7, studyDay: native.day, nativeRound: native)
+        let id = try XCTUnwrap(round.current).id
+        round.pauseAnswer(promptID: id, elapsedMilliseconds: 15_000, usedHint: true)
+        round = try JSONDecoder().decode(StudyRound.self, from: JSONEncoder().encode(round))
+        round.answer(word.meaning, word: word, elapsedMilliseconds: 20_000)
+        XCTAssertEqual(round.answers, [.init(topic: 11, correct: 0, attempts: 1, usageMS: 30_000,
+                                            firstCorrect: false, firstSpelling: false)])
+        round.advance()
+        XCTAssertEqual(round.current?.isRetry, true)
+        round.answer(word.meaning, word: word, elapsedMilliseconds: 300)
+        XCTAssertEqual(round.answers, [.init(topic: 11, correct: 1, attempts: 2, usageMS: 30_300,
+                                            firstCorrect: false, firstSpelling: false)])
+        XCTAssertEqual(round.combo, 1)
+        XCTAssertEqual(round.maxCombo, 1)
+        round.advance()
+        XCTAssertTrue(round.isFinished)
     }
 
     func testFinishingRoundRecordsProgressOnlyOnceAndMakesWordsDueTomorrow() throws {

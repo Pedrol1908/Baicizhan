@@ -5,6 +5,7 @@ final class ReviewUITests: XCTestCase {
         let id = UUID()
         let text: String
         let meaning: String
+        var example: String? = nil
     }
 
     private struct Due: Encodable {
@@ -16,6 +17,7 @@ final class ReviewUITests: XCTestCase {
     private struct Fixture: Encodable {
         let words: [Word]
         let dailyGoal = 10
+        let reviewSpelling = true
         let progress: [UUID: Due]
         let receipts: [Int] = []
     }
@@ -66,10 +68,38 @@ final class ReviewUITests: XCTestCase {
         advanceFrom("下一题")
         let field = app.textFields["输入英文单词"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["notice"].exists)
+        XCTAssertTrue(app.staticTexts[target.meaning].exists)
         field.tap()
         field.typeText("notice\n")
         advanceFrom("结算本组")
         XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testNewWordSentenceMeaningAndListeningReachSettlement() throws {
+        continueAfterFailure = false
+        let target = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.")
+        let fixture = Fixture(words: [target], progress: [:])
+        let app = XCUIApplication()
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let stages = [("根据例句选择释义", target.meaning), ("选择正确释义", target.meaning),
+                      ("听发音，选择单词", target.text)]
+        for (instruction, answer) in stages {
+            XCTAssertTrue(app.staticTexts[instruction].waitForExistence(timeout: 5))
+            let choice = app.buttons.matching(identifier: "practice.choice")
+                .matching(NSPredicate(format: "label BEGINSWITH %@", answer)).firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            choice.tap()
+            let advance = app.buttons["practice.advance"]
+            XCTAssertTrue(advance.waitForExistence(timeout: 5))
+            advance.tap()
+        }
+        XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
     }
 
     @MainActor

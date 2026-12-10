@@ -58,6 +58,7 @@ struct AnswerFeedback: Codable, Sendable {
     let response: String
     let expected: String
     let correct: Bool
+    var usedHint: Bool? = nil
 }
 
 struct StudyRound: Identifiable, Codable, Sendable {
@@ -68,6 +69,12 @@ struct StudyRound: Identifiable, Codable, Sendable {
     let topics: [Int32]?
     let bookID: Int32?
     let studyDay: Int32?
+    let nativeRound: NativeRound?
+    private(set) var answers: [NativeWordAnswer]?
+    private(set) var combo: Int?
+    private(set) var maxCombo: Int?
+    private(set) var pausedQuestionMS: Int?
+    private(set) var pausedHint: Bool?
     private(set) var prompts: [StudyPrompt]
     private(set) var position = 0
     private(set) var feedback: AnswerFeedback?
@@ -77,13 +84,23 @@ struct StudyRound: Identifiable, Codable, Sendable {
     private(set) var needsCorrection: Bool?
 
     init(mode: StudyMode, words: [VocabularyWord], library: [VocabularyWord], reviewSpelling: Bool = false,
-         topics: [Int32]? = nil, bookID: Int32? = nil, studyDay: Int32? = nil) {
+         topics: [Int32]? = nil, bookID: Int32? = nil, studyDay: Int32? = nil,
+         nativeRound: NativeRound? = nil) {
         id = UUID()
         self.mode = mode
         wordIDs = words.map { $0.id }
         self.topics = topics
         self.bookID = bookID
         self.studyDay = studyDay
+        self.nativeRound = nativeRound
+        if let nativeRound {
+            answers = nativeRound.topics.map {
+                NativeWordAnswer(topic: $0, correct: 0, attempts: 0, usageMS: 0,
+                                 firstCorrect: false, firstSpelling: false)
+            }
+            combo = 0
+            maxCombo = 0
+        }
         let meanings = Array(Set(library.map { $0.meaning }))
         let spellings = Array(Set(library.map { $0.text }))
         var questions: [StudyPrompt] = []
@@ -91,7 +108,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         let stages: [QuestionKind]
         switch mode {
         case .learning: stages = [.sentence, .meaning, .audioWord]
-        case .review: stages = [.meaning, .spelling]
+        case .review: stages = reviewSpelling ? [.meaning, .spelling] : [.meaning]
         case .spelling: stages = [.spelling]
         }
 
@@ -99,13 +116,20 @@ struct StudyRound: Identifiable, Codable, Sendable {
             for word in words {
                 if kind == .sentence, word.example == nil { continue }
                 let pool = kind == .audioWord ? spellings : meanings
-                if kind == .spelling || pool.count < 2 {
+                if kind == .spelling {
                     questions.append(StudyPrompt(wordID: word.id, kind: .spelling, choices: [], stage: stage))
                     continue
                 }
                 let expected = kind == .audioWord ? word.text : word.meaning
-                let alternatives = pool.filter { $0 != expected }.shuffled().prefix(3)
-                let choices = (Array(alternatives) + [expected]).shuffled()
+                var alternatives = Array(pool.filter { $0 != expected }.shuffled().prefix(3))
+                if alternatives.count < 3 {
+                    let fallback = StarterDeck.words.filter { $0.key != word.key }.map {
+                        kind == .audioWord ? $0.text : $0.meaning
+                    }
+                    let unused = Set(fallback).subtracting(alternatives + [expected])
+                    alternatives += unused.shuffled().prefix(3 - alternatives.count)
+                }
+                let choices = (alternatives + [expected]).shuffled()
                 questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices, stage: stage))
             }
         }
@@ -118,7 +142,14 @@ struct StudyRound: Identifiable, Codable, Sendable {
 
     var isFinished: Bool { current == nil }
 
-    mutating func answer(_ response: String, word: VocabularyWord) {
+    mutating func pauseAnswer(promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool) {
+        guard feedback == nil, current?.id == promptID else { return }
+        pausedQuestionMS = min(30_000, (pausedQuestionMS ?? 0) + min(30_000, max(0, elapsedMilliseconds)))
+        pausedHint = pausedHint == true || usedHint
+    }
+
+    mutating func answer(_ response: String, word: VocabularyWord,
+                         elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
         guard feedback == nil, let prompt = current, prompt.wordID == word.id else { return }
         let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -137,20 +168,37 @@ struct StudyRound: Identifiable, Codable, Sendable {
             correct = submitted == expected
         }
 
+        let assisted = usedHint || pausedHint == true
+        if let topic = word.topicID, let index = answers?.firstIndex(where: { $0.topic == topic }),
+           let previous = answers?[index] {
+            let independent = correct && !assisted
+            let first = previous.attempts == 0
+            answers?[index] = NativeWordAnswer(
+                topic: topic, correct: previous.correct + (independent ? 1 : 0), attempts: previous.attempts + 1,
+                usageMS: previous.usageMS + min(30_000, (pausedQuestionMS ?? 0) + min(30_000, max(0, elapsedMilliseconds))),
+                firstCorrect: first ? independent : previous.firstCorrect,
+                firstSpelling: first ? prompt.kind == .spelling : previous.firstSpelling
+            )
+            let streak = independent ? (combo ?? 0) + 1 : 0
+            combo = streak
+            maxCombo = max(maxCombo ?? 0, streak)
+        }
+        pausedQuestionMS = nil
+        pausedHint = nil
         attempts += 1
         if correct {
             correctAnswers += 1
         } else {
             missedWords.insert(word.id)
-            if needsCorrection != true {
-                // New rounds repeat the word at the end of the current pass.
-                // A saved round from the first release has no pass information.
-                let end = prompts.indices.dropFirst(position + 1).first { prompts[$0].stage != prompt.stage } ?? prompts.count
+        }
+        if !correct || assisted {
+            let end = prompts.indices.dropFirst(position + 1).first { prompts[$0].stage != prompt.stage } ?? prompts.count
+            if !prompts[(position + 1)..<end].contains(where: { $0.isRetry && $0.wordID == word.id }) {
                 prompts.insert(prompt.retry(), at: end)
             }
-            needsCorrection = true
         }
-        feedback = AnswerFeedback(response: submitted, expected: expected, correct: correct)
+        if !correct { needsCorrection = true }
+        feedback = AnswerFeedback(response: submitted, expected: expected, correct: correct, usedHint: assisted)
     }
 
     mutating func advance() {

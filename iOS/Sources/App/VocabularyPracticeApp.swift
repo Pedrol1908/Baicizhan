@@ -7,7 +7,7 @@ private let reviewUIFixture = ProcessInfo.processInfo.environment["VOCABULARY_UI
 @main
 @MainActor
 struct VocabularyPracticeApp: App {
-    @State private var store = StudyStore()
+    @State private var store = AccountProfiles().guestStore()
 
     #if DEBUG && targetEnvironment(simulator)
     init() {
@@ -39,7 +39,7 @@ enum StudyTheme {
 struct RootView: View {
     let store: StudyStore
     @State private var account = AccountSession()
-    @State private var presentation: RoundPresentation?
+
 
     #if DEBUG && targetEnvironment(simulator)
     init(store: StudyStore) {
@@ -49,6 +49,18 @@ struct RootView: View {
         }
     }
     #endif
+
+    var body: some View {
+        let selected = account.profileStore ?? store
+        AccountTabs(store: selected, account: account)
+            .id(ObjectIdentifier(selected))
+    }
+}
+
+private struct AccountTabs: View {
+    let store: StudyStore
+    let account: AccountSession
+    @State private var presentation: RoundPresentation?
 
     var body: some View {
         TabView {

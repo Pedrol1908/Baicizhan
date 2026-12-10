@@ -3,6 +3,7 @@ import SwiftUI
 struct TodayView: View {
     @Environment(\.scenePhase) private var phase
     @State private var preparing: StudyMode?
+    @State private var retrying: UUID?
     let store: StudyStore
     let account: AccountSession
     let openRound: (UUID) -> Void
@@ -13,7 +14,7 @@ struct TodayView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 20) {
                         AccountPlanCard(account: account, now: context.date)
-                        if account.plan?.book == nil {
+                        if !account.signedIn {
                             todayCard(on: context.date)
                         }
                         actions(on: context.date)
@@ -32,26 +33,12 @@ struct TodayView: View {
             .navigationTitle("今天")
             .onAppear { refreshWhenActive() }
             .onChange(of: phase) { _, _ in refreshWhenActive() }
-            .task { await syncPending() }
         }
     }
 
     private func refreshWhenActive() {
         guard phase == .active else { return }
-        Task {
-            await account.refresh()
-            await syncPending()
-        }
-    }
-
-    private func syncPending() async {
-        guard account.signedIn else { return }
-        for receipt in store.state.pendingSync {
-            while account.busy { try? await Task.sleep(for: .milliseconds(200)) }
-            if await account.submit(receipt) {
-                store.markSynced(receipt.id, synced: true)
-            }
-        }
+        Task { await account.refresh() }
     }
 
     private func todayCard(on day: Date) -> some View {
@@ -89,53 +76,75 @@ struct TodayView: View {
 
     @ViewBuilder
     private func actions(on day: Date) -> some View {
-        if let plan = account.plan, plan.book != nil {
-            accountActions(plan: plan, on: day)
-        } else {
+        if !account.signedIn {
             localActions(on: day)
+        } else if let plan = account.plan, plan.book != nil {
+            ForEach(store.state.pendingSync.filter { $0.bookID == plan.bookId && $0.nativeRound != nil }) { receipt in
+                Button {
+                    Task {
+                        guard retrying == nil else { return }
+                        retrying = receipt.id
+                        defer { retrying = nil }
+                        if !(await account.sync(receipt, store: store)) {
+                            store.alert = account.syncReport ?? account.message ?? "本组学习记录尚未同步。"
+                        }
+                    }
+                } label: {
+                    Label("\(receipt.date.formatted(.dateTime.month().day())) \(receipt.mode.title) · \(receipt.wordCount) 词 · \(retrying == receipt.id ? "同步中…" : "重试同步")",
+                          systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(account.busy || retrying != nil)
+            }
+            accountActions(plan: plan, on: day)
+        } else if !account.busy && account.plan == nil {
+            Button("重新读取账号计划") { Task { await account.refresh() } }
         }
     }
 
     private func accountActions(plan: AccountPlan, on day: Date) -> some View {
-        let learning = plan.nextGroup(.learning, at: day)
-        let review = plan.nextGroup(.review, at: day)
-        let learningActive = store.state.activeRound(.learning)?.topics != nil
-        let reviewActive = store.state.activeRound(.review)?.topics != nil
-        return VStack(spacing: 10) {
-            action(.learning, symbol: "book.closed",
-                   caption: preparing == .learning ? "正在载入官方词书…" :
-                    (learningActive ? "继续当前组" : (learning.map { "\($0.topics.count) 个新词" } ?? "今日新学已完成")),
-                   enabled: learningActive || learning != nil,
-                   loading: preparing == .learning) {
-                startAccount(.learning, plan: plan, on: day)
-            }
-            action(.review, symbol: "arrow.clockwise",
-                   caption: preparing == .review ? "正在载入官方词书…" :
-                    (reviewActive ? "继续当前组" : (review.map { "\($0.topics.count) 词到复习时间" } ?? "今日复习已完成")),
-                   enabled: reviewActive || review != nil,
-                   loading: preparing == .review) {
-                startAccount(.review, plan: plan, on: day)
-            }
-            action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
-                if let id = store.begin(.spelling) { openRound(id) }
+        VStack(spacing: 10) {
+            ForEach([StudyMode.learning, .review], id: \.rawValue) { mode in
+                let group = account.nextPracticeGroup(mode, in: store, at: day)
+                let canResume = group.flatMap { candidate in
+                    candidate.nativeRound.flatMap { _ in store.state.activeRound(for: candidate) }
+                } != nil
+                action(mode, symbol: mode == .learning ? "book.closed" : "arrow.clockwise",
+                       caption: caption(mode, group: group, plan: plan, on: day),
+                       enabled: group != nil && preparing == nil && !account.busy,
+                       continuing: canResume, loading: preparing == mode) {
+                    if group != nil { startAccount(mode, plan: plan) }
+                }
             }
         }
     }
 
-    private func startAccount(_ mode: StudyMode, plan: AccountPlan, on day: Date) {
-        if let active = store.state.activeRound(mode), active.topics != nil {
-            openRound(active.id)
-            return
+    private func caption(_ mode: StudyMode, group: AccountStudyGroup?, plan: AccountPlan, on day: Date) -> String {
+        if preparing == mode { return "正在载入词书…" }
+        if !account.planIsCurrent || plan.studyDay(at: day) != plan.studyDay(at: plan.readAt) {
+            return "等待读取今日计划"
         }
-        guard preparing == nil, let group = plan.nextGroup(mode, at: day) else { return }
+        if let group { return "本组 \(group.topics.count) 词" }
+        if plan.nextGroup(mode, at: day) != nil { return "等待账号计划更新" }
+        return "今日无待完成的\(mode.title)组"
+    }
+
+    private func startAccount(_ mode: StudyMode, plan: AccountPlan) {
+        guard preparing == nil, account.nextPracticeGroup(mode, in: store, at: .now) != nil else { return }
         preparing = mode
         Task { @MainActor in
             defer { preparing = nil }
             do {
+                let group = try await account.openGroup(mode, expected: plan, store: store)
+                guard account.canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
+                if let id = store.resume(group: group) {
+                    openRound(id)
+                    return
+                }
                 let words = try await account.loadGroupWords(for: group)
+                guard !Task.isCancelled, account.canPresentPracticeGroup(group, in: store) else { return }
                 if let id = store.begin(group, words: words) { openRound(id) }
             } catch {
-                store.alert = "载入官方词书失败：\(error.localizedDescription)"
+                store.alert = "无法打开本组：\(error.localizedDescription)"
             }
         }
     }
@@ -143,11 +152,15 @@ struct TodayView: View {
     private func localActions(on day: Date) -> some View {
         let newWords = store.state.available(.learning, now: day).count
         let review = store.state.available(.review, now: day).count
+        let learningActive = store.state.activeLocalRound(.learning) != nil
+        let reviewActive = store.state.activeLocalRound(.review) != nil
         return VStack(spacing: 10) {
-            action(.learning, symbol: "book.closed", caption: "\(newWords) 个新词", enabled: newWords > 0) {
+            action(.learning, symbol: "book.closed", caption: "\(newWords) 个新词",
+                   enabled: newWords > 0 || learningActive, continuing: learningActive) {
                 if let id = store.begin(.learning) { openRound(id) }
             }
-            action(.review, symbol: "arrow.clockwise", caption: "\(review) 词已到复习时间", enabled: review > 0) {
+            action(.review, symbol: "arrow.clockwise", caption: "\(review) 词已到复习时间",
+                   enabled: review > 0 || reviewActive, continuing: reviewActive) {
                 if let id = store.begin(.review) { openRound(id) }
             }
             action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
@@ -157,7 +170,7 @@ struct TodayView: View {
     }
 
     private func action(_ mode: StudyMode, symbol: String, caption: String, enabled: Bool,
-                        loading: Bool = false, start: @escaping () -> Void) -> some View {
+                        continuing: Bool = false, loading: Bool = false, start: @escaping () -> Void) -> some View {
         Button(action: start) {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
@@ -167,7 +180,7 @@ struct TodayView: View {
                     .background(StudyTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(store.state.activeRound(mode) == nil ? mode.title : "继续\(mode.title)")
+                    Text(continuing ? "继续\(mode.title)" : mode.title)
                         .font(.headline)
                         .foregroundStyle(.primary)
                     Text(caption)
@@ -187,11 +200,37 @@ struct TodayView: View {
             .padding(14)
             .background(.background, in: RoundedRectangle(cornerRadius: 18))
             .contentShape(RoundedRectangle(cornerRadius: 18))
-            .opacity(enabled || store.state.activeRound(mode) != nil ? 1 : 0.7)
+            .opacity(enabled || loading ? 1 : 0.7)
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("practice.start.\(mode.rawValue)")
-        .disabled((!enabled && store.state.activeRound(mode) == nil) || loading)
+        .disabled(!enabled || loading)
+    }
+}
+
+extension AccountSession {
+    func nextPracticeGroup(_ mode: StudyMode, in store: StudyStore, at date: Date) -> AccountStudyGroup? {
+        guard signedIn, store === profileStore, planIsCurrent, let plan,
+              plan.studyDay(at: date) == plan.studyDay(at: plan.readAt),
+              let group = plan.nextGroup(mode, at: date) else { return nil }
+        let finished = store.state.receipts.contains { receipt in
+            guard receipt.mode == mode, receipt.bookID == group.bookID,
+                  receipt.studyDay == group.studyDay, let native = receipt.nativeRound else { return false }
+            return receipt.synced != true || native.id == group.nativeRound?.id
+        }
+        return finished ? nil : group
+    }
+
+    func canPresentPracticeGroup(_ group: AccountStudyGroup, in store: StudyStore) -> Bool {
+        guard signedIn, store === profileStore, planIsCurrent, let plan,
+              let opened = group.nativeRound, plan.bookId == group.bookID,
+              plan.studyDay(at: .now) == plan.studyDay(at: plan.readAt),
+              plan.studyDayNumber(at: .now) == Int(group.studyDay) || plan.publishedRounds.contains(opened)
+        else { return false }
+        return !store.state.receipts.contains {
+            $0.mode == group.mode && $0.bookID == group.bookID && $0.studyDay == group.studyDay &&
+                $0.nativeRound?.id == opened.id
+        }
     }
 }

@@ -11,12 +11,14 @@ struct ProgressHistoryView: View {
                     LabeledContent("已学词数", value: store.state.progress.count.formatted())
                     LabeledContent("完成组数", value: store.state.receipts.count.formatted())
                 }
-                Section("本机学习计划") {
-                    Stepper(value: Binding(
-                        get: { store.state.dailyGoal },
-                        set: { store.setGoal($0) }
-                    ), in: 1...100) {
-                        LabeledContent("每日新词", value: "\(store.state.dailyGoal) 词")
+                Section("练习设置") {
+                    if !account.signedIn {
+                        Stepper(value: Binding(
+                            get: { store.state.dailyGoal },
+                            set: { store.setGoal($0) }
+                        ), in: 1...100) {
+                            LabeledContent("每日新词", value: "\(store.state.dailyGoal) 词")
+                        }
                     }
                     Toggle("复习时加入完整拼写", isOn: Binding(
                         get: { store.state.reviewSpelling == true },

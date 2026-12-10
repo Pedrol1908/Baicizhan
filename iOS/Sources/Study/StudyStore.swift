@@ -12,14 +12,14 @@ final class StudyStore {
 
     init(stateURL: URL = URL.applicationSupportDirectory
         .appending(path: "VocabularyPractice", directoryHint: .isDirectory)
-        .appending(path: "progress.json")) {
+        .appending(path: "progress.json"), initialWords: [VocabularyWord] = StarterDeck.words) {
         self.stateURL = stateURL
         do {
             let data = try Data(contentsOf: stateURL)
             state = try JSONDecoder().decode(StudyState.self, from: data)
             unreadable = false
         } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
-            state = StudyState(words: StarterDeck.words)
+            state = StudyState(words: initialWords)
             unreadable = false
         } catch {
             state = StudyState(words: [])
@@ -32,6 +32,11 @@ final class StudyStore {
         perform { $0.start(mode, now: .now) } ?? nil
     }
 
+    func resume(group: AccountStudyGroup) -> UUID? {
+        guard state.activeRound(for: group) != nil else { return nil }
+        return perform { $0.resume(group: group) } ?? nil
+    }
+
     /// Starts a round from words already fetched from the official word book.
     /// The topic ids are the exact server sequence and are submitted as one group.
     func begin(_ group: AccountStudyGroup, words: [VocabularyWord]) -> UUID? {
@@ -39,8 +44,8 @@ final class StudyStore {
             alert = "无法从官方词书载入这组单词，请稍后重试。"
             return nil
         }
-        guard words.allSatisfy({ $0.topicID != nil }) else {
-            alert = "这组单词缺少官方 topic，不能提交学习记录。"
+        guard words.compactMap(\.topicID) == group.topics else {
+            alert = "词条与当前计划的顺序不符，请刷新后重试。"
             return nil
         }
         return perform { $0.start(group: group, selectedWords: words) } ?? nil
@@ -61,8 +66,14 @@ final class StudyStore {
         return perform { $0.start(group: group, selectedWords: selected) } ?? nil
     }
 
-    func answer(_ value: String, roundID: UUID) {
-        perform { $0.answer(value, roundID: roundID) }
+    func answer(_ value: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
+        perform { $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint) }
+    }
+
+    func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool) {
+        perform {
+            $0.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
+        }
     }
 
     @discardableResult

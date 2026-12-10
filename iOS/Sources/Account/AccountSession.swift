@@ -5,6 +5,15 @@ import Observation
 @Observable
 final class AccountSession {
     private let client: AccountClient
+    private let profiles: AccountProfiles
+    private(set) var profileStore: StudyStore?
+    @ObservationIgnored private var rounds: NativeRoundService?
+    private var refreshedPlan = false
+    var planIsCurrent: Bool {
+        guard signedIn, refreshedPlan, let plan else { return false }
+        return plan.studyDay(at: .now) == plan.studyDay(at: plan.readAt)
+    }
+
     private(set) var signedIn: Bool
     private(set) var plan: AccountPlan?
     private(set) var busy = false
@@ -14,9 +23,23 @@ final class AccountSession {
     private(set) var syncReport: String?
     @ObservationIgnored private var refreshPending = false
 
-    init(client: AccountClient = AccountClient()) {
+    init(client: AccountClient = AccountClient(), profiles: AccountProfiles = AccountProfiles()) {
         self.client = client
-        signedIn = client.hasSession
+        self.profiles = profiles
+        signedIn = false
+        if client.hasSession, let identity = profiles.current {
+            bind(identity)
+        } else {
+            // Old versions never attached an owner to the system cookie jar.
+            client.signOut()
+            profiles.deactivate()
+        }
+    }
+
+    private func bind(_ identity: String) {
+        profileStore = profiles.store(for: identity)
+        rounds = NativeRoundService(client: client, journalDirectory: profiles.folder(for: identity))
+        signedIn = true
     }
 
     func sendCode(to phone: String) async {
@@ -37,7 +60,7 @@ final class AccountSession {
         message = nil
         do {
             try await client.signIn(phone: phone, code: code)
-            signedIn = true
+            bind(profiles.activate(phone: phone))
             sentTo = nil
         } catch { show(error) }
         busy = false
@@ -60,7 +83,11 @@ final class AccountSession {
     }
 
     private func loadPlan() async {
-        do { plan = try await AccountPlanReader(read: client.read).load() }
+        refreshedPlan = false
+        do {
+            plan = try await AccountPlanReader(read: client.read).load()
+            refreshedPlan = true
+        }
         catch PlanError.expired {
             clearAccount()
             message = PlanError.expired.localizedDescription
@@ -98,12 +125,12 @@ final class AccountSession {
             keys = try await service.roadmap(bookID: group.bookID)
             roadmapCache[group.bookID] = keys
         }
-        let byTopic = Dictionary(uniqueKeysWithValues: (keys ?? []).map { ($0.topicID, $0) })
+        let byTopic = Dictionary((keys ?? []).map { ($0.topicID, $0) }, uniquingKeysWith: { first, _ in first })
         let selectedKeys = group.topics.compactMap { byTopic[$0] }
         guard selectedKeys.count == group.topics.count else { throw PlanError.invalidData }
 
         let meta = try await service.wordMeta(selectedKeys)
-        let metaByTopic = Dictionary(uniqueKeysWithValues: meta.map { ($0.key.topicID, $0) })
+        let metaByTopic = Dictionary(meta.map { ($0.key.topicID, $0) }, uniquingKeysWith: { first, _ in first })
         guard selectedKeys.allSatisfy({ metaByTopic[$0.topicID] != nil }) else { throw PlanError.invalidData }
 
         var result: [VocabularyWord] = []
@@ -160,32 +187,50 @@ final class AccountSession {
         }
     }
 
-    /// Submits one completed group. The server record is the real "learned one group" event;
-    /// the caller marks the local receipt only after this returns true.
-    func submit(_ receipt: StudyReceipt) async -> Bool {
-        guard signedIn, let plan, !busy,
-              let bookID = receipt.bookID, plan.bookId == bookID,
-              let topics = receipt.topics, !topics.isEmpty,
-              let studyDay = receipt.studyDay else { return false }
+    func openGroup(_ mode: StudyMode, expected: AccountPlan, store: StudyStore) async throws -> AccountStudyGroup {
+        guard signedIn, !busy, profileStore === store, planIsCurrent,
+              let rounds, let current = plan, current.bookId == expected.bookId,
+              current.studyDayNumber(at: .now) == expected.studyDayNumber(at: expected.readAt),
+              let day = Int32(exactly: current.studyDayNumber(at: .now)) else { throw PlanError.changed }
         busy = true
         defer { busy = false }
-        let beforeLearning = plan.book?.learning
-        let beforeReview = plan.book?.review
+        let proposed = current.nextGroup(mode, at: .now)
+        let published = proposed?.nativeRound
+        let expectedID = published?.id ?? (proposed == nil ? store.state.activeRound(mode)?.nativeRound?.id : nil)
+        let round = try await rounds.open(bookID: expected.bookId, mode: mode, expectedDay: day,
+                                          proposedTopics: proposed?.topics ?? [], expectedRoundID: expectedID)
+        guard profileStore === store, round.bookID == expected.bookId, round.mode == mode,
+              round.day == day || round == published else { throw PlanError.changed }
+        return AccountStudyGroup(mode: mode, topics: round.topics, bookID: round.bookID,
+                                 studyDay: round.day, nativeRound: round)
+    }
+
+    func sync(_ receipt: StudyReceipt, store: StudyStore) async -> Bool {
+        guard signedIn, profileStore === store, !busy, let rounds,
+              let saved = store.state.receipts.first(where: { $0.id == receipt.id }) else { return false }
+        if saved.synced == true { return true }
+        guard let round = saved.nativeRound, let answers = saved.answers, let combo = saved.combo,
+              saved.bookID == round.bookID, saved.mode == round.mode,
+              saved.topics == round.topics, saved.studyDay == round.day else {
+            syncReport = "该组缺少可核对的账号轮次，完成记录保存在本机。"
+            return false
+        }
+        busy = true
+        defer { busy = false }
         do {
-            _ = try await client.write(.submitStudyRecord(
-                book: bookID, topics: topics, stage: 50_000, studyDay: studyDay
-            ))
+            try await rounds.finish(round: round, answers: answers, combo: combo)
+            guard profileStore === store else { return false }
+            store.markSynced(saved.id, synced: true)
+            guard store.state.receipts.first(where: { $0.id == saved.id })?.synced == true else {
+                syncReport = "服务器已确认，本机同步标记尚未保存。"
+                return false
+            }
             await loadPlan()
-            let learning = self.plan?.book?.learning
-            let review = self.plan?.book?.review
-            syncReport = """
-            已同步\(receipt.mode.title) \(topics.count) 词（book \(bookID)，study_day \(studyDay)）
-            新学 \(beforeLearning?.done ?? -1)/\(beforeLearning?.total ?? -1) → \(learning?.done ?? -1)/\(learning?.total ?? -1)
-            复习 \(beforeReview?.done ?? -1)/\(beforeReview?.total ?? -1) → \(review?.done ?? -1)/\(review?.total ?? -1)
-            """
+            syncReport = refreshedPlan ? "本组已同步，已重新读取今日计划。" : "本组已同步，今日计划待读取。"
             return true
         } catch {
-            syncReport = "同步失败：\(error.localizedDescription)"
+            if (error as? PlanError) == .expired { clearAccount() }
+            syncReport = "本组同步待核对：" + error.localizedDescription
             return false
         }
     }
@@ -199,6 +244,14 @@ final class AccountSession {
 
     private func clearAccount() {
         client.signOut()
+        profiles.deactivate()
+        profileStore = nil
+        rounds = nil
+        refreshedPlan = false
+        roadmapCache.removeAll()
+        officialBooks = []
+        refreshPending = false
+        resendAfter = .distantPast
         signedIn = false
         plan = nil
         sentTo = nil

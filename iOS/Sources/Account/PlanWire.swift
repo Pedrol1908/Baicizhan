@@ -25,6 +25,7 @@ enum PlanQuery: Equatable, Sendable {
     case roadmapElements(Int32)
     case wordMeta([PlanTopicKey])
     case topicResource(PlanTopicKey)
+    case ownedBooks
 
     var method: String {
         switch self {
@@ -37,12 +38,13 @@ enum PlanQuery: Equatable, Sendable {
         case .roadmapElements: return "roadmap_by_word_level_v2"
         case .wordMeta: return "get_word_list_word_meta_v2"
         case .topicResource: return "get_topic_resource_v2"
+        case .ownedBooks: return "get_payed_books"
         }
     }
 
     var service: String {
         switch self {
-        case .plans, .booksInfo, .roadmapElements: return "user_study"
+        case .plans, .booksInfo, .roadmapElements, .ownedBooks: return "user_study"
         case .wordMeta, .topicResource: return "resource_api"
         default: return "game"
         }
@@ -50,7 +52,7 @@ enum PlanQuery: Equatable, Sendable {
 
     var host: String {
         switch self {
-        case .plans, .booksInfo, .roadmapElements: return "learn.baicizhan.com"
+        case .plans, .booksInfo, .roadmapElements, .ownedBooks: return "learn.baicizhan.com"
         case .wordMeta, .topicResource: return "resource.baicizhan.com"
         default: return "game.baicizhan.com"
         }
@@ -61,7 +63,7 @@ enum PlanQuery: Equatable, Sendable {
         var message: [UInt8] = [0x82, 0x21, 1, UInt8(method.utf8.count)]
         message.append(contentsOf: method.utf8)
         switch self {
-        case .home, .plans: break
+        case .home, .plans, .ownedBooks: break
         case .sync(let book), .roadmap(let book):
             message.append(0x15) // field 1, i32
             Self.writeZigZag(Int64(book), to: &message)
@@ -134,33 +136,31 @@ enum PlanQuery: Equatable, Sendable {
     }
 }
 
-/// The only write the account screen may issue: mark topics of one book as studied.
-/// Field numbers come from the app's Thrift IDL (re/idl.txt):
-///   GameApiService.submit_study_record(1: SubmitRecordReq)
-///   SubmitRecordReq   { 2: i32 book_id, 3: list<StudyRecordItem> words }
-///   StudyRecordItem   { 1 topic, 2 stage, 3 removed, 4 interval,
-///                       5 next_review_day, 6 last_study_day, 7 last_modify_time }
 enum PlanWrite: Equatable, Sendable {
+    case startRound(NativeStart)
+    case finishRound(NativeCommit)
     case submitStudyRecord(book: Int32, topics: [Int32], stage: Int32, studyDay: Int32)
     case selectBook(book: Int32, dailyPlanCount: Int32, reviewPlanCount: Int32, mode: Int32, groupCount: Int32)
 
     var method: String {
         switch self {
         case .submitStudyRecord: return "submit_study_record"
+        case .startRound: return "start_round"
+        case .finishRound: return "finish_round"
         case .selectBook: return "select_book"
         }
     }
 
     var service: String {
         switch self {
-        case .submitStudyRecord: return "game"
+        case .submitStudyRecord, .startRound, .finishRound: return "game"
         case .selectBook: return "user_study"
         }
     }
 
     var host: String {
         switch self {
-        case .submitStudyRecord: return "game.baicizhan.com"
+        case .submitStudyRecord, .startRound, .finishRound: return "game.baicizhan.com"
         case .selectBook: return "learn.baicizhan.com"
         }
     }
@@ -169,6 +169,8 @@ enum PlanWrite: Equatable, Sendable {
         var message: [UInt8] = [0x82, 0x21, 1, UInt8(method.utf8.count)]
         message.append(contentsOf: method.utf8)
         switch self {
+        case .startRound(let start): message += start.fields()
+        case .finishRound(let commit): message += commit.fields()
         case let .submitStudyRecord(book, topics, stage, studyDay):
             message.append(0x1c)                                  // args.1 = SubmitRecordReq
             message += [0x25]                                     // req.2 = book_id (i32)

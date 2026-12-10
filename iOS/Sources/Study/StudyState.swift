@@ -20,6 +20,10 @@ struct StudyReceipt: Identifiable, Codable, Sendable {
     var bookID: Int32? = nil
     var studyDay: Int32? = nil
     var synced: Bool? = nil
+    var nativeRound: NativeRound? = nil
+    var answers: [NativeWordAnswer]? = nil
+    var combo: Int? = nil
+    var maxCombo: Int? = nil
 
     var accuracy: Double { attempts == 0 ? 0 : Double(correctAnswers) / Double(attempts) }
 }
@@ -43,13 +47,50 @@ struct StudyState: Codable, Sendable {
     static let groupSize = 10
 
     func activeRound(_ mode: StudyMode) -> StudyRound? {
-        round?.mode == mode ? round : pausedRounds?[mode.rawValue]
+        if round?.mode == mode { return round }
+        return pausedRounds?.values.first { $0.mode == mode }
+    }
+
+    func activeLocalRound(_ mode: StudyMode) -> StudyRound? {
+        if let round, round.mode == mode, round.topics == nil { return round }
+        return pausedRounds?.values.first { $0.mode == mode && $0.topics == nil }
+    }
+
+    func activeRound(for group: AccountStudyGroup) -> StudyRound? {
+        func matches(_ candidate: StudyRound) -> Bool {
+            candidate.mode == group.mode && candidate.bookID == group.bookID
+                && candidate.studyDay == group.studyDay && candidate.topics == group.topics
+                && candidate.nativeRound?.id == group.nativeRound?.id
+        }
+        if let round, matches(round) { return round }
+        return pausedRounds?.values.first(where: matches)
+    }
+
+    private mutating func activate(_ session: StudyRound) -> UUID {
+        if round?.id == session.id { return session.id }
+        func slot(_ item: StudyRound) -> String {
+            if let bookID = item.bookID, item.topics != nil { return "book-\(bookID)-\(item.mode.rawValue)" }
+            return item.mode.rawValue
+        }
+        // Reindex old mode-only slots and keep the other book or local round available.
+        var paused: [String: StudyRound] = [:]
+        for entry in pausedRounds ?? [:] { paused[slot(entry.value)] = entry.value }
+        if let round { paused[slot(round)] = round }
+        paused.removeValue(forKey: slot(session))
+        pausedRounds = paused
+        round = session
+        return session.id
+    }
+
+    mutating func resume(group: AccountStudyGroup) -> UUID? {
+        guard let saved = activeRound(for: group) else { return nil }
+        return activate(saved)
     }
 
     func groups(_ mode: StudyMode, on day: Date, calendar: Calendar = .current) -> (done: Int, total: Int) {
-        let done = sessions(on: day, calendar: calendar).filter { $0.mode == mode }.count
+        let done = sessions(on: day, calendar: calendar).filter { $0.mode == mode && $0.topics == nil }.count
         let availableWords = available(mode, now: day, calendar: calendar)
-        let activeIDs = Set(activeRound(mode)?.wordIDs ?? [])
+        let activeIDs = Set(activeLocalRound(mode)?.wordIDs ?? [])
         let other = availableWords.filter { !activeIDs.contains($0.id) }.count
         let remaining = (activeIDs.isEmpty ? 0 : 1) + (other + Self.groupSize - 1) / Self.groupSize
         return (done, done + remaining)
@@ -61,7 +102,7 @@ struct StudyState: Codable, Sendable {
 
     func count(_ mode: StudyMode, on day: Date, calendar: Calendar = .current) -> Int {
         sessions(on: day, calendar: calendar).reduce(0) { total, receipt in
-            total + (receipt.mode == mode ? receipt.wordCount : 0)
+            total + (receipt.mode == mode && receipt.topics == nil ? receipt.wordCount : 0)
         }
     }
 
@@ -87,46 +128,44 @@ struct StudyState: Codable, Sendable {
     }
 
     mutating func start(_ mode: StudyMode, now: Date, calendar: Calendar = .current) -> UUID? {
-        if let round, round.mode == mode { return round.id }
-        let session: StudyRound
-        if let paused = pausedRounds?.removeValue(forKey: mode.rawValue) {
-            session = paused
-        } else {
-            let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
-            guard !batch.isEmpty else { return nil }
-            session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true)
-        }
-        if let round {
-            if pausedRounds == nil { pausedRounds = [:] }
-            pausedRounds?[round.mode.rawValue] = round
-        }
-        round = session
-        return session.id
+        if let saved = activeLocalRound(mode) { return activate(saved) }
+        let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
+        guard !batch.isEmpty else { return nil }
+        let session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true)
+        return activate(session)
     }
 
     mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord]) -> UUID? {
-        if let round, round.mode == group.mode, round.topics != nil,
-           Set(round.topics ?? []) == Set(group.topics) { return round.id }
-        guard !selectedWords.isEmpty else { return nil }
+        if let native = group.nativeRound {
+            guard native.bookID == group.bookID, native.day == group.studyDay,
+                  native.mode == group.mode, native.topics == group.topics else { return nil }
+        }
+        if let id = resume(group: group) { return id }
+        guard !group.topics.isEmpty, selectedWords.count == group.topics.count,
+              Set(group.topics).count == group.topics.count,
+              zip(selectedWords, group.topics).allSatisfy({ word, topic in
+                  word.topicID == topic || (word.topicID == nil && sourceBookID == group.bookID)
+              }) else { return nil }
         let known = Set(words.map(\.id))
         words.append(contentsOf: selectedWords.filter { !known.contains($0.id) })
         let session = StudyRound(mode: group.mode, words: selectedWords, library: selectedWords,
                                   reviewSpelling: reviewSpelling == true,
-                                  topics: group.topics, bookID: group.bookID, studyDay: group.studyDay)
+                                  topics: group.topics, bookID: group.bookID, studyDay: group.studyDay,
+                                  nativeRound: group.nativeRound)
         sourceBookID = group.bookID
-        if let round {
-            if pausedRounds == nil { pausedRounds = [:] }
-            pausedRounds?[round.mode.rawValue] = round
-        }
-        round = session
-        return session.id
+        return activate(session)
     }
 
-    mutating func answer(_ response: String, roundID: UUID) {
+    mutating func answer(_ response: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
         guard round?.id == roundID,
               let wordID = round?.current?.wordID,
               let word = words.first(where: { $0.id == wordID }) else { return }
-        round?.answer(response, word: word)
+        round?.answer(response, word: word, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
+    }
+
+    mutating func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool) {
+        guard round?.id == roundID else { return }
+        round?.pauseAnswer(promptID: promptID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
     }
 
     @discardableResult
@@ -159,7 +198,8 @@ struct StudyState: Codable, Sendable {
         let receipt = StudyReceipt(
             id: session.id, mode: session.mode, date: now, wordCount: session.wordIDs.count,
             attempts: session.attempts, correctAnswers: session.correctAnswers, missedWords: session.missedWords.count,
-            wordIDs: session.wordIDs, topics: session.topics, bookID: session.bookID, studyDay: session.studyDay
+            wordIDs: session.wordIDs, topics: session.topics, bookID: session.bookID, studyDay: session.studyDay,
+            nativeRound: session.nativeRound, answers: session.answers, combo: session.combo, maxCombo: session.maxCombo
         )
         receipts.append(receipt)
         round = nil

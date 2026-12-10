@@ -50,17 +50,63 @@ struct AccountPlan: Sendable {
     var recordVersion: Int64 = 0
     var topics: [Int32] = []
     var records: [AccountTopicRecord] = []
+    var studyTimeZone: TimeZone = .autoupdatingCurrent
+    var publishedRounds: [NativeRound] = []
 
-    func studyDay(at localTime: Date, calendar: Calendar = .autoupdatingCurrent) -> Date {
+    private var studyCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = studyTimeZone
+        return calendar
+    }
+
+    func studyDay(at localTime: Date, calendar: Calendar? = nil) -> Date {
         // Advance the server clock by the elapsed time since this snapshot was read.
         let elapsed = max(0, localTime.timeIntervalSince(readAt))
         let serverTime = (book?.studyDay ?? readAt).addingTimeInterval(elapsed)
-        return calendar.startOfDay(for: serverTime)
+        return (calendar ?? studyCalendar).startOfDay(for: serverTime)
     }
 
-    func studyDayNumber(at localTime: Date, calendar: Calendar = .autoupdatingCurrent) -> Int {
+    func studyDayNumber(at localTime: Date, calendar: Calendar? = nil) -> Int {
+        let calendar = calendar ?? studyCalendar
         let parts = calendar.dateComponents([.year, .month, .day], from: studyDay(at: localTime, calendar: calendar))
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
+    }
+}
+
+/// Derive both the home counts and the next group from the same book and record snapshot.
+struct DayTopics {
+    var unstarted: [Int32] = []
+    var due: [Int32] = []
+    var reviewedToday = 0
+    var newToday = 0
+
+    init(roadmap: [Int32], records: [AccountTopicRecord], today: Int) {
+        var byTopic: [Int: AccountTopicRecord] = [:]
+        for record in records { byTopic[record.topic] = record }
+        var dueRows: [(day: Int, position: Int, topic: Int32)] = []
+        var seen = Set<Int32>()
+        for (index, topic) in roadmap.enumerated() where topic > 0 && seen.insert(topic).inserted {
+            guard let record = byTopic[Int(topic)] else {
+                unstarted.append(topic)
+                continue
+            }
+            if record.lastStudyDay == today && record.stage == 50_000 { reviewedToday += 1 }
+            if record.removed { continue }
+            if record.stage == 0 {
+                unstarted.append(topic)
+            } else if record.lastStudyDay == today {
+                if (10_000...40_000).contains(record.stage) { newToday += 1 }
+            } else if record.interval < 100 && record.nextReviewDay <= today {
+                dueRows.append((record.nextReviewDay, index, topic))
+            }
+        }
+        due = dueRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
+    }
+
+    func remainingNew(dailyNew: Int, completed: Int, size: Int) -> Int {
+        // A completed group fills its configured size unless it is the last, shorter group.
+        let alreadyLearned = max(newToday, completed * size)
+        return min(unstarted.count, max(0, dailyNew - alreadyLearned))
     }
 }
 
@@ -80,13 +126,13 @@ struct AccountPlanReader {
         let books = try home.field(4).items
         guard let first = books.first else { return AccountPlan(book: nil, readAt: .now) }
 
-        let firstID = try bookID(first.field(1).field(1))
+        let firstID = try positiveID(first.field(1).field(1))
         var sync = try await read(.sync(firstID))
-        let currentID = try bookID(sync.field(6))
+        let currentID = try positiveID(sync.field(6))
         if currentID != firstID { sync = try await read(.sync(currentID)) }
-        guard try bookID(sync.field(6)) == currentID,
-              let entry = try books.first(where: { try bookID($0.field(1).field(1)) == currentID }),
-              let plan = try plans.field(3).items.first(where: { try bookID($0.field(1)) == currentID })
+        guard try positiveID(sync.field(6)) == currentID,
+              let entry = try books.first(where: { try positiveID($0.field(1).field(1)) == currentID }),
+              let plan = try plans.field(3).items.first(where: { try positiveID($0.field(1)) == currentID })
         else { throw PlanError.changed }
 
         async let roadRead = read(.roadmap(currentID))
@@ -106,61 +152,56 @@ struct AccountPlanReader {
         let parts = calendar.dateComponents([.year, .month, .day], from: serverDate)
         guard let year = parts.year, let month = parts.month, let day = parts.day else { throw PlanError.invalidData }
 
-        let roadmap = try road.field(1).items.map { try $0.integer }
+        let roadmap = try road.field(1).items.map { try positiveID($0) }
         let topicRecords = try recordsReply.field(1).items.map { try AccountTopicRecord(row: $0) }
-        let counts = try groups(progress: entry.field(2), records: topicRecords, roadmap: roadmap,
-                                today: year * 10_000 + month * 100 + day, size: size)
+        let dayTopics = DayTopics(roadmap: roadmap, records: topicRecords, today: year * 10_000 + month * 100 + day)
+        let progress = try entry.field(2)
+        let published = try ordinaryRounds(in: progress, bookID: currentID)
+        let counts = try groups(progress: progress, topics: dayTopics, dailyNew: dailyNew, size: size,
+                                hasOpenLearning: published.contains { $0.mode == .learning })
         let book = AccountBook(title: try info.field(2).text, dailyNew: dailyNew, groupSize: size,
                                learning: counts.learning, review: counts.review, studyDay: serverDate)
         return AccountPlan(book: book, readAt: .now, bookId: currentID,
                            recordVersion: Int64(version),
-                           topics: roadmap.compactMap { Int32(exactly: $0) },
-                           records: topicRecords)
+                           topics: roadmap,
+                           records: topicRecords, studyTimeZone: timeZone, publishedRounds: published)
     }
 
-    private func bookID(_ value: PlanValue) throws -> Int32 {
+    private func positiveID(_ value: PlanValue) throws -> Int32 {
         guard let id = Int32(exactly: try value.integer), id > 0 else { throw PlanError.invalidData }
         return id
     }
 
-    private func groups(progress: PlanValue, records: [AccountTopicRecord], roadmap: [Int],
-                        today: Int, size: Int) throws -> (learning: PlanGroups?, review: PlanGroups?) {
-        let onRoad = Set(roadmap)
-        var byTopic: [Int: AccountTopicRecord] = [:]
-        for record in records { byTopic[record.topic] = record }
-        var startedOnRoad = 0
-        var masteredOnRoad = 0
-        var done = 0
-        var allReviewed = 0
-        var due = 0
-        var hasScheduled = false
-        for record in byTopic.values {
-            let reviewedToday = record.lastStudyDay == today && record.stage == 50_000
-            // Count only topics that belong to the current word book.
-            guard record.topic > 0, onRoad.contains(record.topic) else { continue }
-            if record.stage != 0 || record.removed { startedOnRoad += 1 }
-            if reviewedToday {
-                allReviewed += 1
-                done += 1
+    private func ordinaryRounds(in progress: PlanValue, bookID: Int32) throws -> [NativeRound] {
+        var rounds: [NativeRound] = []
+        for row in try progress.field(4).items {
+            let mode: StudyMode
+            switch try row.field(5).integer {
+            case 1: mode = .learning
+            case 3: mode = .review
+            default: continue
             }
-            if record.removed || record.interval >= 100 { masteredOnRoad += 1 }
-            if record.lastStudyDay != today && !record.removed {
-                if record.stage != 0 { hasScheduled = true }
-                if record.interval < 100, record.nextReviewDay <= today { due += 1 }
-            }
+            let category = try row.field(2).integer
+            guard category == 0 || category == 2 else { continue }
+            guard !rounds.contains(where: { $0.mode == mode }) else { throw PlanError.changed }
+            rounds.append(try NativeRound.decode(row, bookID: bookID, mode: mode))
         }
+        return rounds
+    }
+
+    private func groups(progress: PlanValue, topics: DayTopics, dailyNew: Int, size: Int,
+                        hasOpenLearning: Bool) throws -> (learning: PlanGroups?, review: PlanGroups?) {
         func rounded(_ words: Int) -> Int { (words + size - 1) / size }
-        let remaining = roadmap.count - startedOnRoad
-        let active = try progress.field(4).items.contains { try $0.field(5).integer == 1 }
         let completed = try progress.field(2).integer
         let target = try progress.field(1).integer
         guard (0...Int(Int32.max)).contains(completed), (0...Int(Int32.max)).contains(target) else {
             throw PlanError.invalidData
         }
-        let learning = remaining > 0 || active
-            ? PlanGroups(done: completed, total: min(target, completed + rounded(remaining))) : nil
-        let showReview = masteredOnRoad < onRoad.count && hasScheduled && allReviewed + due > 0
-        let review = showReview ? PlanGroups(done: rounded(done), total: rounded(allReviewed + due)) : nil
+        let remaining = topics.remainingNew(dailyNew: dailyNew, completed: completed, size: size)
+        let learning = remaining > 0 || hasOpenLearning || completed > 0
+            ? PlanGroups(done: completed, total: max(completed, min(target, completed + rounded(remaining)))) : nil
+        let reviewWords = topics.reviewedToday + topics.due.count
+        let review = reviewWords > 0 ? PlanGroups(done: rounded(topics.reviewedToday), total: rounded(reviewWords)) : nil
         return (learning, review)
     }
 }

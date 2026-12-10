@@ -7,42 +7,48 @@ struct AccountStudyGroup: Identifiable, Equatable, Sendable {
     let topics: [Int32]
     let bookID: Int32
     let studyDay: Int32
+    let nativeRound: NativeRound?
 
-    init(id: UUID = UUID(), mode: StudyMode, topics: [Int32], bookID: Int32, studyDay: Int32) {
+    init(id: UUID = UUID(), mode: StudyMode, topics: [Int32], bookID: Int32, studyDay: Int32,
+         nativeRound: NativeRound? = nil) {
         self.id = id
         self.mode = mode
         self.topics = topics
         self.bookID = bookID
         self.studyDay = studyDay
+        self.nativeRound = nativeRound
     }
 }
 
 extension AccountPlan {
+    private func publishedGroup(_ mode: StudyMode, at time: Date) -> AccountStudyGroup? {
+        guard studyDay(at: time) == studyDay(at: readAt),
+              let round = publishedRounds.first(where: { $0.mode == mode && $0.bookID == bookId }) else { return nil }
+        return AccountStudyGroup(mode: mode, topics: round.topics, bookID: bookId,
+                                 studyDay: round.day, nativeRound: round)
+    }
+
     /// The next unstudied new-word group in roadmap order. dailyNew counts words per day,
     /// so words already learned today reduce the remaining quota.
     func nextLearningGroup(at localTime: Date) -> AccountStudyGroup? {
-        guard let book, bookId != 0,
+        if let published = publishedGroup(.learning, at: localTime) { return published }
+        guard let book, bookId != 0, studyDay(at: localTime) == studyDay(at: readAt),
               let learning = book.learning, learning.done < learning.total else { return nil }
         let today = studyDayNumber(at: localTime)
-        let started = Set(records.filter { $0.stage != 0 || $0.removed || $0.lastStudyDay != 0 }.map { $0.topic })
-        let available = topics.filter { !started.contains(Int($0)) }
-        guard !available.isEmpty else { return nil }
-        let count = min(book.groupSize, available.count)
+        let available = DayTopics(roadmap: topics, records: records, today: today)
+        let count = min(book.groupSize, available.remainingNew(dailyNew: book.dailyNew, completed: learning.done, size: book.groupSize))
         guard count > 0 else { return nil }
-        return AccountStudyGroup(mode: .learning, topics: Array(available.prefix(count)),
+        return AccountStudyGroup(mode: .learning, topics: Array(available.unstarted.prefix(count)),
                                  bookID: bookId, studyDay: Int32(today))
     }
 
-    /// The next due-review group in roadmap order, excluding topics already studied today.
+    /// Review older due dates first, retaining roadmap order within a date.
     func nextReviewGroup(at localTime: Date) -> AccountStudyGroup? {
-        guard let book, bookId != 0,
-              let review = book.review, review.done < review.total else { return nil }
+        if let published = publishedGroup(.review, at: localTime) { return published }
+        guard let book, bookId != 0, book.groupSize > 0, book.review != nil,
+              studyDay(at: localTime) == studyDay(at: readAt) else { return nil }
         let today = studyDayNumber(at: localTime)
-        let dueTopics = Set(records.filter {
-            !$0.removed && $0.stage != 0 && $0.interval < 100
-                && $0.nextReviewDay <= today && $0.lastStudyDay != today
-        }.map { $0.topic })
-        let ordered = topics.filter { dueTopics.contains(Int($0)) }
+        let ordered = DayTopics(roadmap: topics, records: records, today: today).due
         guard !ordered.isEmpty else { return nil }
         return AccountStudyGroup(mode: .review, topics: Array(ordered.prefix(book.groupSize)),
                                  bookID: bookId, studyDay: Int32(today))
