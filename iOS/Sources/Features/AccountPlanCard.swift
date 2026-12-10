@@ -33,19 +33,11 @@ struct AccountPlanCard: View {
                     }
                     Text("上次读取 \(plan.readAt.formatted(.dateTime.month().day().hour().minute()))")
                         .font(.caption).foregroundStyle(.secondary)
-                    if plan.book != nil {
-                        Divider()
-                        Button("提交 1 个词到账号（写入测试）") {
-                            Task { await account.submitFirstTopic() }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(account.busy)
-                        if let report = account.writeReport {
-                            Text(report)
-                                .font(.caption.monospaced())
-                                .textSelection(.enabled)
-                                .foregroundStyle(.secondary)
-                        }
+                    if let report = account.syncReport {
+                        Text(report)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .foregroundStyle(.secondary)
                     }
                 } else if account.busy {
                     Text("正在读取账号的今日计划…").foregroundStyle(.secondary)

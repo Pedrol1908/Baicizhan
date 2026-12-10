@@ -64,6 +64,10 @@ struct StudyRound: Identifiable, Codable, Sendable {
     let id: UUID
     let mode: StudyMode
     let wordIDs: [UUID]
+    /// Present when this round was built from the account's server topic sequence.
+    let topics: [Int32]?
+    let bookID: Int32?
+    let studyDay: Int32?
     private(set) var prompts: [StudyPrompt]
     private(set) var position = 0
     private(set) var feedback: AnswerFeedback?
@@ -72,12 +76,16 @@ struct StudyRound: Identifiable, Codable, Sendable {
     private(set) var missedWords: Set<UUID> = []
     private(set) var needsCorrection: Bool?
 
-    init(mode: StudyMode, words: [VocabularyWord], library: [VocabularyWord], reviewSpelling: Bool = false) {
+    init(mode: StudyMode, words: [VocabularyWord], library: [VocabularyWord], reviewSpelling: Bool = false,
+         topics: [Int32]? = nil, bookID: Int32? = nil, studyDay: Int32? = nil) {
         id = UUID()
         self.mode = mode
-        wordIDs = words.map(\.id)
-        let meanings = Array(Set(library.map(\.meaning)))
-        let spellings = Array(Set(library.map(\.text)))
+        wordIDs = words.map { $0.id }
+        self.topics = topics
+        self.bookID = bookID
+        self.studyDay = studyDay
+        let meanings = Array(Set(library.map { $0.meaning }))
+        let spellings = Array(Set(library.map { $0.text }))
         var questions: [StudyPrompt] = []
 
         let stages: [QuestionKind]

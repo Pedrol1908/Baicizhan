@@ -24,6 +24,7 @@ struct PracticeView: View {
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
     let store: StudyStore
+    let account: AccountSession
     let roundID: UUID
     let openRound: (UUID) -> Void
 
@@ -66,6 +67,13 @@ struct PracticeView: View {
             }
         }
         .onDisappear { WordSpeech.shared.stop() }
+        .task(id: receipt?.id) {
+            guard let receipt, receipt.topics != nil, receipt.synced != true else { return }
+            while account.busy { try? await Task.sleep(for: .milliseconds(200)) }
+            if await account.submit(receipt) {
+                store.markSynced(receipt.id, synced: true)
+            }
+        }
         .alert("操作未完成", isPresented: Binding(
             get: { store.alert != nil },
             set: { shown in if !shown { store.alert = nil } }
@@ -78,6 +86,21 @@ struct PracticeView: View {
 
     private func word(for prompt: StudyPrompt) -> VocabularyWord? {
         store.state.words.first { $0.id == prompt.wordID }
+    }
+
+    private func hasNextGroup(_ receipt: StudyReceipt) -> Bool {
+        if receipt.topics != nil {
+            return account.plan?.nextGroup(receipt.mode, at: .now) != nil
+        }
+        return !store.state.available(receipt.mode, now: .now).isEmpty
+    }
+
+    private func startNext(_ receipt: StudyReceipt) -> UUID? {
+        if receipt.topics != nil, let plan = account.plan,
+           let group = plan.nextGroup(receipt.mode, at: .now) {
+            return store.begin(group, plan: plan)
+        }
+        return store.begin(receipt.mode)
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
@@ -230,12 +253,19 @@ struct PracticeView: View {
                         }
                     }
                 }
-                Text("本组进度已保存在此 iPhone")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                if !store.state.available(receipt.mode, now: .now).isEmpty {
+                if receipt.topics != nil {
+                    Label(receipt.synced == true ? "已同步到百词斩账号" : "正在同步到百词斩账号…",
+                          systemImage: receipt.synced == true ? "checkmark.icloud" : "arrow.triangle.2.circlepath")
+                        .font(.footnote)
+                        .foregroundStyle(receipt.synced == true ? StudyTheme.accent : .secondary)
+                } else {
+                    Text("本组进度已保存在此 iPhone")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if hasNextGroup(receipt) {
                     Button {
-                        if let id = store.begin(receipt.mode) { openRound(id) }
+                        if let id = startNext(receipt) { openRound(id) }
                     } label: {
                         Text("下一组").frame(maxWidth: .infinity)
                     }

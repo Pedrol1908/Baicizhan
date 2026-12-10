@@ -155,4 +155,40 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(reopened.state.round?.feedback?.response, answer)
         XCTAssertNil(reopened.alert)
     }
+
+    func testWordFileReadsOptionalTopicColumn() throws {
+        let text = "单词,释义,例句,topic\nnotice,注意到,例句,123\n"
+        let word = try XCTUnwrap(WordFile.decode(Data(text.utf8), separator: ",").first)
+        XCTAssertEqual(word.topicID, 123)
+    }
+
+    func testServerRoundUsesExactTopicIDsAndRecordsTheWholeGroup() throws {
+        let words = [
+            VocabularyWord(text: "alpha", meaning: "甲", topicID: 11),
+            VocabularyWord(text: "beta", meaning: "乙", topicID: 22),
+            VocabularyWord(text: "gamma", meaning: "丙", topicID: 33)
+        ]
+        let book = AccountBook(title: "测试词书", dailyNew: 2, groupSize: 2,
+                               learning: nil, review: nil, studyDay: date)
+        let plan = AccountPlan(book: book, readAt: date, bookId: 721, topics: [11, 22, 33])
+        let group = AccountStudyGroup(mode: .learning, topics: [22, 11], bookID: 721, studyDay: 20240301)
+        let selected = plan.words(for: group.topics, in: words)
+        XCTAssertEqual(selected.map { $0.text }, ["beta", "alpha"])
+
+        var state = StudyState(words: words)
+        let id = try XCTUnwrap(state.start(group: group, selectedWords: selected))
+        XCTAssertEqual(state.round?.topics, [22, 11])
+        let count = try XCTUnwrap(state.round).prompts.count
+        var receipt: StudyReceipt?
+        for _ in 0..<count {
+            let prompt = try XCTUnwrap(state.round?.current)
+            let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
+            state.answer(prompt.kind == .audioWord ? word.text : word.meaning, roundID: id)
+            receipt = state.advance(roundID: id, now: date)
+        }
+        XCTAssertEqual(receipt?.topics, [22, 11])
+        XCTAssertEqual(receipt?.bookID, 721)
+        XCTAssertNil(receipt?.synced)
+        XCTAssertEqual(state.pendingSync.count, 1)
+    }
 }

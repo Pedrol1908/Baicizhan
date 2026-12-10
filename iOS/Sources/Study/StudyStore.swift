@@ -32,12 +32,28 @@ final class StudyStore {
         perform { $0.start(mode, now: .now) } ?? nil
     }
 
+    /// Starts a round from the account plan. The topic ids are the exact server sequence;
+    /// a local word is only used as the question content for the matching topic.
+    func begin(_ group: AccountStudyGroup, plan: AccountPlan) -> UUID? {
+        let selected = plan.words(for: group.topics, in: state.words)
+        guard selected.count == group.topics.count else {
+            alert = "本地词库无法对应这组 topic。请先在「词库」导入与当前词书相同的词表。"
+            return nil
+        }
+        return perform { $0.start(group: group, selectedWords: selected) } ?? nil
+    }
+
     func answer(_ value: String, roundID: UUID) {
         perform { $0.answer(value, roundID: roundID) }
     }
 
-    func advance(roundID: UUID) {
-        perform { $0.advance(roundID: roundID, now: .now) }
+    @discardableResult
+    func advance(roundID: UUID) -> StudyReceipt? {
+        perform { $0.advance(roundID: roundID, now: .now) } ?? nil
+    }
+
+    func markSynced(_ receiptID: UUID, synced: Bool) {
+        perform { $0.markSynced(receiptID, synced: synced) }
     }
 
     func setGoal(_ value: Int) {

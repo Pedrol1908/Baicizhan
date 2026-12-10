@@ -14,19 +14,53 @@ struct AccountBook: Sendable {
     let studyDay: Date
 }
 
+/// One row of get_study_record. A topic is one word in the current word book.
+struct AccountTopicRecord: Equatable, Sendable {
+    let topic: Int
+    let stage: Int
+    let removed: Bool
+    let interval: Int
+    let nextReviewDay: Int
+    let lastStudyDay: Int
+
+    init(topic: Int, stage: Int, removed: Bool, interval: Int, nextReviewDay: Int, lastStudyDay: Int) {
+        self.topic = topic
+        self.stage = stage
+        self.removed = removed
+        self.interval = interval
+        self.nextReviewDay = nextReviewDay
+        self.lastStudyDay = lastStudyDay
+    }
+
+    init(row: PlanValue) throws {
+        topic = try row.field(1).integer
+        stage = try row.field(2).integer
+        removed = try row.field(3).flag
+        interval = try row.field(4).integer
+        nextReviewDay = try row.field(5).integer
+        lastStudyDay = try row.field(6).integer
+    }
+}
+
 struct AccountPlan: Sendable {
     let book: AccountBook?
     let readAt: Date
-    /// 写入测试需要的服务端标识：词书 id、学习记录版本、词书内的 topic 序列。
+    /// 服务端标识：词书 id、学习记录版本、词书内的 topic 序列与每个 topic 的学习记录。
     var bookId: Int32 = 0
     var recordVersion: Int64 = 0
     var topics: [Int32] = []
+    var records: [AccountTopicRecord] = []
 
     func studyDay(at localTime: Date, calendar: Calendar = .autoupdatingCurrent) -> Date {
         // Advance the server clock by the elapsed time since this snapshot was read.
         let elapsed = max(0, localTime.timeIntervalSince(readAt))
         let serverTime = (book?.studyDay ?? readAt).addingTimeInterval(elapsed)
         return calendar.startOfDay(for: serverTime)
+    }
+
+    func studyDayNumber(at localTime: Date, calendar: Calendar = .autoupdatingCurrent) -> Int {
+        let parts = calendar.dateComponents([.year, .month, .day], from: studyDay(at: localTime, calendar: calendar))
+        return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 }
 
@@ -57,9 +91,9 @@ struct AccountPlanReader {
 
         async let roadRead = read(.roadmap(currentID))
         async let recordsRead = read(.records(currentID))
-        let (road, records) = try await (roadRead, recordsRead)
+        let (road, recordsReply) = try await (roadRead, recordsRead)
         let version = try sync.field(3).integer
-        guard version >= 0, try records.field(4).integer == version else { throw PlanError.changed }
+        guard version >= 0, try recordsReply.field(4).integer == version else { throw PlanError.changed }
         let info = try entry.field(1)
         let size = try info.field(4).integer
         let dailyNew = try plan.field(4).integer
@@ -73,14 +107,15 @@ struct AccountPlanReader {
         guard let year = parts.year, let month = parts.month, let day = parts.day else { throw PlanError.invalidData }
 
         let roadmap = try road.field(1).items.map { try $0.integer }
-        let rows = try records.field(1).items
-        let counts = try groups(progress: entry.field(2), rows: rows, roadmap: roadmap,
+        let topicRecords = try recordsReply.field(1).items.map { try AccountTopicRecord(row: $0) }
+        let counts = try groups(progress: entry.field(2), records: topicRecords, roadmap: roadmap,
                                 today: year * 10_000 + month * 100 + day, size: size)
         let book = AccountBook(title: try info.field(2).text, dailyNew: dailyNew, groupSize: size,
                                learning: counts.learning, review: counts.review, studyDay: serverDate)
         return AccountPlan(book: book, readAt: .now, bookId: currentID,
                            recordVersion: Int64(version),
-                           topics: roadmap.compactMap { Int32(exactly: $0) })
+                           topics: roadmap.compactMap { Int32(exactly: $0) },
+                           records: topicRecords)
     }
 
     private func bookID(_ value: PlanValue) throws -> Int32 {
@@ -88,32 +123,30 @@ struct AccountPlanReader {
         return id
     }
 
-    private func groups(progress: PlanValue, rows: [PlanValue], roadmap: [Int], today: Int, size: Int)
-        throws -> (learning: PlanGroups?, review: PlanGroups?) {
+    private func groups(progress: PlanValue, records: [AccountTopicRecord], roadmap: [Int],
+                        today: Int, size: Int) throws -> (learning: PlanGroups?, review: PlanGroups?) {
         let onRoad = Set(roadmap)
-        var byTopic: [Int: PlanValue] = [:]
-        for row in rows { byTopic[try row.field(1).integer] = row }
-
+        var byTopic: [Int: AccountTopicRecord] = [:]
+        for record in records { byTopic[record.topic] = record }
         var startedOnRoad = 0
         var masteredOnRoad = 0
         var done = 0
         var allReviewed = 0
         var due = 0
         var hasScheduled = false
-        for (topic, row) in byTopic {
-            let stage = try row.field(2).integer
-            let removed = try row.field(3).flag
-            let studiedToday = try row.field(6).integer == today
-            let reviewedToday = studiedToday && stage == 50_000
-            if reviewedToday { allReviewed += 1 }
-            guard topic > 0, onRoad.contains(topic) else { continue }
-            if stage != 0 || removed { startedOnRoad += 1 }
-            if reviewedToday { done += 1 }
-            let interval = try row.field(4).integer
-            if removed || interval >= 100 { masteredOnRoad += 1 }
-            if !studiedToday && !removed {
-                if stage != 0 { hasScheduled = true }
-                if interval < 100, try row.field(5).integer <= today { due += 1 }
+        for record in byTopic.values {
+            let reviewedToday = record.lastStudyDay == today && record.stage == 50_000
+            // Count only topics that belong to the current word book.
+            guard record.topic > 0, onRoad.contains(record.topic) else { continue }
+            if record.stage != 0 || record.removed { startedOnRoad += 1 }
+            if reviewedToday {
+                allReviewed += 1
+                done += 1
+            }
+            if record.removed || record.interval >= 100 { masteredOnRoad += 1 }
+            if record.lastStudyDay != today && !record.removed {
+                if record.stage != 0 { hasScheduled = true }
+                if record.interval < 100, record.nextReviewDay <= today { due += 1 }
             }
         }
         func rounded(_ words: Int) -> Int { (words + size - 1) / size }

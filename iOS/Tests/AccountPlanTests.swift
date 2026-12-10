@@ -179,4 +179,55 @@ final class AccountPlanTests: XCTestCase {
         var expired = try PlanReply(XCTUnwrap(Data(base64Encoded: "AAAAIYJBAQdob21lX3YyHDUiGA/or7fph43mlrDnmbvlvZUAAA==")))
         XCTAssertThrowsError(try expired.result(for: .home)) { XCTAssertEqual($0 as? PlanError, .expired) }
     }
+
+    func testNextGroupsFollowRoadmapAndIgnoreRecordsOutsideTheBook() throws {
+        let readAt = Date(timeIntervalSince1970: 1_709_251_200)
+        let book = AccountBook(title: "测试词书", dailyNew: 4, groupSize: 2,
+                               learning: PlanGroups(done: 0, total: 2),
+                               review: PlanGroups(done: 0, total: 1), studyDay: readAt)
+        let plan = AccountPlan(book: book, readAt: readAt, bookId: 721,
+                               topics: [1, 2, 3, 4, 5, 6],
+                               records: [
+                                   AccountTopicRecord(topic: 1, stage: 50_000, removed: false,
+                                                      interval: 3, nextReviewDay: 20240301, lastStudyDay: 20240229),
+                                   AccountTopicRecord(topic: 2, stage: 50_000, removed: false,
+                                                      interval: 3, nextReviewDay: 20240301, lastStudyDay: 20240229),
+                                   AccountTopicRecord(topic: 3, stage: 50_000, removed: false,
+                                                      interval: 3, nextReviewDay: 20240302, lastStudyDay: 20240229),
+                                   AccountTopicRecord(topic: 4, stage: 50_000, removed: false,
+                                                      interval: 3, nextReviewDay: 20240302, lastStudyDay: 20240229),
+                                   AccountTopicRecord(topic: 99, stage: 50_000, removed: false,
+                                                      interval: 3, nextReviewDay: 20240301, lastStudyDay: 20240301)
+                               ])
+        let now = readAt.addingTimeInterval(3600)
+        XCTAssertEqual(plan.nextLearningGroup(at: now)?.topics, [5, 6])
+        XCTAssertEqual(plan.nextReviewGroup(at: now)?.topics, [1, 2])
+    }
+
+    func testReviewGroupsDoNotCountRecordsFromAnotherBook() async throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let reader = AccountPlanReader(read: { query in
+            switch query {
+            case .home:
+                let info: PlanValue = .fields([1: .number(721), 2: .binary(Data("测试词书".utf8)), 4: .number(1)])
+                let progress: PlanValue = .fields([1: .number(2), 2: .number(0), 4: .list([])])
+                return .fields([4: .list([.fields([1: info, 2: progress])])])
+            case .plans:
+                return .fields([3: .list([.fields([1: .number(721), 4: .number(2)])])])
+            case .sync:
+                return .fields([3: .number(7), 5: .number(1_709_222_400_000), 6: .number(721)])
+            case .roadmap:
+                return .fields([1: .list((1...6).map { .number(Int64($0)) })])
+            case .records:
+                func record(_ topic: Int, _ day: Int64) -> PlanValue {
+                    .fields([1: .number(Int64(topic)), 2: .number(50_000), 3: .boolean(false),
+                             4: .number(3), 5: .number(20240301), 6: .number(day)])
+                }
+                return .fields([1: .list([record(1, 20240301), record(2, 20240229),
+                                          record(3, 20240229), record(99, 20240301)]), 4: .number(7)])
+            }
+        }, timeZone: zone)
+        let plan = try await reader.load()
+        XCTAssertEqual(plan.book?.review, PlanGroups(done: 1, total: 3))
+    }
 }

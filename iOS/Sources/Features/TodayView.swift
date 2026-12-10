@@ -12,7 +12,9 @@ struct TodayView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 20) {
                         AccountPlanCard(account: account, now: context.date)
-                        todayCard(on: context.date)
+                        if account.plan?.book == nil {
+                            todayCard(on: context.date)
+                        }
                         actions(on: context.date)
                     }
                     .frame(maxWidth: 600)
@@ -29,12 +31,26 @@ struct TodayView: View {
             .navigationTitle("今天")
             .onAppear { refreshWhenActive() }
             .onChange(of: phase) { _, _ in refreshWhenActive() }
+            .task { await syncPending() }
         }
     }
 
     private func refreshWhenActive() {
         guard phase == .active else { return }
-        Task { await account.refresh() }
+        Task {
+            await account.refresh()
+            await syncPending()
+        }
+    }
+
+    private func syncPending() async {
+        guard account.signedIn else { return }
+        for receipt in store.state.pendingSync {
+            while account.busy { try? await Task.sleep(for: .milliseconds(200)) }
+            if await account.submit(receipt) {
+                store.markSynced(receipt.id, synced: true)
+            }
+        }
     }
 
     private func todayCard(on day: Date) -> some View {
@@ -70,20 +86,64 @@ struct TodayView: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
     private func actions(on day: Date) -> some View {
-        let newWords = store.state.available(.learning, now: day).count
-        let review = store.state.available(.review, now: day).count
-        return VStack(spacing: 10) {
-            action(.learning, symbol: "book.closed", caption: "\(newWords) 个新词", enabled: newWords > 0)
-            action(.review, symbol: "arrow.clockwise", caption: "\(review) 词已到复习时间", enabled: review > 0)
-            action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty)
+        if let plan = account.plan, plan.book != nil {
+            accountActions(plan: plan, on: day)
+        } else {
+            localActions(on: day)
         }
     }
 
-    private func action(_ mode: StudyMode, symbol: String, caption: String, enabled: Bool) -> some View {
-        Button {
-            if let id = store.begin(mode) { openRound(id) }
-        } label: {
+    private func accountActions(plan: AccountPlan, on day: Date) -> some View {
+        let learning = plan.nextGroup(.learning, at: day)
+        let review = plan.nextGroup(.review, at: day)
+        let learningActive = store.state.activeRound(.learning) != nil
+        let reviewActive = store.state.activeRound(.review) != nil
+        return VStack(spacing: 10) {
+            action(.learning, symbol: "book.closed",
+                   caption: learningActive ? "继续当前组" : (learning.map { "\($0.topics.count) 个新词" } ?? "今日新学已完成"),
+                   enabled: learningActive || learning != nil) {
+                if let active = store.state.activeRound(.learning) {
+                    openRound(active.id)
+                } else if let group = learning, let id = store.begin(group, plan: plan) {
+                    openRound(id)
+                }
+            }
+            action(.review, symbol: "arrow.clockwise",
+                   caption: reviewActive ? "继续当前组" : (review.map { "\($0.topics.count) 词到复习时间" } ?? "今日复习已完成"),
+                   enabled: reviewActive || review != nil) {
+                if let active = store.state.activeRound(.review) {
+                    openRound(active.id)
+                } else if let group = review, let id = store.begin(group, plan: plan) {
+                    openRound(id)
+                }
+            }
+            action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
+                if let id = store.begin(.spelling) { openRound(id) }
+            }
+        }
+    }
+
+    private func localActions(on day: Date) -> some View {
+        let newWords = store.state.available(.learning, now: day).count
+        let review = store.state.available(.review, now: day).count
+        return VStack(spacing: 10) {
+            action(.learning, symbol: "book.closed", caption: "\(newWords) 个新词", enabled: newWords > 0) {
+                if let id = store.begin(.learning) { openRound(id) }
+            }
+            action(.review, symbol: "arrow.clockwise", caption: "\(review) 词已到复习时间", enabled: review > 0) {
+                if let id = store.begin(.review) { openRound(id) }
+            }
+            action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
+                if let id = store.begin(.spelling) { openRound(id) }
+            }
+        }
+    }
+
+    private func action(_ mode: StudyMode, symbol: String, caption: String, enabled: Bool,
+                        start: @escaping () -> Void) -> some View {
+        Button(action: start) {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
                     .font(.system(size: 19, weight: .medium))

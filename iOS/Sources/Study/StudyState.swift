@@ -15,6 +15,11 @@ struct StudyReceipt: Identifiable, Codable, Sendable {
     let correctAnswers: Int
     let missedWords: Int
     var wordIDs: [UUID]?
+    /// Present when this round came from the account's server topic sequence.
+    var topics: [Int32]? = nil
+    var bookID: Int32? = nil
+    var studyDay: Int32? = nil
+    var synced: Bool? = nil
 
     var accuracy: Double { attempts == 0 ? 0 : Double(correctAnswers) / Double(attempts) }
 }
@@ -97,6 +102,20 @@ struct StudyState: Codable, Sendable {
         return session.id
     }
 
+    mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord]) -> UUID? {
+        if let round, round.mode == group.mode { return round.id }
+        guard !selectedWords.isEmpty else { return nil }
+        let session = StudyRound(mode: group.mode, words: selectedWords, library: words,
+                                  reviewSpelling: reviewSpelling == true,
+                                  topics: group.topics, bookID: group.bookID, studyDay: group.studyDay)
+        if let round {
+            if pausedRounds == nil { pausedRounds = [:] }
+            pausedRounds?[round.mode.rawValue] = round
+        }
+        round = session
+        return session.id
+    }
+
     mutating func answer(_ response: String, roundID: UUID) {
         guard round?.id == roundID,
               let wordID = round?.current?.wordID,
@@ -104,12 +123,13 @@ struct StudyState: Codable, Sendable {
         round?.answer(response, word: word)
     }
 
-    mutating func advance(roundID: UUID, now: Date, calendar: Calendar = .current) {
-        guard var session = round, session.id == roundID else { return }
+    @discardableResult
+    mutating func advance(roundID: UUID, now: Date, calendar: Calendar = .current) -> StudyReceipt? {
+        guard var session = round, session.id == roundID else { return nil }
         session.advance()
         guard session.isFinished else {
             round = session
-            return
+            return nil
         }
 
         if session.mode != .spelling {
@@ -130,16 +150,27 @@ struct StudyState: Codable, Sendable {
             }
         }
 
-        receipts.append(StudyReceipt(
+        let receipt = StudyReceipt(
             id: session.id, mode: session.mode, date: now, wordCount: session.wordIDs.count,
             attempts: session.attempts, correctAnswers: session.correctAnswers, missedWords: session.missedWords.count,
-            wordIDs: session.wordIDs
-        ))
+            wordIDs: session.wordIDs, topics: session.topics, bookID: session.bookID, studyDay: session.studyDay
+        )
+        receipts.append(receipt)
         round = nil
+        return receipt
+    }
+
+    mutating func markSynced(_ id: UUID, synced: Bool) {
+        guard let index = receipts.firstIndex(where: { $0.id == id }) else { return }
+        receipts[index].synced = synced
+    }
+
+    var pendingSync: [StudyReceipt] {
+        receipts.filter { $0.topics != nil && $0.synced != true }
     }
 
     mutating func add(_ incoming: [VocabularyWord]) -> ImportReport {
-        var existing = Set(words.map(\.key))
+        var existing = Set(words.map { $0.key })
         let unique = incoming.filter { existing.insert($0.key).inserted }
         words.append(contentsOf: unique)
         return ImportReport(added: unique.count, skipped: incoming.count - unique.count)

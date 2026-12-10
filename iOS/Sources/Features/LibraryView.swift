@@ -109,6 +109,10 @@ private struct WordCard: View {
                             .buttonStyle(.bordered)
                     }
                     Text(word.meaning).font(.title3).textSelection(.enabled)
+                    if let topicID = word.topicID {
+                        LabeledContent("百词斩 topic", value: "\(topicID)")
+                            .font(.subheadline)
+                    }
                     if let example = word.example {
                         Text(example)
                             .font(.body)

@@ -28,12 +28,17 @@ enum WordFile {
 
         let rows = try readRows(text, separator: separator)
         var words: [VocabularyWord] = []
+        var topicColumn: Int?
         for (index, row) in rows.enumerated() {
             let cells = row.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             if cells.allSatisfy(\.isEmpty) { continue }
             if words.isEmpty, cells.count >= 2,
                ["单词", "word"].contains(cells[0].lowercased()),
                ["释义", "meaning", "definition"].contains(cells[1].lowercased()) {
+                let names = ["topic", "topic_id", "topicid", "单词id", "id"]
+                if let column = cells.firstIndex(where: { names.contains($0.lowercased()) }) {
+                    topicColumn = column
+                }
                 continue
             }
             guard cells.count >= 2, !cells[0].isEmpty, !cells[1].isEmpty else {
@@ -41,7 +46,12 @@ enum WordFile {
             }
 
             let example = cells.count >= 3 && !cells[2].isEmpty ? cells[2] : nil
-            words.append(VocabularyWord(text: cells[0], meaning: cells[1], example: example))
+            let topicIndex = topicColumn ?? (cells.count >= 4 ? 3 : nil)
+            let topicID = topicIndex.flatMap { column -> Int32? in
+                guard column < cells.count, let value = Int32(cells[column]), value > 0 else { return nil }
+                return value
+            }
+            words.append(VocabularyWord(text: cells[0], meaning: cells[1], example: example, topicID: topicID))
         }
         guard !words.isEmpty else { throw Problem.empty }
         return words

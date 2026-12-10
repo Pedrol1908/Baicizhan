@@ -46,6 +46,7 @@ struct ProgressHistoryView: View {
                 }
                 Section("同步状态") {
                     LabeledContent("学习进度", value: "本机保存")
+                    LabeledContent("待同步到账号", value: "\(store.state.pendingSync.count) 组")
                     LabeledContent("百词斩账号计划", value: account.plan != nil ? "已读取" : (account.signedIn ? "待读取" : "待登录"))
                     if account.signedIn {
                         Button("退出此设备的账号登录") { account.signOut() }

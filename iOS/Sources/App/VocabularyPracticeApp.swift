@@ -41,7 +41,7 @@ struct RootView: View {
         .tint(StudyTheme.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(item: $presentation) { item in
-            PracticeView(store: store, roundID: item.id) { next in
+            PracticeView(store: store, account: account, roundID: item.id) { next in
                 presentation = RoundPresentation(id: next)
             }
         }

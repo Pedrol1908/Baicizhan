@@ -5,12 +5,15 @@ struct VocabularyWord: Identifiable, Hashable, Codable, Sendable {
     let text: String
     let meaning: String
     let example: String?
+    /// Optional Baicizhan topic id. When present it is used to match server topics exactly.
+    let topicID: Int32?
 
-    init(id: UUID = UUID(), text: String, meaning: String, example: String? = nil) {
+    init(id: UUID = UUID(), text: String, meaning: String, example: String? = nil, topicID: Int32? = nil) {
         self.id = id
         self.text = text
         self.meaning = meaning
         self.example = example
+        self.topicID = topicID
     }
 
     var key: String { Self.normalized(text) }
