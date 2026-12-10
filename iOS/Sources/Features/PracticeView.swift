@@ -248,7 +248,7 @@ struct PracticeView: View {
                     if prompt.kind == .spelling {
                         spellingInput(feedback: round.feedback)
                     } else {
-                        optionGrid(prompt, feedback: round.feedback)
+                        optionGrid(prompt, word: word, feedback: round.feedback)
                     }
                     if let feedback = round.feedback {
                         Label(feedback.correct ? "答对了" : "正确答案是 \(prompt.pictures == nil ? feedback.expected : word.meaning)",
@@ -407,7 +407,7 @@ struct PracticeView: View {
         return Text(before) + Text(match).bold() + Text(after)
     }
 
-    private func optionGrid(_ prompt: StudyPrompt, feedback: AnswerFeedback?) -> some View {
+    private func optionGrid(_ prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
         VStack(spacing: 10) {
             ChoiceGridLayout {
                 if let pictures = prompt.pictures {
@@ -415,7 +415,7 @@ struct PracticeView: View {
                         option(String(picture.id), feedback: feedback, picture: picture)
                     }
                 } else {
-                    ForEach(prompt.choices, id: \.self) { choice in
+                    ForEach(prompt.visibleChoices(for: word), id: \.self) { choice in
                         option(choice, feedback: feedback)
                     }
                 }

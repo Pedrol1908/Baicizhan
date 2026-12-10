@@ -41,6 +41,23 @@ final class StudyTests: XCTestCase {
         }
     }
 
+    func testDefinitionsDifferingOnlyInWhitespaceAreOneChoice() throws {
+        let target = VocabularyWord(text: "safe", meaning: "安全")
+        let other = VocabularyWord(text: "secure", meaning: "安全 \n")
+        var round = StudyRound(mode: .review, words: [target], library: [target, other])
+        let prompt = try XCTUnwrap(round.current)
+        let visible = prompt.visibleChoices(for: target)
+        XCTAssertEqual(visible.count, 4)
+        XCTAssertEqual(Set(visible.map(StudyPrompt.choiceKey)).count, 4)
+        XCTAssertTrue(visible.contains(target.meaning))
+        round.answer(target.meaning, word: target)
+        XCTAssertEqual(round.feedback?.correct, true)
+
+        let saved = StudyPrompt(wordID: target.id, kind: .meaning,
+                                choices: [other.meaning, "危险", target.meaning, "放心"])
+        XCTAssertEqual(saved.visibleChoices(for: target), ["安全", "危险", "放心"])
+    }
+
     func testWrongAnswerRequiresCorrectionAndRepeatsBeforeNextStage() throws {
         let list = library()
         var state = StudyState(words: list)

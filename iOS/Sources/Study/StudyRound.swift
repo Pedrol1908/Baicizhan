@@ -101,6 +101,22 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     func retry() -> StudyPrompt {
         StudyPrompt(wordID: wordID, kind: kind, choices: choices, pictures: pictures?.shuffled(), isRetry: true, stage: stage)
     }
+
+    static func choiceKey(_ label: String) -> String {
+        label.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// Older rounds may contain two definitions that differ only in surrounding whitespace.
+    func visibleChoices(for word: VocabularyWord) -> [String] {
+        let expected = kind == .audioWord ? word.text : word.meaning
+        let expectedKey = Self.choiceKey(expected)
+        var seen = Set<String>()
+        return choices.compactMap { label in
+            let key = Self.choiceKey(label)
+            guard seen.insert(key).inserted else { return nil }
+            return key == expectedKey && choices.contains(expected) ? expected : label
+        }
+    }
 }
 
 struct AnswerFeedback: Codable, Sendable {
@@ -193,13 +209,14 @@ struct StudyRound: Identifiable, Codable, Sendable {
                     continue
                 }
                 let expected = kind == .audioWord ? word.text : word.meaning
-                var alternatives = Array(pool.filter { $0 != expected }.shuffled().prefix(3))
+                var seen = Set([StudyPrompt.choiceKey(expected), ""])
+                func unseen(_ label: String) -> Bool { seen.insert(StudyPrompt.choiceKey(label)).inserted }
+                var alternatives = Array(pool.shuffled().filter(unseen).prefix(3))
                 if alternatives.count < 3 {
                     let fallback = StarterDeck.words.filter { $0.key != word.key }.map {
                         kind == .audioWord ? $0.text : $0.meaning
                     }
-                    let unused = Set(fallback).subtracting(alternatives + [expected])
-                    alternatives += unused.shuffled().prefix(3 - alternatives.count)
+                    alternatives += fallback.shuffled().filter(unseen).prefix(3 - alternatives.count)
                 }
                 let choices = (alternatives + [expected]).shuffled()
                 questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices, stage: stage))
@@ -251,7 +268,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
             submitted = prompt.choices.contains(response) ? response : trimmed
             guard prompt.choices.contains(submitted) else { return }
             expected = prompt.kind == .audioWord ? word.text : word.meaning
-            correct = submitted == expected
+            correct = StudyPrompt.choiceKey(submitted) == StudyPrompt.choiceKey(expected)
         }
 
         let assisted = usedHint || pausedHint == true
