@@ -47,6 +47,9 @@ jobs:
         if: always()
         run: |
           if [ -f build-test.log ]; then
+            grep -E "error:|Testing failed|The following build commands failed|FAILED" build-test.log | tail -80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
             { echo '\`\`\`'; tail -240 build-test.log; echo '\`\`\`'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
