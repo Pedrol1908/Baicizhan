@@ -99,8 +99,8 @@ struct TodayView: View {
     private func accountActions(plan: AccountPlan, on day: Date) -> some View {
         let learning = plan.nextGroup(.learning, at: day)
         let review = plan.nextGroup(.review, at: day)
-        let learningActive = store.state.activeRound(.learning) != nil
-        let reviewActive = store.state.activeRound(.review) != nil
+        let learningActive = store.state.activeRound(.learning)?.topics != nil
+        let reviewActive = store.state.activeRound(.review)?.topics != nil
         return VStack(spacing: 10) {
             action(.learning, symbol: "book.closed",
                    caption: preparing == .learning ? "正在载入官方词书…" :
@@ -123,7 +123,7 @@ struct TodayView: View {
     }
 
     private func startAccount(_ mode: StudyMode, plan: AccountPlan, on day: Date) {
-        if let active = store.state.activeRound(mode) {
+        if let active = store.state.activeRound(mode), active.topics != nil {
             openRound(active.id)
             return
         }

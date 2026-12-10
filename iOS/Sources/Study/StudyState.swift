@@ -105,7 +105,8 @@ struct StudyState: Codable, Sendable {
     }
 
     mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord]) -> UUID? {
-        if let round, round.mode == group.mode { return round.id }
+        if let round, round.mode == group.mode, round.topics != nil,
+           Set(round.topics ?? []) == Set(group.topics) { return round.id }
         guard !selectedWords.isEmpty else { return nil }
         let known = Set(words.map(\.id))
         words.append(contentsOf: selectedWords.filter { !known.contains($0.id) })
