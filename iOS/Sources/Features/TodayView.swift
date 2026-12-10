@@ -39,8 +39,18 @@ struct TodayView: View {
         guard phase == .active else { return }
         Task {
             await account.refresh()
+            await syncOfficialWords()
             await syncPending()
         }
+    }
+
+    private func syncOfficialWords() async {
+        guard let plan = account.plan, let book = plan.book,
+              plan.bookId != 0, store.state.sourceBookID != plan.bookId else { return }
+        let official = OfficialBook(id: plan.bookId, name: book.title, totalWords: 0,
+                                    groupCount: book.groupSize, bookFlag: 0, image: nil, desc: nil)
+        guard let words = try? await account.loadOfficialWords(official), !words.isEmpty else { return }
+        store.replaceWords(words, bookID: plan.bookId)
     }
 
     private func syncPending() async {
