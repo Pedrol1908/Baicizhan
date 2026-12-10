@@ -74,8 +74,13 @@ final class ReviewUITests: XCTestCase {
 
     @MainActor
     private func assertAligned(_ choices: XCUIElementQuery) {
-        let frames = choices.allElementsBoundByIndex.map(\.frame).sorted { lhs, rhs in
-            lhs.minY == rhs.minY ? lhs.minX < rhs.minX : lhs.minY < rhs.minY
+        var frames: [CGRect] = []
+        for button in choices.allElementsBoundByIndex {
+            frames.append(button.frame)
+        }
+        frames.sort { lhs, rhs in
+            if abs(lhs.minY - rhs.minY) < 1 { return lhs.minX < rhs.minX }
+            return lhs.minY < rhs.minY
         }
         XCTAssertEqual(frames.count, 4)
         guard frames.count == 4 else { return }
