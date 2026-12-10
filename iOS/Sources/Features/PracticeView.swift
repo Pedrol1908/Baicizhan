@@ -15,7 +15,7 @@ private struct ChoiceGridLayout: Layout {
             width = ideal * 2 + gap
         }
         let column = ProposedViewSize(width: max(0, (width - gap) / 2), height: nil)
-        let height = subviews.map { $0.sizeThatFits(column).height }.max() ?? 0
+        let height = (subviews.map { $0.sizeThatFits(column).height }.max() ?? 0).rounded(.up)
         let rows = CGFloat((subviews.count + 1) / 2)
         return CGSize(width: width, height: rows * height + (rows - 1) * gap)
     }
@@ -355,8 +355,10 @@ struct PracticeView: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(isExpected ? StudyTheme.accent.opacity(0.55) :
-                                (isMiss ? Color.red.opacity(0.45) : .clear), lineWidth: 1)
+                    .strokeBorder(isExpected ? StudyTheme.accent.opacity(0.55) :
+                                      (isMiss ? Color.red.opacity(0.45) : .clear), lineWidth: 1)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
             }
         }
         .buttonStyle(.plain)
