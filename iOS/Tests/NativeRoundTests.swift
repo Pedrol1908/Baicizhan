@@ -12,6 +12,7 @@ private final class RoundFixture: NativeRoundTransport {
     var finishes = 0
     var loseReply = false
     var rejectDeliverySilently = false
+    var offline = false
     var lastFinish: NativeCommit?
     var lastStart: NativeStart?
 
@@ -31,6 +32,7 @@ private final class RoundFixture: NativeRoundTransport {
     }
 
     func write(_ write: PlanWrite) async throws -> PlanValue {
+        if offline { throw URLError(.notConnectedToInternet) }
         switch write {
         case .startRound(let value):
             starts += 1
@@ -129,6 +131,23 @@ final class NativeRoundTests: XCTestCase {
             do { try await service(fixture, dir).finish(round: round, answers: [answer], combo: 1); XCTFail("Pending") }
             catch {}
         }
+        XCTAssertEqual(fixture.finishes, 1)
+    }
+
+    func testOfflineBeforeDeliveryCanBeRetriedAfterRestart() async throws {
+        let dir = directory
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = RoundFixture()
+        fixture.offline = true
+        do { _ = try await open(service(fixture, dir)); XCTFail("Offline start") } catch {}
+        fixture.offline = false
+        let round = try await open(service(fixture, dir))
+        fixture.offline = true
+        do { try await service(fixture, dir).finish(round: round, answers: [answer], combo: 1); XCTFail("Offline finish") }
+        catch {}
+        fixture.offline = false
+        try await service(fixture, dir).finish(round: round, answers: [answer], combo: 1)
+        XCTAssertEqual(fixture.starts, 1)
         XCTAssertEqual(fixture.finishes, 1)
     }
 

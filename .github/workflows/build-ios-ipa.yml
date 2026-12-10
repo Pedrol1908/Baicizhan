@@ -39,6 +39,7 @@ jobs:
             -scheme VocabularyPractice \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
+            -resultBundlePath PracticeTests.xcresult \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build-test.log | tail -140
@@ -52,6 +53,38 @@ jobs:
             done
             { echo '\`\`\`'; tail -240 build-test.log; echo '\`\`\`'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Export practice screen previews
+        run: |
+          xcrun xcresulttool export attachments --path PracticeTests.xcresult --output-path test-attachments
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+          source = pathlib.Path("test-attachments")
+          target = pathlib.Path("practice-previews")
+          target.mkdir(exist_ok=True)
+          def export(obj):
+              if isinstance(obj, list):
+                  for v in obj:
+                      export(v)
+              elif isinstance(obj, dict):
+                  filename = obj.get("exportedFileName")
+                  if filename:
+                      for value in obj.values():
+                          match = re.search(r"preview-(today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          if match:
+                              shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
+                              break
+                  else:
+                      for v in obj.values():
+                          export(v)
+          export(json.loads((source / "manifest.json").read_text()))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VocabularyPractice-screen-previews
+          path: iOS/practice-previews/*.png
+          retention-days: 14
 
       - name: Build and package unsigned IPA
         run: |

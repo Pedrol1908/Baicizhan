@@ -1,5 +1,31 @@
 import AVFoundation
 import SwiftUI
+import UIKit
+
+private let pictureSession = URLSession(configuration: .ephemeral)
+
+/// Display the remote card image with a memory-only session.
+private struct LearningImage<Content: View>: View {
+    let url: URL
+    @ViewBuilder let content: (AsyncImagePhase) -> Content
+    @State private var phase: AsyncImagePhase = .empty
+
+    var body: some View {
+        content(phase)
+            .task(id: url) {
+                phase = .empty
+                do {
+                    let (data, response) = try await pictureSession.data(from: url)
+                    try Task.checkCancellation()
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                          let bitmap = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                    phase = .success(Image(uiImage: bitmap))
+                } catch {
+                    if !Task.isCancelled { phase = .failure(error) }
+                }
+            }
+    }
+}
 
 /// Measure each label at its final column width, then give every tile the tallest height.
 private struct ChoiceGridLayout: Layout {
@@ -67,6 +93,7 @@ struct PracticeView: View {
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
     @State private var hintVisible = false
+    @State private var useTextChoices = false
     @State private var nextLoading = false
     @State private var submitting = false
     @State private var syncFailure: String?
@@ -112,6 +139,7 @@ struct PracticeView: View {
         .onChange(of: round?.current?.id, initial: true) { _, _ in
             spelling = ""
             hintVisible = round?.pausedHint == true
+            useTextChoices = false
             spellingFocused = false
             if let round, let prompt = round.current,
                (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil,
@@ -212,7 +240,7 @@ struct PracticeView: View {
                         optionGrid(prompt, feedback: round.feedback)
                     }
                     if let feedback = round.feedback {
-                        Label(feedback.correct ? "答对了" : "正确答案是 \(feedback.expected)",
+                        Label(feedback.correct ? "答对了" : "正确答案是 \(prompt.pictures == nil ? feedback.expected : word.meaning)",
                               systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
@@ -268,14 +296,17 @@ struct PracticeView: View {
                     .font(.title2.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if hintVisible { Text("\(word.text.count) 个字符").foregroundStyle(.secondary) }
-            case .sentence, .meaning:
+            case .sentencePicture:
+                EmptyView()
+            case .sentence, .meaning, .wordPicture:
                 Text(word.text)
                     .font(.system(size: 36, weight: .bold))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                 phoneticRow(word)
             }
-            if (prompt.kind == .sentence || (prompt.kind == .meaning && (hintVisible || feedback?.correct == false))),
+            if (prompt.kind == .sentence || prompt.kind == .sentencePicture ||
+                ((prompt.kind == .meaning || prompt.kind == .wordPicture) && (hintVisible || feedback?.correct == false))),
                let sentence = word.example {
                 VStack(alignment: .leading, spacing: 8) {
                     highlightedSentence(sentence, word: word.text)
@@ -298,7 +329,7 @@ struct PracticeView: View {
     private func media(_ word: VocabularyWord) -> some View {
         Group {
             if let imageURL = word.imageURL, let url = URL(string: imageURL) {
-                AsyncImage(url: url) { phase in
+                LearningImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
                     } else if phase.error != nil {
@@ -366,21 +397,50 @@ struct PracticeView: View {
     }
 
     private func optionGrid(_ prompt: StudyPrompt, feedback: AnswerFeedback?) -> some View {
-        ChoiceGridLayout {
-            ForEach(prompt.choices, id: \.self) { choice in
-                option(choice, feedback: feedback)
+        VStack(spacing: 10) {
+            ChoiceGridLayout {
+                if let pictures = prompt.pictures {
+                    ForEach(pictures) { picture in
+                        option(String(picture.id), feedback: feedback, picture: picture)
+                    }
+                } else {
+                    ForEach(prompt.choices, id: \.self) { choice in
+                        option(choice, feedback: feedback)
+                    }
+                }
+            }
+            if prompt.pictures != nil {
+                Button(useTextChoices ? "显示图片选项" : "显示文字选项") { useTextChoices.toggle() }
+                    .font(.subheadline)
             }
         }
     }
 
-    private func option(_ choice: String, feedback: AnswerFeedback?) -> some View {
+    private func option(_ choice: String, feedback: AnswerFeedback?, picture: PictureChoice? = nil) -> some View {
         let isExpected = feedback?.expected == choice
         let isMiss = feedback?.response == choice && feedback?.correct == false
         return Button {
             submitAnswer(choice)
         } label: {
             HStack(alignment: .center, spacing: 8) {
-                Text(choice)
+                Group {
+                    if let picture, !useTextChoices {
+                        LearningImage(url: picture.url) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image.resizable().scaledToFit().frame(height: 104)
+                            case .failure:
+                                Text(picture.meaning)
+                            case .empty:
+                                ProgressView().frame(height: 104)
+                            @unknown default:
+                                Text(picture.meaning)
+                            }
+                        }
+                    } else {
+                        Text(picture?.meaning ?? choice)
+                    }
+                }
                     .font(.body.weight(.medium))
                     .multilineTextAlignment(.leading)
                     .foregroundStyle(.primary)
@@ -411,7 +471,7 @@ struct PracticeView: View {
         }
         .buttonStyle(.plain)
         .disabled(feedback != nil)
-        .accessibilityLabel(Text(choice))
+        .accessibilityLabel(Text(picture?.meaning ?? choice))
         .accessibilityValue(isExpected ? "正确答案" : (isMiss ? "答错" : ""))
         .accessibilityIdentifier("practice.choice")
     }
@@ -446,8 +506,8 @@ struct PracticeView: View {
         let hasHint: Bool
         switch prompt.kind {
         case .spelling: hasHint = true
-        case .sentence: hasHint = word.exampleTranslation != nil
-        case .meaning: hasHint = word.example != nil
+        case .sentence, .sentencePicture: hasHint = word.exampleTranslation != nil
+        case .meaning, .wordPicture: hasHint = word.example != nil
         case .audioWord, .listening: hasHint = word.phoneticUS != nil || word.phoneticUK != nil
         }
         return HStack(spacing: 28) {
@@ -464,8 +524,8 @@ struct PracticeView: View {
                 .disabled(hintVisible)
             }
             Button {
-                if prompt.kind == .sentence, let url = word.sentenceAudioURL {
-                    WordSpeech.shared.say(word.example ?? word.text, audioURL: url)
+                if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
+                    WordSpeech.shared.say(sentence, audioURL: word.sentenceAudioURL)
                 } else {
                     WordSpeech.shared.say(word.text, audioURL: word.audioUS)
                 }
@@ -503,7 +563,7 @@ struct PracticeView: View {
     }
 
     private func showsDetail(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> Bool {
-        if prompt.kind == .sentence { return true }
+        if prompt.kind == .sentence || prompt.kind == .sentencePicture { return true }
         return round.missedWords.contains(word.id)
     }
 

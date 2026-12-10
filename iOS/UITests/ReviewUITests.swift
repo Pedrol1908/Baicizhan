@@ -6,6 +6,8 @@ final class ReviewUITests: XCTestCase {
         let text: String
         let meaning: String
         var example: String? = nil
+        var topicID: Int32? = nil
+        var imageURL: String? = nil
     }
 
     private struct Due: Encodable {
@@ -20,6 +22,7 @@ final class ReviewUITests: XCTestCase {
         let reviewSpelling = true
         let progress: [UUID: Due]
         let receipts: [Int] = []
+        var newWordStyle: String? = nil
     }
 
     @MainActor
@@ -43,6 +46,7 @@ final class ReviewUITests: XCTestCase {
         let correct = choice(startingWith: "n. 通知")
         let incorrect = choice(startingWith: wrong.meaning)
         XCTAssertTrue(incorrect.waitForExistence(timeout: 8))
+        capture(app, name: "review-choice")
         let scroll = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
         scroll.swipeUp()
         assertAligned(choices)
@@ -70,10 +74,12 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["notice"].exists)
         XCTAssertTrue(app.staticTexts[target.meaning].exists)
+        capture(app, name: "review-spelling")
         field.tap()
         field.typeText("notice\n")
         advanceFrom("结算本组")
         XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
+        capture(app, name: "review-result")
     }
 
     @MainActor
@@ -100,6 +106,30 @@ final class ReviewUITests: XCTestCase {
             advance.tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPictureChoiceHasAnAccessibleTextRouteWhenImagesAreUnavailable() throws {
+        let words = (1...4).map { index in
+            Word(text: "word\(index)", meaning: "词义\(index)", example: "This is word\(index).",
+                 topicID: Int32(index), imageURL: "http://127.0.0.1:1/\(index).jpg")
+        }
+        let fixture = Fixture(words: words, progress: [:], newWordStyle: "pictures")
+        let app = XCUIApplication()
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        XCTAssertTrue(app.staticTexts["根据例句选择图片"].waitForExistence(timeout: 5))
+        let textOptions = app.buttons["显示文字选项"]
+        if !textOptions.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        textOptions.tap()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        XCTAssertEqual(choices.count, 4)
+        choices.matching(NSPredicate(format: "label == %@", words[0].meaning)).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["答对了"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["practice.advance"].isHittable)
     }
 
     @MainActor

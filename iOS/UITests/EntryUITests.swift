@@ -1,5 +1,14 @@
 import XCTest
 
+extension XCTestCase {
+    @MainActor func capture(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = "preview-" + name + ".png"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
 @MainActor
 final class EntryUITests: XCTestCase {
     func testLoginFormAndNewLearningEntry() throws {
@@ -8,13 +17,16 @@ final class EntryUITests: XCTestCase {
         app.launch()
         let login = app.buttons["登录查看今日计划"]
         XCTAssertTrue(login.waitForExistence(timeout: 15))
+        capture(app, name: "today")
         login.tap()
         XCTAssertTrue(app.textFields["11 位手机号"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["登录并读取计划"].isEnabled)
+        capture(app, name: "login")
         app.buttons["关闭"].tap()
         let learn = app.buttons["practice.start.learning"]
         XCTAssertTrue(learn.waitForExistence(timeout: 5))
         learn.tap()
         XCTAssertTrue(app.buttons.matching(identifier: "practice.choice").firstMatch.waitForExistence(timeout: 8))
+        capture(app, name: "new-learning")
     }
 }

@@ -38,6 +38,7 @@ struct StudyState: Codable, Sendable {
     private(set) var round: StudyRound?
     private var pausedRounds: [String: StudyRound]?
     var reviewSpelling: Bool?
+    var newWordStyle: NewWordStyle?
 
     init(words: [VocabularyWord]) {
         self.words = words
@@ -131,7 +132,8 @@ struct StudyState: Codable, Sendable {
         if let saved = activeLocalRound(mode) { return activate(saved) }
         let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
         guard !batch.isEmpty else { return nil }
-        let session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true)
+        let session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true,
+                                 newWordStyle: newWordStyle ?? .context)
         return activate(session)
     }
 
@@ -151,7 +153,7 @@ struct StudyState: Codable, Sendable {
         let session = StudyRound(mode: group.mode, words: selectedWords, library: selectedWords,
                                   reviewSpelling: reviewSpelling == true,
                                   topics: group.topics, bookID: group.bookID, studyDay: group.studyDay,
-                                  nativeRound: group.nativeRound)
+                                  nativeRound: group.nativeRound, newWordStyle: newWordStyle ?? .context)
         sourceBookID = group.bookID
         return activate(session)
     }

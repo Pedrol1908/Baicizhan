@@ -11,7 +11,7 @@ struct ProgressHistoryView: View {
                     LabeledContent("已学词数", value: store.state.progress.count.formatted())
                     LabeledContent("完成组数", value: store.state.receipts.count.formatted())
                 }
-                Section("练习设置") {
+                Section("本客户端练习设置") {
                     if !account.signedIn {
                         Stepper(value: Binding(
                             get: { store.state.dailyGoal },
@@ -19,6 +19,13 @@ struct ProgressHistoryView: View {
                         ), in: 1...100) {
                             LabeledContent("每日新词", value: "\(store.state.dailyGoal) 词")
                         }
+                    }
+                    Picker("新学方式（下一组生效）", selection: Binding(
+                        get: { store.state.newWordStyle ?? .context },
+                        set: { store.setNewWordStyle($0) }
+                    )) {
+                        Text("语境").tag(NewWordStyle.context)
+                        Text("图片").tag(NewWordStyle.pictures)
                     }
                     Toggle("复习时加入完整拼写", isOn: Binding(
                         get: { store.state.reviewSpelling == true },

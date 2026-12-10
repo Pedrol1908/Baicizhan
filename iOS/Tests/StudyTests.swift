@@ -100,6 +100,44 @@ final class StudyTests: XCTestCase {
         XCTAssertTrue(options.contains(word.meaning))
     }
 
+    func testPicturePracticeUsesTheGroupTopicsAndRestoresAnIncorrectChoice() throws {
+        let words = (1...4).map { number in
+            VocabularyWord(text: "word\(number)", meaning: "义\(number)", example: "This is word\(number).",
+                           topicID: Int32(number), imageURL: "https://example.invalid/cards/\(number).jpg")
+        }
+        let missing = VocabularyWord(text: "extra", meaning: "额外的", example: "An extra copy.", topicID: 5)
+        let all = words + [missing]
+        var round = StudyRound(mode: .learning, words: all, library: all, newWordStyle: .pictures)
+        let target = words[0]
+        XCTAssertEqual(round.prompts.filter { $0.wordID == target.id }.map(\.kind), [.sentencePicture, .wordPicture, .meaning])
+        XCTAssertEqual(round.prompts.filter { $0.wordID == missing.id }.map(\.kind), [.sentence, .meaning, .audioWord])
+        let pictures = try XCTUnwrap(round.current?.pictures)
+        XCTAssertEqual(Set(pictures.map(\.id)), [1, 2, 3, 4])
+        XCTAssertEqual(Set(pictures.map(\.url)).count, 4)
+        round.answer("义1", word: target)
+        XCTAssertNil(round.feedback)
+        round.answer("2", word: target)
+        XCTAssertEqual(round.feedback?.correct, false)
+        round = try JSONDecoder().decode(StudyRound.self, from: JSONEncoder().encode(round))
+        round.advance()
+        round.answer("1", word: target)
+        XCTAssertEqual(round.feedback?.correct, true)
+        let retry = try XCTUnwrap(round.prompts.first(where: \.isRetry))
+        XCTAssertEqual(Set(try XCTUnwrap(retry.pictures).map(\.id)), [1, 2, 3, 4])
+    }
+
+    func testPicturePracticeFallsBackWithDuplicateOrOutOfGroupPictures() {
+        let urls = ["1.jpg?size=small", "1.jpg?size=large", "2.jpg", "3.jpg", "4.jpg"]
+        let library = urls.enumerated().map { index, url in
+            VocabularyWord(text: "word\(index)", meaning: "义\(index)", example: "An example.",
+                           topicID: Int32(index + 1), imageURL: "https://example.invalid/\(url)")
+        }
+        let batch = Array(library.prefix(4))
+        let round = StudyRound(mode: .learning, words: batch, library: library, newWordStyle: .pictures)
+        XCTAssertTrue(round.prompts.allSatisfy { $0.pictures == nil })
+        XCTAssertEqual(round.prompts.filter { $0.wordID == batch[0].id }.map(\.kind), [.sentence, .meaning, .audioWord])
+    }
+
     func testNativeRoundKeepsForegroundTimeAndRechecksHintedAnswers() throws {
         let word = VocabularyWord(text: "notice", meaning: "注意到", topicID: 11)
         let native = NativeRound(id: "fixture", bookID: 7, mode: .review, day: 20261210,

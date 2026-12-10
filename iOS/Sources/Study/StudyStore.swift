@@ -97,6 +97,10 @@ final class StudyStore {
         perform { $0.reviewSpelling = enabled }
     }
 
+    func setNewWordStyle(_ style: NewWordStyle) {
+        perform { $0.newWordStyle = style }
+    }
+
     func importWords(from url: URL) async -> ImportReport? {
         do {
             let words = try await Task.detached(priority: .userInitiated) {

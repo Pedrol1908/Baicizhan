@@ -105,9 +105,8 @@ struct TodayView: View {
         VStack(spacing: 10) {
             ForEach([StudyMode.learning, .review], id: \.rawValue) { mode in
                 let group = account.nextPracticeGroup(mode, in: store, at: day)
-                let canResume = group.flatMap { candidate in
-                    candidate.nativeRound.flatMap { _ in store.state.activeRound(for: candidate) }
-                } != nil
+                let canResume = group?.nativeRound != nil &&
+                    group.flatMap { store.state.activeRound(for: $0) } != nil
                 action(mode, symbol: mode == .learning ? "book.closed" : "arrow.clockwise",
                        caption: caption(mode, group: group, plan: plan, on: day),
                        enabled: group != nil && preparing == nil && !account.busy,

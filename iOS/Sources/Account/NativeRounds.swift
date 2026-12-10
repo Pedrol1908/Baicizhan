@@ -291,7 +291,19 @@ final class NativeRoundService {
 
     private func cleared(_ url: URL) throws {
         do { try FileManager.default.removeItem(at: url) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile { return }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return }
+    }
+
+    private func definitelyNotApplied(_ error: Error) -> Bool {
+        if let rejection = error as? PlanError {
+            return rejection == .expired || rejection == .rateLimited
+        }
+        guard let transport = error as? URLError else { return false }
+        switch transport.code {
+        case .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+             .badURL, .unsupportedURL, .appTransportSecurityRequiresSecureConnection: return true
+        default: return false
+        }
     }
 
     private func snapshot(bookID: Int32, mode: StudyMode) async throws -> RoundSnapshot {
@@ -409,9 +421,9 @@ final class NativeRoundService {
         try save(start, at: url)
         let response: PlanValue?
         do { response = try await client.write(.startRound(start)) }
-        catch let issue as PlanError where issue == .expired || issue == .rateLimited {
+        catch where definitelyNotApplied(error) {
             try cleared(url)
-            throw issue
+            throw error
         }
         catch { response = nil }
         let published = try await snapshot(bookID: bookID, mode: mode)
@@ -533,9 +545,9 @@ final class NativeRoundService {
             if let number = try reply.optionalInt(3), Int64(number) > commit.version {
                 delivery.acknowledgement = Int64(number)
             }
-        } catch let issue as PlanError where issue == .expired || issue == .rateLimited {
+        } catch where definitelyNotApplied(error) {
             try cleared(url)
-            throw issue
+            throw error
         }
         catch { /* The reply can be lost after the server applied this exact group. */ }
         try save(delivery, at: url)
