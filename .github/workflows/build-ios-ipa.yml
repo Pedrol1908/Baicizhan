@@ -43,6 +43,13 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build-test.log | tail -140
 
+      - name: Publish test log tail
+        if: always()
+        run: |
+          if [ -f build-test.log ]; then
+            { echo '\`\`\`'; tail -240 build-test.log; echo '\`\`\`'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build and package unsigned IPA
         run: |
           set -o pipefail
