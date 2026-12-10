@@ -39,9 +39,24 @@ struct StudyState: Codable, Sendable {
     private var pausedRounds: [String: StudyRound]?
     var reviewSpelling: Bool?
     var newWordStyle: NewWordStyle?
+    private var wordIdentityVersion: Int?
+    private var formerWordIDs: [UUID: UUID]?
+    private var oldCards: [UUID: VocabularyWord]?
+    private var roundCards: [UUID: [VocabularyWord]]?
+    private var missingCards: [UUID: BookTopic]?
 
     init(words: [VocabularyWord]) {
         self.words = words
+        wordIdentityVersion = 1
+    }
+
+    func word(withID id: UUID, in roundID: UUID? = nil) -> VocabularyWord? {
+        if let roundID, let pinned = roundCards?[roundID]?.first(where: { $0.id == id }) { return pinned }
+        if let old = oldCards?[id] { return old }
+        if let word = words.first(where: { $0.id == id }) { return word }
+        guard let primary = formerWordIDs?[id], let card = words.first(where: { $0.id == primary }),
+              let item = card.bookTopic else { return nil }
+        return card.identified(as: id, for: item)
     }
 
     private static let intervals = [1, 2, 4, 7, 14, 30, 60]
@@ -148,9 +163,8 @@ struct StudyState: Codable, Sendable {
               zip(selectedWords, group.topics).allSatisfy({ word, topic in
                   word.topicID == topic || (word.topicID == nil && sourceBookID == group.bookID)
               }) else { return nil }
-        let known = Set(words.map(\.id))
-        words.append(contentsOf: selectedWords.filter { !known.contains($0.id) })
-        let session = StudyRound(mode: group.mode, words: selectedWords, library: selectedWords,
+        let cards = register(selectedWords, bookID: group.bookID, topics: group.topics)
+        let session = StudyRound(mode: group.mode, words: cards, library: cards,
                                   reviewSpelling: reviewSpelling == true,
                                   topics: group.topics, bookID: group.bookID, studyDay: group.studyDay,
                                   nativeRound: group.nativeRound, newWordStyle: newWordStyle ?? .context)
@@ -161,13 +175,14 @@ struct StudyState: Codable, Sendable {
     mutating func answer(_ response: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
         guard round?.id == roundID,
               let wordID = round?.current?.wordID,
-              let word = words.first(where: { $0.id == wordID }) else { return }
+              let word = self.word(withID: wordID, in: roundID) else { return }
         round?.answer(response, word: word, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
     }
 
-    mutating func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool) {
+    mutating func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,
+                              draft: AnswerDraft? = nil) {
         guard round?.id == roundID else { return }
-        round?.pauseAnswer(promptID: promptID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
+        round?.pauseAnswer(promptID: promptID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint, draft: draft)
     }
 
     @discardableResult
@@ -181,7 +196,8 @@ struct StudyState: Codable, Sendable {
 
         if session.mode != .spelling {
             for wordID in session.wordIDs {
-                let old = progress[wordID]
+                let progressID = formerWordIDs?[wordID] ?? wordID
+                let old = progress[progressID]
                 let missed = session.missedWords.contains(wordID)
                 let level: Int
                 if missed {
@@ -193,7 +209,7 @@ struct StudyState: Codable, Sendable {
                 let interval = missed ? 1 : Self.intervals[level]
                 let startToday = calendar.startOfDay(for: now)
                 let due = calendar.date(byAdding: .day, value: interval, to: startToday) ?? now
-                progress[wordID] = WordProgress(level: level, lastStudied: now, due: due)
+                progress[progressID] = WordProgress(level: level, lastStudied: now, due: due)
             }
         }
 
@@ -219,14 +235,34 @@ struct StudyState: Codable, Sendable {
 
     mutating func replaceWords(_ incoming: [VocabularyWord], bookID: Int32?) {
         sourceBookID = bookID
-        var existing: [String: VocabularyWord] = [:]
-        for word in words { existing[word.key] = word }
-        words = incoming.map { word in
-            guard let old = existing[word.key] else { return word }
+        let tagged = incoming.filter { $0.topicID != nil }
+        var official: [Int32: VocabularyWord] = [:]
+        if let bookID {
+            for card in register(tagged, bookID: bookID, topics: tagged.compactMap(\.topicID)) {
+                if let topic = card.topicID { official[topic] = card }
+            }
+        }
+        var local: [String: VocabularyWord] = [:]
+        for word in words where word.bookID == nil { local[word.key] = word }
+        let updated = incoming.map { word in
+            if let topic = word.topicID, let card = official[topic] { return card }
+            guard let old = local[word.key] else { return word }
             return VocabularyWord(id: old.id, text: word.text, meaning: word.meaning,
                                   example: word.example ?? old.example,
                                   topicID: word.topicID ?? old.topicID)
         }
+        var seen = Set<UUID>()
+        let catalog = updated.filter { seen.insert($0.id).inserted }
+        var removed: [UUID: VocabularyWord] = [:]
+        for word in words where !seen.contains(word.id) {
+            removed[word.id] = word
+            if let item = word.bookTopic {
+                if missingCards == nil { missingCards = [:] }
+                missingCards?[word.id] = item
+            }
+        }
+        preservePreviousCards(removed)
+        words = catalog
         round = nil
         pausedRounds = nil
     }
@@ -242,4 +278,119 @@ struct StudyState: Codable, Sendable {
 struct ImportReport: Sendable {
     let added: Int
     let skipped: Int
+}
+
+extension StudyState {
+    /// Older account rounds fetched a fresh UUID for every appearance of a topic.
+    /// Only a saved book and its ordered topic/word pairs establish the old card's identity.
+    mutating func restoreWordIdentities() {
+        guard wordIdentityVersion == nil else { return }
+        var witnessed: [UUID: BookTopic] = [:]
+        var ambiguous = Set<UUID>()
+        func witness(_ book: Int32?, _ topics: [Int32]?, _ ids: [UUID]?) {
+            guard let book, let topics, let ids, topics.count == ids.count else { return }
+            for (id, topic) in zip(ids, topics) {
+                let item = BookTopic(book: book, topic: topic)
+                if let known = witnessed[id], known != item { ambiguous.insert(id) }
+                witnessed[id] = item
+            }
+        }
+        for receipt in receipts { witness(receipt.bookID, receipt.topics, receipt.wordIDs) }
+        if let round { witness(round.bookID, round.topics, round.wordIDs) }
+        for (_, paused) in pausedRounds ?? [:] { witness(paused.bookID, paused.topics, paused.wordIDs) }
+
+        var canonical: [BookTopic: UUID] = [:]
+        var catalog: [VocabularyWord] = []
+        var aliases: [UUID: UUID] = [:]
+        var originals: [UUID: VocabularyWord] = [:]
+        for word in words {
+            guard let item = word.bookTopic ?? witnessed[word.id], !ambiguous.contains(word.id),
+                  word.topicID == nil || word.topicID == item.topic else {
+                catalog.append(word)
+                continue
+            }
+            let card = word.identified(as: word.id, for: item)
+            if let id = canonical[item], id != card.id {
+                aliases[card.id] = id
+                originals[card.id] = card
+            } else {
+                canonical[item] = card.id
+                catalog.append(card)
+            }
+        }
+        // An older library replacement could also have removed a completed word's card.
+        // Its receipt still proves which progress record it belongs to.
+        let knownIDs = Set(words.map(\.id))
+        var missing: [UUID: BookTopic] = [:]
+        for id in witnessed.keys.sorted(by: { $0.uuidString < $1.uuidString }) where !knownIDs.contains(id) {
+            guard let item = witnessed[id], !ambiguous.contains(id) else { continue }
+            if let primary = canonical[item] {
+                aliases[id] = primary
+            } else {
+                canonical[item] = id
+                missing[id] = item
+            }
+        }
+        for (id, primary) in aliases {
+            guard let previous = progress.removeValue(forKey: id) else { continue }
+            if let existing = progress[primary], existing.lastStudied >= previous.lastStudied { continue }
+            progress[primary] = previous
+        }
+        words = catalog
+        formerWordIDs = aliases.isEmpty ? nil : aliases
+        oldCards = originals.isEmpty ? nil : originals
+        missingCards = missing.isEmpty ? nil : missing
+        wordIdentityVersion = 1
+    }
+
+    private mutating func register(_ incoming: [VocabularyWord], bookID: Int32, topics: [Int32]) -> [VocabularyWord] {
+        var byTopic: [BookTopic: Int] = [:]
+        var byID: [UUID: Int] = [:]
+        for (index, word) in words.enumerated() {
+            if let item = word.bookTopic { byTopic[item] = index }
+            byID[word.id] = index
+        }
+        var replaced: [UUID: VocabularyWord] = [:]
+        var cards: [VocabularyWord] = []
+        for (source, topic) in zip(incoming, topics) {
+            let item = BookTopic(book: bookID, topic: topic)
+            // The legacy import path may hand us the actual unscoped local card.
+            let unscoped = byID[source.id].flatMap { words[$0].bookID == nil ? $0 : nil }
+            if let index = byTopic[item] ?? unscoped {
+                let old = words[index]
+                let card = source.identified(as: old.id, for: item)
+                if card != old { replaced[old.id] = old }
+                words[index] = card
+                byTopic[item] = index
+                cards.append(card)
+            } else {
+                let unused = byID[source.id] == nil && formerWordIDs?[source.id] == nil && missingCards?[source.id] == nil
+                let previous = missingCards?.first(where: { $0.value == item })?.key
+                let id = previous ?? (unused ? source.id : UUID())
+                if let previous { missingCards?.removeValue(forKey: previous) }
+                let card = source.identified(as: id, for: item)
+                byID[id] = words.count
+                byTopic[item] = words.count
+                words.append(card)
+                cards.append(card)
+            }
+        }
+        preservePreviousCards(replaced)
+        return cards
+    }
+
+    /// Keep the definition used by a saved question and by the receipt for that session.
+    private mutating func preservePreviousCards(_ previous: [UUID: VocabularyWord]) {
+        guard !previous.isEmpty else { return }
+        var saved = roundCards ?? [:]
+        func preserve(_ session: UUID, ids: [UUID]) {
+            let existing = Set((saved[session] ?? []).map(\.id))
+            let changed = ids.compactMap { existing.contains($0) ? nil : previous[$0] }
+            if !changed.isEmpty { saved[session, default: []].append(contentsOf: changed) }
+        }
+        if let round { preserve(round.id, ids: round.wordIDs) }
+        for (_, paused) in pausedRounds ?? [:] { preserve(paused.id, ids: paused.wordIDs) }
+        for receipt in receipts { preserve(receipt.id, ids: receipt.wordIDs ?? []) }
+        roundCards = saved.isEmpty ? nil : saved
+    }
 }

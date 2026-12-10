@@ -16,7 +16,9 @@ final class StudyStore {
         self.stateURL = stateURL
         do {
             let data = try Data(contentsOf: stateURL)
-            state = try JSONDecoder().decode(StudyState.self, from: data)
+            var restored = try JSONDecoder().decode(StudyState.self, from: data)
+            restored.restoreWordIdentities()
+            state = restored
             unreadable = false
         } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
             state = StudyState(words: initialWords)
@@ -70,9 +72,11 @@ final class StudyStore {
         perform { $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint) }
     }
 
-    func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool) {
+    func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,
+                     draft: AnswerDraft? = nil) {
         perform {
-            $0.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
+            $0.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: elapsedMilliseconds,
+                           usedHint: usedHint, draft: draft)
         }
     }
 

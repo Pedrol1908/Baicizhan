@@ -1,12 +1,18 @@
 import Foundation
 
+struct BookTopic: Hashable, Codable, Sendable {
+    let book: Int32
+    let topic: Int32
+}
+
 struct VocabularyWord: Identifiable, Hashable, Codable, Sendable {
-    let id: UUID
+    private(set) var id: UUID
     let text: String
     let meaning: String
     let example: String?
     /// Optional Baicizhan topic id. When present it is used to match server topics exactly.
-    let topicID: Int32?
+    private(set) var topicID: Int32?
+    private(set) var bookID: Int32?
     /// The following fields are populated from the official get_topic_resource_v2 card.
     let phoneticUS: String?
     let phoneticUK: String?
@@ -35,6 +41,19 @@ struct VocabularyWord: Identifiable, Hashable, Codable, Sendable {
     }
 
     var key: String { Self.normalized(text) }
+
+    var bookTopic: BookTopic? {
+        guard let bookID, let topicID else { return nil }
+        return BookTopic(book: bookID, topic: topicID)
+    }
+
+    func identified(as id: UUID, for item: BookTopic) -> VocabularyWord {
+        var copy = self
+        copy.id = id
+        copy.topicID = item.topic
+        copy.bookID = item.book
+        return copy
+    }
 
     static func normalized(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)

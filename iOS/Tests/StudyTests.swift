@@ -100,6 +100,37 @@ final class StudyTests: XCTestCase {
         XCTAssertTrue(options.contains(word.meaning))
     }
 
+    @MainActor
+    func testSpellingDraftSurvivesReopeningTheStoreWithoutRecordingAnAttempt() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("progress.json")
+        let store = StudyStore(stateURL: file)
+        let session = try XCTUnwrap(store.begin(.spelling))
+        let prompt = try XCTUnwrap(store.state.round?.current)
+        let draft = AnswerDraft(promptID: prompt.id, spelling: " HeL", useTextChoices: false)
+        store.pauseAnswer(roundID: session, promptID: prompt.id, elapsedMilliseconds: 104, usedHint: false, draft: draft)
+        let reopened = StudyStore(stateURL: file)
+        XCTAssertEqual(reopened.state.round?.pausedDraft, draft)
+        XCTAssertEqual(reopened.state.round?.attempts, 0)
+        XCTAssertNil(reopened.state.round?.feedback)
+
+        let stale = AnswerDraft(promptID: UUID(), spelling: "another answer", useTextChoices: false)
+        reopened.pauseAnswer(roundID: session, promptID: stale.promptID, elapsedMilliseconds: 1000, usedHint: true, draft: stale)
+        reopened.pauseAnswer(roundID: session, promptID: prompt.id, elapsedMilliseconds: 1000, usedHint: true, draft: stale)
+        XCTAssertEqual(reopened.state.round?.pausedDraft, draft)
+        XCTAssertEqual(reopened.state.round?.pausedQuestionMS, 104)
+        reopened.answer("zzz", roundID: session)
+        let feedback = StudyStore(stateURL: file)
+        XCTAssertEqual(feedback.state.round?.feedback?.response, "zzz")
+        XCTAssertNil(feedback.state.round?.pausedDraft)
+        feedback.advance(roundID: session)
+        XCTAssertEqual(feedback.state.round?.current?.id, prompt.id)
+        XCTAssertNil(feedback.state.round?.feedback)
+        XCTAssertNil(feedback.state.round?.pausedDraft)
+        XCTAssertEqual(feedback.state.round?.attempts, 1)
+    }
+
     func testPicturePracticeUsesTheGroupTopicsAndRestoresAnIncorrectChoice() throws {
         let words = (1...4).map { number in
             VocabularyWord(text: "word\(number)", meaning: "义\(number)", example: "This is word\(number).",

@@ -98,6 +98,7 @@ struct PracticeView: View {
     @State private var submitting = false
     @State private var syncFailure: String?
     @State private var answeringID: UUID?
+    @State private var displayedPromptID: UUID?
     @State private var startedAnswerAt: TimeInterval?
     let store: StudyStore
     let account: AccountSession
@@ -136,10 +137,12 @@ struct PracticeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(StudyTheme.accent)
-        .onChange(of: round?.current?.id, initial: true) { _, _ in
-            spelling = ""
+        .onChange(of: round?.current?.id, initial: true) { _, id in
+            displayedPromptID = id
+            let draft = round?.pausedDraft.flatMap { $0.promptID == id ? $0 : nil }
+            spelling = round?.current?.kind == .spelling ? (round?.feedback?.response ?? draft?.spelling ?? "") : ""
             hintVisible = round?.pausedHint == true
-            useTextChoices = false
+            useTextChoices = draft?.useTextChoices == true
             spellingFocused = false
             if let round, let prompt = round.current,
                (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil,
@@ -167,7 +170,7 @@ struct PracticeView: View {
     }
 
     private func word(for prompt: StudyPrompt) -> VocabularyWord? {
-        store.state.words.first { $0.id == prompt.wordID }
+        store.state.word(withID: prompt.wordID, in: roundID)
     }
 
     private func elapsedMS() -> Int {
@@ -179,10 +182,17 @@ struct PracticeView: View {
     private func startTiming(_ promptID: UUID?) {
         guard promptID != answeringID else { return }
         if let previous = answeringID, round?.current?.id == previous, round?.feedback == nil {
-            store.pauseAnswer(roundID: roundID, promptID: previous, elapsedMilliseconds: elapsedMS(), usedHint: hintVisible)
+            savePresentation(for: previous, elapsedMilliseconds: elapsedMS())
         }
         answeringID = promptID
         startedAnswerAt = promptID == nil ? nil : ProcessInfo.processInfo.systemUptime
+    }
+
+    private func savePresentation(for promptID: UUID, elapsedMilliseconds: Int) {
+        guard promptID == displayedPromptID, round?.current?.id == promptID else { return }
+        let draft = AnswerDraft(promptID: promptID, spelling: spelling, useTextChoices: useTextChoices)
+        store.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: elapsedMilliseconds,
+                          usedHint: hintVisible, draft: draft)
     }
 
     private func submitAnswer(_ response: String) {
@@ -201,6 +211,7 @@ struct PracticeView: View {
         return VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Button {
+                    startTiming(nil)
                     dismiss()
                 } label: {
                     Image(systemName: "chevron.left")
@@ -410,7 +421,10 @@ struct PracticeView: View {
                 }
             }
             if prompt.pictures != nil {
-                Button(useTextChoices ? "显示图片选项" : "显示文字选项") { useTextChoices.toggle() }
+                Button(useTextChoices ? "显示图片选项" : "显示文字选项") {
+                    useTextChoices.toggle()
+                    savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                }
                     .font(.subheadline)
             }
         }
@@ -548,6 +562,7 @@ struct PracticeView: View {
         Button {
             spelling = ""
             hintVisible = false
+            useTextChoices = false
             store.advance(roundID: roundID)
         } label: {
             Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
@@ -613,7 +628,7 @@ struct PracticeView: View {
                 if let ids = receipt.wordIDs {
                     Divider()
                     ForEach(ids, id: \.self) { id in
-                        if let word = store.state.words.first(where: { $0.id == id }) {
+                        if let word = store.state.word(withID: id, in: receipt.id) {
                             LabeledContent(word.text, value: word.meaning)
                         }
                     }

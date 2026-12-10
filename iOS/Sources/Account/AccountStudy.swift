@@ -20,6 +20,15 @@ struct AccountStudyGroup: Identifiable, Equatable, Sendable {
     }
 }
 
+extension StudyReceipt {
+    func blocksOpening(_ group: AccountStudyGroup) -> Bool {
+        guard mode == group.mode, bookID == group.bookID, studyDay == group.studyDay,
+              let completed = nativeRound else { return false }
+        if let published = group.nativeRound { return completed.id == published.id }
+        return synced != true
+    }
+}
+
 extension AccountPlan {
     private func publishedGroup(_ mode: StudyMode, at time: Date) -> AccountStudyGroup? {
         guard studyDay(at: time) == studyDay(at: readAt),

@@ -213,12 +213,7 @@ extension AccountSession {
         guard signedIn, store === profileStore, planIsCurrent, let plan,
               plan.studyDay(at: date) == plan.studyDay(at: plan.readAt),
               let group = plan.nextGroup(mode, at: date) else { return nil }
-        let finished = store.state.receipts.contains { receipt in
-            guard receipt.mode == mode, receipt.bookID == group.bookID,
-                  receipt.studyDay == group.studyDay, let native = receipt.nativeRound else { return false }
-            return receipt.synced != true || native.id == group.nativeRound?.id
-        }
-        return finished ? nil : group
+        return store.state.receipts.contains { $0.blocksOpening(group) } ? nil : group
     }
 
     func canPresentPracticeGroup(_ group: AccountStudyGroup, in store: StudyStore) -> Bool {

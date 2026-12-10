@@ -4,6 +4,26 @@ import XCTest
 final class GroupPlanningTests: XCTestCase {
     private let today: Int32 = 20240301
 
+    func testPendingReceiptOnlyBlocksItsOwnPublishedRoundOrAnUnconfirmedProposal() {
+        func group(_ id: String, topic: Int32) -> AccountStudyGroup {
+            let native = NativeRound(id: id, bookID: 7, mode: .review, day: today, category: 0,
+                                     life: 3, rows: [.init(topic: topic, interval: 1, updatedDay: 20240229)])
+            return AccountStudyGroup(mode: .review, topics: [topic], bookID: 7, studyDay: today, nativeRound: native)
+        }
+        let first = group("first", topic: 11)
+        let second = group("second", topic: 22)
+        let proposed = AccountStudyGroup(mode: .review, topics: [22], bookID: 7, studyDay: today)
+        var saved = StudyReceipt(id: UUID(), mode: .review, date: .now, wordCount: 1, attempts: 1,
+                                 correctAnswers: 1, missedWords: 0, topics: first.topics,
+                                 bookID: 7, studyDay: today, nativeRound: first.nativeRound)
+        XCTAssertTrue(saved.blocksOpening(first))
+        XCTAssertTrue(saved.blocksOpening(proposed))
+        XCTAssertFalse(saved.blocksOpening(second))
+        saved.synced = true
+        XCTAssertTrue(saved.blocksOpening(first))
+        XCTAssertFalse(saved.blocksOpening(proposed))
+    }
+
     private func record(_ id: Int, stage: Int = 50_000, last: Int = 20240227,
                         due: Int = 20240301, interval: Int = 3, removed: Bool = false) -> AccountTopicRecord {
         AccountTopicRecord(topic: id, stage: stage, removed: removed, interval: interval,

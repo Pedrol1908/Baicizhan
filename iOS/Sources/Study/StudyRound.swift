@@ -110,6 +110,12 @@ struct AnswerFeedback: Codable, Sendable {
     var usedHint: Bool? = nil
 }
 
+struct AnswerDraft: Codable, Equatable, Sendable {
+    let promptID: UUID
+    let spelling: String
+    let useTextChoices: Bool
+}
+
 struct StudyRound: Identifiable, Codable, Sendable {
     let id: UUID
     let mode: StudyMode
@@ -124,6 +130,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
     private(set) var maxCombo: Int?
     private(set) var pausedQuestionMS: Int?
     private(set) var pausedHint: Bool?
+    private(set) var pausedDraft: AnswerDraft?
     private(set) var prompts: [StudyPrompt]
     private(set) var position = 0
     private(set) var feedback: AnswerFeedback?
@@ -207,8 +214,16 @@ struct StudyRound: Identifiable, Codable, Sendable {
 
     var isFinished: Bool { current == nil }
 
-    mutating func pauseAnswer(promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool) {
-        guard feedback == nil, current?.id == promptID else { return }
+    mutating func pauseAnswer(promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,
+                              draft: AnswerDraft? = nil) {
+        guard let prompt = current, prompt.id == promptID, draft == nil || draft?.promptID == promptID else { return }
+        if let draft {
+            let text = prompt.kind == .spelling && feedback == nil ? draft.spelling : ""
+            let textChoices = prompt.pictures != nil && draft.useTextChoices
+            pausedDraft = text.isEmpty && !textChoices ? nil :
+                AnswerDraft(promptID: prompt.id, spelling: text, useTextChoices: textChoices)
+        }
+        guard feedback == nil else { return }
         pausedQuestionMS = min(30_000, (pausedQuestionMS ?? 0) + min(30_000, max(0, elapsedMilliseconds)))
         pausedHint = pausedHint == true || usedHint
     }
@@ -256,6 +271,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         }
         pausedQuestionMS = nil
         pausedHint = nil
+        if prompt.kind == .spelling { pausedDraft = nil }
         attempts += 1
         if correct {
             correctAnswers += 1
@@ -274,6 +290,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
 
     mutating func advance() {
         guard let feedback else { return }
+        pausedDraft = nil
         if !feedback.correct && needsCorrection == true {
             self.feedback = nil
             return

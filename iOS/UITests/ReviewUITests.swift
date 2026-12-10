@@ -109,6 +109,50 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testPauseRestoresSpellingDraftAndFeedbackButClearsTheCorrection() throws {
+        continueAfterFailure = false
+        let word = Word(text: "notice", meaning: "注意到")
+        let fixture = Fixture(words: [word], progress: [:])
+        let app = XCUIApplication()
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.spelling"]
+        let field = app.textFields["输入英文单词"]
+        func open() {
+            XCTAssertTrue(start.waitForExistence(timeout: 8))
+            start.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+        }
+        func reopen() {
+            app.buttons["返回今天"].tap()
+            open()
+        }
+        open()
+        field.tap()
+        field.typeText("not")
+        reopen()
+        XCTAssertEqual(field.value as? String, "not")
+        field.tap()
+        field.typeText("x\n")
+        let advance = app.buttons["practice.advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 5))
+        reopen()
+        XCTAssertEqual(field.value as? String, "notx")
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertEqual(advance.label, "重新作答")
+        advance.tap()
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertFalse(app.buttons["确认拼写"].isEnabled)
+        XCTAssertNotEqual(field.value as? String, "notx")
+        field.tap()
+        field.typeText("notice\n")
+        XCTAssertTrue(advance.waitForExistence(timeout: 5))
+        advance.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["确认拼写"].isEnabled)
+    }
+
+    @MainActor
     func testPictureChoiceHasAnAccessibleTextRouteWhenImagesAreUnavailable() throws {
         let words = (1...4).map { index in
             Word(text: "word\(index)", meaning: "词义\(index)", example: "This is word\(index).",
@@ -125,11 +169,17 @@ final class ReviewUITests: XCTestCase {
         let textOptions = app.buttons["显示文字选项"]
         if !textOptions.isHittable { app.scrollViews.firstMatch.swipeUp() }
         textOptions.tap()
+        app.buttons["返回今天"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        XCTAssertTrue(app.buttons["显示图片选项"].waitForExistence(timeout: 5))
         let choices = app.buttons.matching(identifier: "practice.choice")
         XCTAssertEqual(choices.count, 4)
         choices.matching(NSPredicate(format: "label == %@", words[0].meaning)).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["答对了"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["practice.advance"].isHittable)
+        app.buttons["practice.advance"].tap()
+        XCTAssertTrue(app.buttons["显示文字选项"].waitForExistence(timeout: 5))
     }
 
     @MainActor
