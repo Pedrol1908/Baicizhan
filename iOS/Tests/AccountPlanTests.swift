@@ -80,6 +80,8 @@ final class AccountPlanTests: XCTestCase {
                     return .fields([1: .list(rows), 4: .number(7)])
                 case .roadmap:
                     return .fields([1: .list((1...12).map { .number(Int64($0)) })])
+                default:
+                    throw PlanError.invalidData
                 }
             }, timeZone: zone)
             let snapshot = try await reader.load()
@@ -225,6 +227,8 @@ final class AccountPlanTests: XCTestCase {
                 }
                 return .fields([1: .list([record(1, 20240301), record(2, 20240229),
                                           record(3, 20240229), record(99, 20240301)]), 4: .number(7)])
+            default:
+                throw PlanError.invalidData
             }
         }, timeZone: zone)
         let plan = try await reader.load()
