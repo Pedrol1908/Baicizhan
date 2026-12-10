@@ -91,7 +91,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         let stages: [QuestionKind]
         switch mode {
         case .learning: stages = [.sentence, .meaning, .audioWord]
-        case .review: stages = reviewSpelling ? [.meaning, .spelling] : [.meaning]
+        case .review: stages = [.meaning, .spelling]
         case .spelling: stages = [.spelling]
         }
 

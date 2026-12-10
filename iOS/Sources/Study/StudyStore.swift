@@ -56,6 +56,10 @@ final class StudyStore {
         perform { $0.markSynced(receiptID, synced: synced) }
     }
 
+    func replaceWords(_ words: [VocabularyWord]) {
+        perform { $0.replaceWords(words) }
+    }
+
     func setGoal(_ value: Int) {
         perform { $0.dailyGoal = value }
     }

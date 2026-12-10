@@ -67,6 +67,32 @@ final class AccountSession {
         } catch { show(error) }
     }
 
+    private(set) var officialBooks: [OfficialBook] = []
+    private(set) var loadingOfficialBooks = false
+
+    /// Loads the official word-book catalog from UserStudyApiService.get_all_books_basic_info_v4.
+    func refreshOfficialBooks() async -> [OfficialBook] {
+        guard signedIn else { return [] }
+        if loadingOfficialBooks { return officialBooks }
+        loadingOfficialBooks = true
+        defer { loadingOfficialBooks = false }
+        do {
+            let service = OfficialLibraryService(read: client.read)
+            officialBooks = try await service.books()
+            return officialBooks
+        } catch {
+            show(error)
+            return []
+        }
+    }
+
+    /// Loads the words of one official book from its roadmap and word-list metadata.
+    func loadOfficialWords(_ book: OfficialBook) async throws -> [VocabularyWord] {
+        guard signedIn else { throw PlanError.expired }
+        let service = OfficialLibraryService(read: client.read)
+        return try await service.words(for: book)
+    }
+
     /// Submits one completed group. The server record is the real "learned one group" event;
     /// the caller marks the local receipt only after this returns true.
     func submit(_ receipt: StudyReceipt) async -> Bool {

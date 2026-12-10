@@ -32,7 +32,7 @@ struct RootView: View {
                 TodayView(store: store, account: account, openRound: { presentation = RoundPresentation(id: $0) })
             }
             Tab("词库", systemImage: "books.vertical") {
-                LibraryView(store: store)
+                LibraryView(store: store, account: account)
             }
             Tab("进度", systemImage: "chart.bar.xaxis") {
                 ProgressHistoryView(store: store, account: account)

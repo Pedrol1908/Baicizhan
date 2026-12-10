@@ -3,12 +3,17 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     let store: StudyStore
+    let account: AccountSession
 
     @State private var query = ""
     @State private var showingImporter = false
     @State private var selectedWord: VocabularyWord?
     @State private var importReport: ImportReport?
     @State private var importing = false
+    @State private var officialBooks: [OfficialBook] = []
+    @State private var loadingBooks = false
+    @State private var loadingBookID: Int32?
+    @State private var officialMessage: String?
 
     private var matches: [VocabularyWord] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -21,26 +26,63 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(matches) { word in
-                    Button {
-                        selectedWord = word
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(word.text)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                            Text(word.meaning)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                Section("在线词书") {
+                    if !account.signedIn {
+                        Text("登录百词斩账号后可加载官方词书。")
+                            .foregroundStyle(.secondary)
+                    } else if loadingBooks && officialBooks.isEmpty {
+                        ProgressView("正在加载官方词书…")
+                    } else if officialBooks.isEmpty {
+                        Button("重新加载官方词书") {
+                            Task { await loadOfficialBooks() }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
+                    } else {
+                        ForEach(officialBooks) { book in
+                            Button {
+                                Task { await loadOfficialBook(book) }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(book.name).font(.headline).foregroundStyle(.primary)
+                                        Text("\(book.totalWords) 词 · 官方词书").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if loadingBookID == book.id {
+                                        ProgressView()
+                                    } else if account.plan?.bookId == book.id {
+                                        Text("当前").font(.caption).foregroundStyle(StudyTheme.accent)
+                                    }
+                                }
+                            }
+                            .disabled(loadingBookID != nil)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    if let officialMessage {
+                        Text(officialMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Section("本机词库") {
+                    ForEach(matches) { word in
+                        Button {
+                            selectedWord = word
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(word.text)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text(word.meaning)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
             .overlay {
-                if matches.isEmpty {
+                if matches.isEmpty && officialBooks.isEmpty {
                     ContentUnavailableView(
                         query.isEmpty ? "词库为空" : "没有找到单词",
                         systemImage: "magnifyingglass",
@@ -50,6 +92,8 @@ struct LibraryView: View {
             }
             .navigationTitle("词库")
             .searchable(text: $query, prompt: "搜索单词或释义")
+            .task { await loadOfficialBooks() }
+            .onChange(of: account.signedIn) { _, _ in Task { await loadOfficialBooks() } }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if importing {
@@ -87,6 +131,35 @@ struct LibraryView: View {
             .sheet(item: $selectedWord) { word in
                 WordCard(word: word, record: store.state.progress[word.id])
             }
+        }
+    }
+
+    private func loadOfficialBooks() async {
+        guard account.signedIn, !loadingBooks else { return }
+        loadingBooks = true
+        defer { loadingBooks = false }
+        officialBooks = await account.refreshOfficialBooks()
+        if officialBooks.isEmpty, account.signedIn, account.message == nil {
+            officialMessage = "没有读取到官方词书，请稍后重试。"
+        } else {
+            officialMessage = nil
+        }
+    }
+
+    private func loadOfficialBook(_ book: OfficialBook) async {
+        guard loadingBookID == nil else { return }
+        loadingBookID = book.id
+        defer { loadingBookID = nil }
+        do {
+            let words = try await account.loadOfficialWords(book)
+            guard !words.isEmpty else {
+                officialMessage = "这本词书没有可读取的单词。"
+                return
+            }
+            store.replaceWords(words)
+            officialMessage = "已载入《\(book.name)》，共 \(words.count) 词。"
+        } catch {
+            officialMessage = "载入词书失败：\(error.localizedDescription)"
         }
     }
 }

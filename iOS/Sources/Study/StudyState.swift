@@ -169,6 +169,19 @@ struct StudyState: Codable, Sendable {
         receipts.filter { $0.topics != nil && $0.synced != true }
     }
 
+    mutating func replaceWords(_ incoming: [VocabularyWord]) {
+        var existing: [String: VocabularyWord] = [:]
+        for word in words { existing[word.key] = word }
+        words = incoming.map { word in
+            guard let old = existing[word.key] else { return word }
+            return VocabularyWord(id: old.id, text: word.text, meaning: word.meaning,
+                                  example: word.example ?? old.example,
+                                  topicID: word.topicID ?? old.topicID)
+        }
+        round = nil
+        pausedRounds = nil
+    }
+
     mutating func add(_ incoming: [VocabularyWord]) -> ImportReport {
         var existing = Set(words.map { $0.key })
         let unique = incoming.filter { existing.insert($0.key).inserted }

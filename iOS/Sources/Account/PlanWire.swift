@@ -1,12 +1,30 @@
 import Foundation
 
-/// The account screen can issue only the reads it needs to display a daily plan.
+/// A topic key used by Baicizhan's resource API.
+struct PlanTopicKey: Equatable, Sendable {
+    let topicID: Int32
+    let wordLevelID: Int32
+    let tagID: Int32
+
+    init(topicID: Int32, wordLevelID: Int32 = 0, tagID: Int32 = 0) {
+        self.topicID = topicID
+        self.wordLevelID = wordLevelID
+        self.tagID = tagID
+    }
+}
+
+/// The account screen can issue only the reads it needs to display a daily plan
+/// and the official word-book resources.
 enum PlanQuery: Equatable, Sendable {
     case home
     case plans
     case sync(Int32)
     case roadmap(Int32)
     case records(Int32)
+    case booksInfo
+    case roadmapElements(Int32)
+    case wordMeta([PlanTopicKey])
+    case topicResource(PlanTopicKey)
 
     var method: String {
         switch self {
@@ -15,11 +33,28 @@ enum PlanQuery: Equatable, Sendable {
         case .sync: return "sync_info"
         case .roadmap: return "get_roadmap"
         case .records: return "get_study_record"
+        case .booksInfo: return "get_all_books_basic_info_v4"
+        case .roadmapElements: return "roadmap_by_word_level_v2"
+        case .wordMeta: return "get_word_list_word_meta_v2"
+        case .topicResource: return "get_topic_resource_v2"
         }
     }
 
-    var service: String { self == .plans ? "user_study" : "game" }
-    var host: String { self == .plans ? "learn.baicizhan.com" : "game.baicizhan.com" }
+    var service: String {
+        switch self {
+        case .plans, .booksInfo, .roadmapElements: return "user_study"
+        case .wordMeta, .topicResource: return "resource_api"
+        default: return "game"
+        }
+    }
+
+    var host: String {
+        switch self {
+        case .plans, .booksInfo, .roadmapElements: return "learn.baicizhan.com"
+        case .wordMeta, .topicResource: return "resource.baicizhan.com"
+        default: return "game.baicizhan.com"
+        }
+    }
 
     func frame() -> Data {
         // CompactProtocol message header (CALL, version 1, sequence 1).
@@ -29,24 +64,67 @@ enum PlanQuery: Equatable, Sendable {
         case .home, .plans: break
         case .sync(let book), .roadmap(let book):
             message.append(0x15) // field 1, i32
-            writeBookID(book, to: &message)
+            Self.writeZigZag(Int64(book), to: &message)
         case .records(let book):
             message += [0x1c, 0x15] // field 1, struct containing book and two flags
-            writeBookID(book, to: &message)
+            Self.writeZigZag(Int64(book), to: &message)
             message += [0x11, 0x12, 0]
+        case .booksInfo:
+            // args: 1 with_book_info=true, 12 with_book_shelf=true
+            message += [0x11, 0xB1]
+        case .roadmapElements(let book):
+            message.append(0x15) // args.1 = book_id (i32)
+            Self.writeZigZag(Int64(book), to: &message)
+        case .wordMeta(let keys):
+            message.append(0x19) // args.1 = list<TopicKey>
+            Self.writeListHeader(keys.count, elementType: 12, to: &message)
+            for key in keys {
+                message += [0x15]
+                Self.writeZigZag(Int64(key.topicID), to: &message)
+                message += [0x15]
+                Self.writeZigZag(Int64(key.wordLevelID), to: &message)
+                message += [0x15]
+                Self.writeZigZag(Int64(key.tagID), to: &message)
+                message.append(0)
+            }
+        case .topicResource(let key):
+            message.append(0x1c) // args.1 = TopicKey
+            message += [0x15]
+            Self.writeZigZag(Int64(key.topicID), to: &message)
+            message += [0x15]
+            Self.writeZigZag(Int64(key.wordLevelID), to: &message)
+            message += [0x15]
+            Self.writeZigZag(Int64(key.tagID), to: &message)
+            message.append(0)
+            message += [0x15] // args.2 channel = 1
+            Self.writeZigZag(1, to: &message)
+            message += [0x12] // args.3 with_zpk = false
+            message += [0x11] // args.4 with_dict = true
+            message += [0x11] // args.5 with_dict_wiki = true
+            message += [0x11] // args.6 with_media = true
+            message += [0x11] // args.7 with_simial_words = true
         }
         message.append(0)
         var length = UInt32(message.count).bigEndian
         return withUnsafeBytes(of: &length) { Data($0) } + Data(message)
     }
 
-    private func writeBookID(_ id: Int32, to message: inout [UInt8]) {
-        var value = UInt32(bitPattern: (id << 1) ^ (id >> 31))
-        while value >= 128 {
-            message.append(UInt8(value & 127) | 128)
-            value >>= 7
+    private static func writeListHeader(_ count: Int, elementType: UInt8, to message: inout [UInt8]) {
+        if count < 15 {
+            message.append(UInt8(count << 4) | elementType)
+        } else {
+            message.append(0xF0 | elementType)
+            writeZigZag(Int64(count), to: &message)
         }
-        message.append(UInt8(value))
+    }
+
+    private static func writeZigZag(_ value: Int64, to message: inout [UInt8]) {
+        var raw = UInt64(bitPattern: (value << 1) ^ (value >> 63))
+        while raw >= 128 {
+            message.append(UInt8(raw & 127) | 128)
+            raw >>= 7
+        }
+        message.append(UInt8(raw))
     }
 }
 
