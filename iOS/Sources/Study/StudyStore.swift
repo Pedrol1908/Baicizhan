@@ -37,7 +37,11 @@ final class StudyStore {
     func begin(_ group: AccountStudyGroup, plan: AccountPlan) -> UUID? {
         let selected = plan.words(for: group.topics, in: state.words)
         guard selected.count == group.topics.count else {
-            alert = "本地词库无法对应这组 topic。请先在「词库」导入与当前词书相同的词表。"
+            alert = "本地词库无法对应这组 topic。请先在「词库」载入当前官方词书。"
+            return nil
+        }
+        if state.sourceBookID != plan.bookId && selected.contains(where: { $0.topicID == nil }) {
+            alert = "当前词库不是从官方词书载入的，不能提交这组 topic。请先在「词库」载入当前官方词书。"
             return nil
         }
         return perform { $0.start(group: group, selectedWords: selected) } ?? nil
@@ -56,8 +60,8 @@ final class StudyStore {
         perform { $0.markSynced(receiptID, synced: synced) }
     }
 
-    func replaceWords(_ words: [VocabularyWord]) {
-        perform { $0.replaceWords(words) }
+    func replaceWords(_ words: [VocabularyWord], bookID: Int32?) {
+        perform { $0.replaceWords(words, bookID: bookID) }
     }
 
     func setGoal(_ value: Int) {

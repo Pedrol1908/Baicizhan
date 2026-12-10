@@ -151,12 +151,18 @@ struct LibraryView: View {
         loadingBookID = book.id
         defer { loadingBookID = nil }
         do {
+            if account.plan?.bookId != book.id {
+                guard await account.selectOfficialBook(book) else {
+                    officialMessage = "切换词书失败，请稍后重试。"
+                    return
+                }
+            }
             let words = try await account.loadOfficialWords(book)
             guard !words.isEmpty else {
                 officialMessage = "这本词书没有可读取的单词。"
                 return
             }
-            store.replaceWords(words)
+            store.replaceWords(words, bookID: book.id)
             officialMessage = "已载入《\(book.name)》，共 \(words.count) 词。"
         } catch {
             officialMessage = "载入词书失败：\(error.localizedDescription)"

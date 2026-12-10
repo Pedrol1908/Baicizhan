@@ -136,10 +136,28 @@ enum PlanQuery: Equatable, Sendable {
 ///                       5 next_review_day, 6 last_study_day, 7 last_modify_time }
 enum PlanWrite: Equatable, Sendable {
     case submitStudyRecord(book: Int32, topics: [Int32], stage: Int32, studyDay: Int32)
+    case selectBook(book: Int32, dailyPlanCount: Int32, reviewPlanCount: Int32, mode: Int32, groupCount: Int32)
 
-    var method: String { "submit_study_record" }
-    var service: String { "game" }
-    var host: String { "game.baicizhan.com" }
+    var method: String {
+        switch self {
+        case .submitStudyRecord: return "submit_study_record"
+        case .selectBook: return "select_book"
+        }
+    }
+
+    var service: String {
+        switch self {
+        case .submitStudyRecord: return "game"
+        case .selectBook: return "user_study"
+        }
+    }
+
+    var host: String {
+        switch self {
+        case .submitStudyRecord: return "game.baicizhan.com"
+        case .selectBook: return "learn.baicizhan.com"
+        }
+    }
 
     func frame() -> Data {
         var message: [UInt8] = [0x82, 0x21, 1, UInt8(method.utf8.count)]
@@ -162,6 +180,17 @@ enum PlanWrite: Equatable, Sendable {
                 message.append(0)                                 // end item
             }
             message.append(0)                                     // end SubmitRecordReq
+        case let .selectBook(book, dailyPlanCount, reviewPlanCount, mode, groupCount):
+            message += [0x15]                                     // args.1 book_id
+            Self.writeZigZag(Int64(book), to: &message)
+            message += [0x15]                                     // args.2 daily_plan_count
+            Self.writeZigZag(Int64(dailyPlanCount), to: &message)
+            message += [0x15]                                     // args.3 review_plan_count
+            Self.writeZigZag(Int64(reviewPlanCount), to: &message)
+            message += [0x15]                                     // args.4 mode
+            Self.writeZigZag(Int64(mode), to: &message)
+            message += [0x15]                                     // args.5 group_count
+            Self.writeZigZag(Int64(groupCount), to: &message)
         }
         message.append(0)                                         // end args
         var length = UInt32(message.count).bigEndian

@@ -27,6 +27,8 @@ struct StudyReceipt: Identifiable, Codable, Sendable {
 struct StudyState: Codable, Sendable {
     var words: [VocabularyWord]
     var dailyGoal = 10
+    /// The official word-book id when words came from the online catalog.
+    var sourceBookID: Int32?
     private(set) var progress: [UUID: WordProgress] = [:]
     private(set) var receipts: [StudyReceipt] = []
     private(set) var round: StudyRound?
@@ -169,7 +171,8 @@ struct StudyState: Codable, Sendable {
         receipts.filter { $0.topics != nil && $0.synced != true }
     }
 
-    mutating func replaceWords(_ incoming: [VocabularyWord]) {
+    mutating func replaceWords(_ incoming: [VocabularyWord], bookID: Int32?) {
+        sourceBookID = bookID
         var existing: [String: VocabularyWord] = [:]
         for word in words { existing[word.key] = word }
         words = incoming.map { word in

@@ -93,6 +93,25 @@ final class AccountSession {
         return try await service.words(for: book)
     }
 
+    /// Switches the account's current book through UserStudyApiService.select_book.
+    func selectOfficialBook(_ book: OfficialBook) async -> Bool {
+        guard signedIn, !busy else { return false }
+        busy = true
+        defer { busy = false }
+        do {
+            let daily = max(1, plan?.book?.dailyNew ?? 10)
+            _ = try await client.write(.selectBook(
+                book: book.id, dailyPlanCount: Int32(daily), reviewPlanCount: 30,
+                mode: -1, groupCount: 0
+            ))
+            await loadPlan()
+            return plan?.bookId == book.id
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
     /// Submits one completed group. The server record is the real "learned one group" event;
     /// the caller marks the local receipt only after this returns true.
     func submit(_ receipt: StudyReceipt) async -> Bool {
