@@ -79,6 +79,55 @@ struct AccountPlan: Sendable {
     }
 }
 
+/// Calendar entries come from the latest official record for each topic in the current roadmap.
+struct ReviewCalendar {
+    struct Day: Identifiable {
+        let id: Int
+        let topics: [Int32]
+
+        var label: String { "\(id / 100 % 100)月\(id % 100)日" }
+    }
+
+    let today: Day
+    let overdueCount: Int
+    let upcoming: [Day]
+
+    init(plan: AccountPlan, at time: Date) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = plan.studyTimeZone
+        let start = plan.studyDay(at: time)
+        let todayID = plan.studyDayNumber(at: time)
+        let dates = (1...7).compactMap { offset -> Int? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
+        }
+        let days = Set(dates)
+        let records = Dictionary(plan.records.map { ($0.topic, $0) }, uniquingKeysWith: { _, latest in latest })
+        var due: [(topic: Int32, date: Int, order: Int)] = []
+        var future: [Int: [Int32]] = [:]
+        var seen = Set<Int32>()
+        for (order, topic) in plan.topics.enumerated() where topic > 0 && seen.insert(topic).inserted {
+            guard let record = records[Int(topic)], !record.removed, record.stage > 0, record.interval < 100 else { continue }
+            let date = record.nextReviewDay
+            if days.contains(date) {
+                future[date, default: []].append(topic)
+            } else if date <= todayID && record.lastStudyDay != todayID && Self.validDay(date, calendar: calendar) {
+                due.append((topic, date, order))
+            }
+        }
+        today = Day(id: todayID, topics: due.sorted { ($0.date, $0.order) < ($1.date, $1.order) }.map(\.topic))
+        overdueCount = due.filter { $0.date < todayID }.count
+        upcoming = dates.map { Day(id: $0, topics: future[$0] ?? []) }
+    }
+
+    private static func validDay(_ value: Int, calendar: Calendar) -> Bool {
+        guard (10_000_000...99_991_231).contains(value) else { return false }
+        let parts = DateComponents(year: value / 10_000, month: value / 100 % 100, day: value % 100)
+        return parts.isValidDate(in: calendar)
+    }
+}
+
 /// Derive both the home counts and the next group from the same book and record snapshot.
 struct DayTopics {
     var unstarted: [Int32] = []

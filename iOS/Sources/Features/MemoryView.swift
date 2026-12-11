@@ -64,13 +64,78 @@ struct MemoryHomeCard: View {
     }
 }
 
-private struct MemoryWordsView: View {
+enum MemoryWordFilter {
+    case all, due, day(Int)
+
+    var title: String {
+        switch self {
+        case .all: "单词记忆记录"
+        case .due: "今日到期词"
+        case .day(let id): "\(id / 100 % 100)月\(id % 100)日复习"
+        }
+    }
+}
+
+struct ReviewCalendarCard: View {
+    let account: AccountSession
+    let plan: AccountPlan
+    let now: Date
+    let startReview: (AccountPlan) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let schedule = ReviewCalendar(plan: plan, at: now)
+        VStack(alignment: .leading, spacing: 14) {
+            NavigationLink {
+                MemoryWordsView(account: account, bookID: plan.bookId, filter: .due, startReview: startReview)
+            } label: {
+                HStack {
+                    Label("今日到期词", systemImage: "calendar.badge.clock").font(.headline)
+                    Spacer()
+                    Text("\(schedule.today.topics.count) 词").monospacedDigit()
+                    Image(systemName: "chevron.right").font(.caption)
+                }
+            }
+            if schedule.overdueCount > 0 {
+                Text("含 \(schedule.overdueCount) 个逾期词").font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            Text("未来 7 天复习日历").font(.headline)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 2 : 4)) {
+                ForEach(schedule.upcoming) { day in
+                    NavigationLink {
+                        MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
+                    } label: {
+                        VStack(spacing: 4) {
+                            Text(day.label).font(.caption)
+                            Text("\(day.topics.count) 词").font(.subheadline.weight(.medium))
+                        }
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .accessibilityLabel("\(day.label)，预计 \(day.topics.count) 个词")
+                }
+            }
+            Text("账号记录读取于 \(plan.readAt.formatted(date: .omitted, time: .standard))")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .padding(18)
+        .background { PlanCardFill(corner: 20) }
+    }
+}
+
+struct MemoryWordsView: View {
     let account: AccountSession
     let bookID: Int32
+    var filter: MemoryWordFilter = .all
+    var startReview: ((AccountPlan) -> Void)?
     @State private var page = 0
     @State private var names: [Int32: OfficialWordMeta] = [:]
     @State private var error: String?
     @State private var retry = 0
+    @Environment(\.practicePresented) private var practicePresented
     @Environment(\.scenePhase) private var phase
     private let pageSize = 10
 
@@ -82,10 +147,10 @@ private struct MemoryWordsView: View {
                 ContentUnavailableView("当前词书已变更", systemImage: "books.vertical")
             }
         }
-        .navigationTitle("单词记忆记录")
+        .navigationTitle(filter.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: phase) {
-            guard phase == .active else { return }
+        .task(id: phase == .active && !practicePresented) {
+            guard phase == .active, !practicePresented else { return }
             while !Task.isCancelled {
                 await account.refresh()
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
@@ -95,7 +160,17 @@ private struct MemoryWordsView: View {
 
     private func wordList(_ plan: AccountPlan) -> some View {
         let records: [Int: AccountTopicRecord] = Dictionary(plan.records.map { ($0.topic, $0) }, uniquingKeysWith: { _, last in last })
-        let topics = plan.topics.filter { records[Int($0)] != nil } + plan.topics.filter { records[Int($0)] == nil }
+        let topics: [Int32]
+        switch filter {
+        case .all:
+            topics = plan.topics.filter { records[Int($0)] != nil } + plan.topics.filter { records[Int($0)] == nil }
+        case .due:
+            topics = ReviewCalendar(plan: plan, at: .now).today.topics
+        case .day(let date):
+            let schedule = ReviewCalendar(plan: plan, at: .now)
+            topics = date == schedule.today.id ? schedule.today.topics.filter { records[Int($0)]?.nextReviewDay == date }
+                : schedule.upcoming.first { $0.id == date }?.topics ?? []
+        }
         let pageCount = max(1, (topics.count + pageSize - 1) / pageSize)
         let current = min(page, pageCount - 1)
         let slice = Array(topics.dropFirst(current * pageSize).prefix(pageSize))
@@ -105,13 +180,20 @@ private struct MemoryWordsView: View {
                 Text("账号记录读取于 \(plan.readAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if case .due = filter, let startReview, !topics.isEmpty, let store = account.profileStore {
+                Button("进入官方复习组") { startReview(plan) }
+                    .disabled(account.busy || account.nextPracticeGroup(.review, in: store, at: .now) == nil)
+            }
             Section("逐词记录") {
-                if topics.isEmpty { Text("官方词书暂无单词") }
+                if topics.isEmpty {
+                    if case .all = filter { Text("官方词书暂无单词") }
+                    else { Text("这一天暂无待复习的词").foregroundStyle(.secondary) }
+                }
                 if let error {
                     Button(error + " · 重试") { retry += 1 }
                 }
                 ForEach(slice, id: \.self) { (topic: Int32) in
-                    wordLink(topic: topic, hasRecord: records[Int(topic)] != nil)
+                    wordLink(topic: topic, record: records[Int(topic)], today: plan.studyDayNumber(at: .now))
                 }
             }
             if pageCount > 1 {
@@ -127,6 +209,7 @@ private struct MemoryWordsView: View {
         .task(id: WordPageKey(topics: slice, retry: retry)) {
             error = nil
             do {
+                guard !slice.isEmpty else { names = [:]; return }
                 let metadata = try await account.memoryWords(book: bookID, topics: slice)
                 try Task.checkCancellation()
                 names = Dictionary(metadata.map { ($0.key.topicID, $0) }, uniquingKeysWith: { first, _ in first })
@@ -139,16 +222,20 @@ private struct MemoryWordsView: View {
         .refreshable { await account.refresh(); retry += 1 }
     }
 
-    private func wordLink(topic: Int32, hasRecord: Bool) -> some View {
+    private func wordLink(topic: Int32, record: AccountTopicRecord?, today: Int) -> some View {
         let meta: OfficialWordMeta? = names[topic]
         let title: String = meta?.word ?? "词条 " + String(topic)
-        let subtitle: String = meta?.meaning ?? (hasRecord ? "查看学习记录" : "暂无官方学习记录")
+        let subtitle: String = meta?.meaning ?? (record != nil ? "查看学习记录" : "暂无官方学习记录")
         return NavigationLink {
             WordMemoryDetail(account: account, bookID: bookID, meta: meta, topic: topic)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                if case .due = filter, let date = record?.nextReviewDay {
+                    Text(date < today ? "逾期 · 原定 \(date / 10000)年\(date / 100 % 100)月\(date % 100)日" : "今天到期")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }

@@ -2,6 +2,48 @@ import XCTest
 @testable import VocabularyPractice
 
 final class OfficialPracticeDataTests: XCTestCase {
+    func testCalendarUsesOnlyEligibleOfficialDatesAcrossYearEnd() throws {
+        let clock = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-30T17:00:00Z"))
+        let book = AccountBook(title: "示例", dailyNew: 10, groupSize: 10, learning: nil, review: nil, studyDay: clock)
+        func row(_ id: Int, _ day: Int, last: Int = 20261229, removed: Bool = false,
+                 half: Int = 15, stage: Int = 50000) -> AccountTopicRecord {
+            AccountTopicRecord(topic: id, stage: stage, removed: removed, interval: half, nextReviewDay: day, lastStudyDay: last)
+        }
+        let plan = AccountPlan(book: book, readAt: clock, topics: Array(1...12) + [3], records: [
+            row(1, 20261231), row(2, 20261223), row(3, 20270101, last: 20261231),
+            row(4, 20261231, last: 20261231), row(5, 20270107), row(6, 20270108),
+            row(7, 20261230, removed: true), row(8, 0), row(9, 20261231, half: 100),
+            row(10, 20261231, stage: 0), row(11, 20260230), row(12, 20261215),
+            row(12, 20270102), row(999, 20261231)
+        ], studyTimeZone: try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai")))
+        let calendar = ReviewCalendar(plan: plan, at: clock)
+        XCTAssertEqual(calendar.today.id, 20261231)
+        XCTAssertEqual(calendar.today.topics, [2, 1])
+        XCTAssertEqual(calendar.overdueCount, 1)
+        XCTAssertEqual(calendar.upcoming.map(\.id), Array(20270101...20270107))
+        XCTAssertEqual(calendar.upcoming.map(\.topics), [[3], [12], [], [], [], [], [5]])
+    }
+
+    func testListeningLoopValidatesMarkersAndRewindsAtTheEnd() {
+        var loop = ListeningLoop()
+        loop.markEnd(at: 9, duration: 12)
+        XCTAssertNil(loop.b)
+        loop.markStart(at: .nan, duration: 12)
+        XCTAssertNil(loop.a)
+        loop.markStart(at: 3, duration: 12)
+        loop.markEnd(at: 2, duration: 12)
+        XCTAssertNil(loop.b)
+        loop.markEnd(at: 13, duration: 12)
+        XCTAssertNil(loop.b)
+        loop.markEnd(at: 12, duration: 12)
+        XCTAssertEqual(loop.position(for: 12), 3)
+        XCTAssertEqual(loop.position(for: 0), 3)
+        XCTAssertEqual(loop.position(for: 7), 7)
+        loop.markStart(at: 6, duration: 12)
+        XCTAssertNil(loop.b)
+        XCTAssertEqual(loop.position(for: 10), 10)
+    }
+
     func testMemoryCurveUsesTheServerBandsAndSkipsMissingCounts() throws {
         let json = #"{"code":1,"data":{"curves":[{"time":200,"range010":2,"range1120":4,"range2130":3,"range100":9},{"time":100,"range100":0}]}}"#
         let points = try MemoryPoint.decode(Data(json.utf8))

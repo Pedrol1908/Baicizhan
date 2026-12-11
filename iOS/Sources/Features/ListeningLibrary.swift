@@ -68,10 +68,37 @@ private struct AudioCatalogList<Item: Identifiable, Row: View>: View {
     }
 }
 
+struct ListeningLoop: Equatable {
+    private(set) var a: Double?
+    private(set) var b: Double?
+
+    mutating func markStart(at seconds: Double, duration: Double) {
+        guard seconds.isFinite, duration.isFinite, seconds >= 0, seconds < duration else { return }
+        a = seconds
+        b = nil
+    }
+
+    func canEnd(at seconds: Double, duration: Double) -> Bool {
+        guard let a else { return false }
+        return seconds.isFinite && duration.isFinite && seconds > a && seconds <= duration
+    }
+
+    mutating func markEnd(at seconds: Double, duration: Double) {
+        guard canEnd(at: seconds, duration: duration) else { return }
+        b = seconds
+    }
+
+    func position(for seconds: Double) -> Double {
+        guard let a, let b else { return seconds }
+        return seconds < a || seconds >= b ? a : seconds
+    }
+}
+
 private struct ListeningPlayer: View {
     let url: URL
     let title: String
     @State private var player = AVPlayer()
+    @State private var loop = ListeningLoop()
     @State private var speed: Float = 1
     @State private var audioActive = false
     @State private var sessionError: String?
@@ -94,6 +121,7 @@ private struct ListeningPlayer: View {
                                                   set: { seek($0) }), in: 0...duration)
                                 .accessibilityLabel("播放位置")
                             Text("\(clock(elapsed)) / \(clock(duration))").font(.caption.monospacedDigit())
+                            loopControls(elapsed: elapsed, duration: duration)
                         }
                         HStack {
                             Button("后退 10 秒", systemImage: "gobackward.10") { seek(max(0, elapsed - 10)) }
@@ -124,13 +152,18 @@ private struct ListeningPlayer: View {
         .navigationTitle("听力精听")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { start() }
-        .onDisappear { stop(); player.replaceCurrentItem(with: nil) }
+        .onDisappear { stop(); clearLoop(); player.replaceCurrentItem(with: nil) }
         .onChange(of: phase) { _, phase in if phase != .active { stop() } }
         .onChange(of: speed) { _, rate in if audioActive { player.rate = rate } }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
             guard let ended = note.object as? AVPlayerItem, ended === player.currentItem else { return }
-            stop()
-            seek(0)
+            if let a = loop.a, let b = loop.b {
+                guard audioActive, player.currentTime().seconds >= b - 0.05 else { return }
+                seek(a)
+            } else {
+                stop()
+                seek(0)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
             if let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -138,8 +171,46 @@ private struct ListeningPlayer: View {
         }
     }
 
+    private func loopControls(elapsed: Double, duration: Double) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(loop.b == nil ? "A–B 循环" : "正在循环 A–B").font(.subheadline.weight(.medium))
+                Spacer()
+                if loop.a != nil { Button("清除", action: clearLoop) }
+            }
+            HStack(spacing: 12) {
+                Button(loop.a.map { "A  " + markerTime($0) } ?? "设起点 A") {
+                    player.currentItem?.forwardPlaybackEndTime = .invalid
+                    loop.markStart(at: player.currentTime().seconds, duration: duration)
+                }
+                .disabled(elapsed >= duration)
+                Button(loop.b.map { "B  " + markerTime($0) } ?? "设终点 B") {
+                    let position = player.currentTime().seconds
+                    guard loop.canEnd(at: position, duration: duration), let a = loop.a else { return }
+                    loop.markEnd(at: position, duration: duration)
+                    player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: position, preferredTimescale: 600)
+                    seek(a)
+                }
+                .disabled(!loop.canEnd(at: elapsed, duration: duration))
+            }
+            .buttonStyle(.bordered)
+            .monospacedDigit()
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func markerTime(_ seconds: Double) -> String {
+        String(format: "%d:%04.1f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60))
+    }
+
+    private func clearLoop() {
+        player.currentItem?.forwardPlaybackEndTime = .invalid
+        loop = ListeningLoop()
+    }
+
     private func start() {
         stop()
+        clearLoop()
         sessionError = nil
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         play()
@@ -167,7 +238,14 @@ private struct ListeningPlayer: View {
         guard seconds.isFinite else { return }
         let duration = player.currentItem?.duration.seconds ?? .nan
         let position = duration.isFinite ? min(duration, seconds) : seconds
-        player.seek(to: CMTime(seconds: max(0, position), preferredTimescale: 600))
+        let time = CMTime(seconds: max(0, loop.position(for: position)), preferredTimescale: 600)
+        guard let item = player.currentItem else { return }
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+            Task { @MainActor in
+                guard finished, audioActive, player.currentItem === item else { return }
+                player.playImmediately(atRate: speed)
+            }
+        }
     }
 
     private func clock(_ seconds: Double) -> String {

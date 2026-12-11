@@ -4,6 +4,7 @@ struct TodayView: View {
     @Environment(\.studyAppearance) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.practicePresented) private var practicePresented
     @Environment(\.scenePhase) private var phase
     @State private var preparing: StudyMode?
     @State private var retrying: UUID?
@@ -33,6 +34,10 @@ struct TodayView: View {
                             if let plan = account.plan, let book = plan.book {
                                 MemoryHomeCard(account: account, plan: plan, title: book.title)
                                     .id(plan.bookId)
+                                ReviewCalendarCard(account: account, plan: plan, now: context.date) { current in
+                                    startAccount(.review, plan: current)
+                                }
+
                             }
                             NavigationLink {
                                 ListeningLibrary(account: account)
@@ -60,8 +65,14 @@ struct TodayView: View {
             .background(theme.homeCanvas(in: colorScheme).ignoresSafeArea())
             .navigationTitle(theme == .standard ? "今天" : "")
             .toolbar(theme == .standard ? .automatic : .hidden, for: .navigationBar)
-            .onAppear { refreshWhenActive() }
-            .onChange(of: phase) { _, _ in refreshWhenActive() }
+            .task(id: phase == .active && account.signedIn && !practicePresented) {
+                guard phase == .active, account.signedIn, !practicePresented else { return }
+                while !Task.isCancelled {
+                    if !account.busy { await account.refresh() }
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                }
+            }
+            .refreshable { await account.refresh() }
         }
     }
 

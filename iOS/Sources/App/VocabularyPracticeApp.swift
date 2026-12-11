@@ -30,6 +30,10 @@ struct VocabularyPracticeApp: App {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var practicePresented = false
+}
+
 private struct RoundPresentation: Identifiable {
     let id: UUID
 }
@@ -91,6 +95,7 @@ private struct AccountTabs: View {
         }
         .tint(appearance.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .environment(\.practicePresented, presentation != nil)
         .sheet(item: $presentation) { item in
             PracticeView(store: store, account: account, roundID: item.id) { next in
                 presentation = RoundPresentation(id: next)
