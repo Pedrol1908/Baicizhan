@@ -5,6 +5,7 @@ struct MemoryHomeCard: View {
     let account: AccountSession
     let plan: AccountPlan
     let title: String
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.studyAppearance) private var theme
     @State private var points: [MemoryPoint]?
     @State private var error: String?
@@ -44,7 +45,7 @@ struct MemoryHomeCard: View {
                 }
             }
             .padding(18)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 20))
+            .background(theme.homeSurface(in: colorScheme), in: RoundedRectangle(cornerRadius: 20))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

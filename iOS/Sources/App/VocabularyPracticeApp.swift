@@ -75,6 +75,9 @@ private struct AccountTabs: View {
             Tab("进度", systemImage: "chart.bar.xaxis") {
                 ProgressHistoryView(store: store, account: account)
             }
+            Tab("设置", systemImage: "gearshape") {
+                SettingsView(store: store, account: account)
+            }
         }
         .task(id: phase == .active && account.signedIn) {
             guard phase == .active, account.signedIn else { return }

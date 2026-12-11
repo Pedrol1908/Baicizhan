@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AccountPlanCard: View {
     let account: AccountSession
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.studyAppearance) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     let now: Date
@@ -69,7 +70,7 @@ struct AccountPlanCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme == .standard ? Color(.systemBackground) : theme.surface, in: RoundedRectangle(cornerRadius: 26))
+        .background(theme == .standard ? Color(.systemBackground) : theme.homeSurface(in: colorScheme), in: RoundedRectangle(cornerRadius: 26))
         .sheet(isPresented: $showingLogin) { AccountLoginView(account: account) }
     }
 

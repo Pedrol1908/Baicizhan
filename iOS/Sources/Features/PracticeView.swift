@@ -290,7 +290,7 @@ struct PracticeView: View {
             if let feedback = round.feedback {
                 feedbackBar(feedback, round: round)
             } else {
-                actionBar(word, prompt: prompt)
+                actionBar(word, prompt: prompt, compact: round.mode == .review)
             }
         }
     }
@@ -611,7 +611,7 @@ struct PracticeView: View {
         spellingFocused = false
     }
 
-    private func actionBar(_ word: VocabularyWord, prompt: StudyPrompt) -> some View {
+    private func actionBar(_ word: VocabularyWord, prompt: StudyPrompt, compact: Bool) -> some View {
         let hasHint: Bool
         switch prompt.kind {
         case .spelling: hasHint = true
@@ -621,40 +621,56 @@ struct PracticeView: View {
         case .pictureWord: hasHint = false
         case .sentenceWord: hasHint = true
         }
-        return HStack(spacing: 28) {
+        let canPlay = store.state.autoPronounce && ![.pictureWord, .sentenceWord, .audioWord, .listening, .spelling].contains(prompt.kind)
+        let controls = HStack(spacing: compact ? 12 : 28) {
             if hasHint {
-                Button {
+                practiceTool("提示", symbol: compact ? "lightbulb.max" : "lightbulb", compact: compact) {
                     hintVisible = true
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "lightbulb")
-                        Text("提示").font(.caption)
-                    }
-                    .frame(maxWidth: .infinity)
                 }
                 .disabled(hintVisible)
             }
-            if store.state.autoPronounce && ![.pictureWord, .sentenceWord, .audioWord, .listening, .spelling].contains(prompt.kind) {
-            Button {
-                if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
-                    WordSpeech.shared.say(sentence, audioURL: word.sentenceAudioURL)
-                } else {
-                    pronounce(word)
+            if canPlay {
+                practiceTool("发音", symbol: compact ? "speaker.wave.2.fill" : "speaker.wave.2", compact: compact) {
+                    if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
+                        WordSpeech.shared.say(sentence, audioURL: word.sentenceAudioURL)
+                    } else {
+                        pronounce(word)
+                    }
                 }
-            } label: {
-                VStack(spacing: 3) {
-                    Image(systemName: "speaker.wave.2")
-                    Text("发音").font(.caption)
-                }
-                .frame(maxWidth: .infinity)
             }
+        }
+        return Group {
+            if compact {
+                if hasHint || canPlay {
+                    controls.padding(.bottom, 4)
+                }
+            } else {
+                controls
+                    .padding(.horizontal, 42)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial)
             }
         }
         .font(.system(size: 20, weight: .medium))
         .foregroundStyle(theme.accent)
-        .padding(.horizontal, 42)
-        .padding(.vertical, 10)
-        .background(.regularMaterial)
+    }
+
+    private func practiceTool(_ title: String, symbol: String, compact: Bool,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if compact {
+                Image(systemName: symbol)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            } else {
+                VStack(spacing: 3) {
+                    Image(systemName: symbol)
+                    Text(title).font(.caption)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .accessibilityLabel(Text(title))
     }
 
     private func feedbackBar(_ feedback: AnswerFeedback, round: StudyRound) -> some View {

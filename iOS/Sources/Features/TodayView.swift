@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TodayView: View {
     @Environment(\.studyAppearance) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var preparing: StudyMode?
@@ -39,7 +40,7 @@ struct TodayView: View {
                                 Label("四六级听力", systemImage: "headphones")
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(18)
-                                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 20))
+                                    .background(theme.homeSurface(in: colorScheme), in: RoundedRectangle(cornerRadius: 20))
                             }
                         }
                         if theme != .standard && !account.signedIn {
@@ -56,7 +57,7 @@ struct TodayView: View {
                     }
                 }
             }
-            .background(theme.canvas.ignoresSafeArea())
+            .background(theme.homeCanvas(in: colorScheme).ignoresSafeArea())
             .navigationTitle(theme == .standard ? "今天" : "")
             .toolbar(theme == .standard ? .automatic : .hidden, for: .navigationBar)
             .onAppear { refreshWhenActive() }
@@ -90,7 +91,7 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 26)
-                .fill(theme == .standard ? Color(.systemBackground) : theme.surface)
+                .fill(theme == .standard ? Color(.systemBackground) : theme.homeSurface(in: colorScheme))
                 .overlay {
                     RoundedRectangle(cornerRadius: 26)
                         .fill(LinearGradient(
@@ -145,7 +146,7 @@ struct TodayView: View {
                 let group = account.nextPracticeGroup(mode, in: store, at: day)
                 let canResume = group?.nativeRound != nil &&
                     group.flatMap { store.state.activeRound(for: $0) } != nil
-                action(mode, symbol: mode == .learning ? "book.closed" : "arrow.clockwise",
+                action(mode, symbol: mode == .learning ? "book.pages" : "arrow.trianglehead.counterclockwise",
                        caption: caption(mode, group: group, plan: plan, on: day),
                        enabled: group != nil && preparing == nil && !account.busy,
                        continuing: canResume, loading: preparing == mode) {
@@ -192,15 +193,15 @@ struct TodayView: View {
         let learningActive = store.state.activeLocalRound(.learning) != nil
         let reviewActive = store.state.activeLocalRound(.review) != nil
         return VStack(spacing: 10) {
-            action(.learning, symbol: "book.closed", caption: "\(newWords) 个新词",
+            action(.learning, symbol: "book.pages", caption: "\(newWords) 个新词",
                    enabled: newWords > 0 || learningActive, continuing: learningActive) {
                 if let id = store.begin(.learning) { openRound(id) }
             }
-            action(.review, symbol: "arrow.clockwise", caption: "\(review) 词已到复习时间",
+            action(.review, symbol: "arrow.trianglehead.counterclockwise", caption: "\(review) 词已到复习时间",
                    enabled: review > 0 || reviewActive, continuing: reviewActive) {
                 if let id = store.begin(.review) { openRound(id) }
             }
-            action(.spelling, symbol: "character.cursor.ibeam", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
+            action(.spelling, symbol: "keyboard", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
                 if let id = store.begin(.spelling) { openRound(id) }
             }
         }
@@ -214,7 +215,8 @@ struct TodayView: View {
                     .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(theme.accent)
                     .frame(width: 42, height: 42)
-                    .background(theme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
+                    .background(colorScheme == .dark && theme != .standard ? Color.primary.opacity(0.055) : theme.accent.opacity(0.11),
+                                in: RoundedRectangle(cornerRadius: 13))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(continuing ? "继续\(mode.title)" : mode.title)
@@ -235,7 +237,7 @@ struct TodayView: View {
                 }
             }
             .padding(14)
-            .studyTile(theme, corner: 18, fallback: Color(.systemBackground))
+            .modifier(HomeActionSurface(theme: theme, colorScheme: colorScheme))
             .contentShape(RoundedRectangle(cornerRadius: 18))
             .opacity(enabled || loading ? 1 : 0.7)
             .accessibilityElement(children: .combine)
@@ -243,6 +245,19 @@ struct TodayView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("practice.start.\(mode.rawValue)")
         .disabled(!enabled || loading)
+    }
+}
+
+private struct HomeActionSurface: ViewModifier {
+    let theme: StudyAppearance
+    let colorScheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        if colorScheme == .dark && theme != .standard {
+            content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18))
+        } else {
+            content.studyTile(theme, corner: 18, fallback: Color(.systemBackground))
+        }
     }
 }
 

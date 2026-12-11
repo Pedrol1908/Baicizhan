@@ -166,7 +166,7 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["看图选词"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["航行"].waitForExistence(timeout: 8))
         app.buttons["返回今天"].tap()
-        app.tabBars.buttons["进度"].tap()
+        app.tabBars.buttons["设置"].tap()
         for id in ["settings.pronunciation", "settings.pictures"] {
             let toggle = app.switches[id]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -190,17 +190,24 @@ final class ReviewUITests: XCTestCase {
     func testThemeSelectionPersistsAndStylesHomeAndPractice() throws {
         continueAfterFailure = false
         let drift = Word(text: "drift", meaning: "漂移", example: "Clouds drift across the sky.")
-        let gather = Word(text: "gather", meaning: "收集")
-        let fold = Word(text: "fold", meaning: "折叠")
-        let borrow = Word(text: "borrow", meaning: "借入")
+        let gather = Word(text: "gather", meaning: "收集", example: "We gather shells.")
+        let fold = Word(text: "fold", meaning: "折叠", example: "Fold the paper.")
+        let borrow = Word(text: "borrow", meaning: "借入", example: "Can I borrow a pen?")
         let fixture = Fixture(words: [drift, gather, fold, borrow],
                               progress: [gather.id: Due(), fold.id: Due(), borrow.id: Due()])
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
         app.launch()
+        let device = XCUIDevice.shared
+        let previous = device.appearance
+        defer { device.appearance = previous }
+        device.appearance = .light
+        app.tabBars.buttons["进度"].tap()
+        XCTAssertTrue(app.navigationBars["进度"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.segmentedControls["settings.theme"].exists)
         func choose(_ title: String) {
-            app.tabBars.buttons["进度"].tap()
+            app.tabBars.buttons["设置"].tap()
             let button = app.segmentedControls.buttons[title]
             XCTAssertTrue(button.waitForExistence(timeout: 6))
             button.tap()
@@ -212,6 +219,10 @@ final class ReviewUITests: XCTestCase {
             let learn = app.buttons["practice.start.learning"]
             XCTAssertTrue(learn.waitForExistence(timeout: 6))
             capture(app, name: "today-" + key)
+            device.appearance = .dark
+            XCTAssertTrue(learn.isHittable)
+            capture(app, name: "dark-home-" + key)
+            device.appearance = .light
             learn.tap()
             let choices = app.buttons.matching(identifier: "practice.choice")
             if key == "sky" {
@@ -229,11 +240,20 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["选择正确释义"].waitForExistence(timeout: 6))
             assertAligned(choices)
             capture(app, name: "review-" + key)
+            let hint = app.buttons["提示"]
+            let sound = app.buttons["发音"]
+            XCTAssertTrue(hint.isHittable)
+            XCTAssertTrue(sound.isHittable)
+            XCTAssertEqual(hint.frame.width, 44, accuracy: 1)
+            XCTAssertEqual(sound.frame.height, 44, accuracy: 1)
+            device.appearance = .dark
+            capture(app, name: "dark-review-" + key)
+            device.appearance = .light
             app.buttons["返回今天"].tap()
         }
         app.terminate()
         app.launch()
-        app.tabBars.buttons["进度"].tap()
+        app.tabBars.buttons["设置"].tap()
         XCTAssertTrue(app.segmentedControls.buttons["暖白"].isSelected)
         app.segmentedControls.buttons["默认"].tap()
     }

@@ -47,6 +47,16 @@ enum StudyAppearance: String, CaseIterable {
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    func homeCanvas(in scheme: ColorScheme) -> LinearGradient {
+        guard self == .sky, scheme == .dark else { return canvas }
+        return LinearGradient(colors: [Color(.secondarySystemBackground), Color(.systemBackground)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    func homeSurface(in scheme: ColorScheme) -> Color {
+        scheme == .dark && self != .standard ? Color(.secondarySystemGroupedBackground) : surface
+    }
+
     var surface: Color {
         self == .ivory ? Self.adaptive(0xFFFCF9, 0x302B28) : Self.adaptive(0xFCFDFF, 0x212F40)
     }
