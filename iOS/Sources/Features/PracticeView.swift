@@ -61,6 +61,7 @@ private struct ChoiceGridLayout: Layout {
 }
 
 struct PracticeView: View {
+    @Environment(\.studyAppearance) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var answerMarkWidth: CGFloat = 22
@@ -107,10 +108,10 @@ struct PracticeView: View {
                     ContentUnavailableView("练习无法继续", systemImage: "exclamationmark.circle")
                 }
             }
-            .background(StudyTheme.background)
+            .background(theme.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
         }
-        .tint(StudyTheme.accent)
+        .tint(theme.accent)
         .onChange(of: round?.current?.id, initial: true) { _, id in
             displayedPromptID = id
             let draft = round?.pausedDraft.flatMap { $0.promptID == id ? $0 : nil }
@@ -190,36 +191,62 @@ struct PracticeView: View {
         }
     }
 
+    @ViewBuilder
     private func header(_ round: StudyRound) -> some View {
         let completed = round.progressCompleted
         let percent = Int((Double(completed) / Double(max(1, round.progressTotal))) * 100)
-        return VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        if theme != .standard {
+            HStack(spacing: 16) {
                 Button {
                     startTiming(nil)
                     dismiss()
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34, alignment: .leading)
+                    Label(round.mode.title, systemImage: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 32)
                 }
+                .buttonStyle(.glass)
                 .accessibilityLabel("返回今天")
-                Text("\(round.mode.title) · \(round.wordIDs.count) 词")
-                    .font(.headline)
+                VStack(spacing: 4) {
+                    Text("\(completed) / \(round.progressTotal)")
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
+                        .tint(theme.accent)
+                }
+                .frame(maxWidth: 110)
+                .accessibilityElement(children: .combine)
                 Spacer()
-                Text("当前进度：\(percent)%")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
             }
-            ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
-                .tint(StudyTheme.accent)
+            .padding(.horizontal, 20).padding(.vertical, 10)
+        } else {
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Button {
+                        startTiming(nil)
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34, alignment: .leading)
+                    }
+                    .accessibilityLabel("返回今天")
+                    Text("\(round.mode.title) · \(round.wordIDs.count) 词")
+                        .font(.headline)
+                    Spacer()
+                    Text("当前进度：\(percent)%")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
+                    .tint(theme.accent)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .background(StudyTheme.background)
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .background(StudyTheme.background)
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
@@ -239,7 +266,7 @@ struct PracticeView: View {
                         Label(feedback.correct ? "答对了" : "正确答案是 \(prompt.pictures == nil ? prompt.title(for: feedback.expected, word: word) : word.studyMeaning)",
                               systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
+                            .foregroundStyle(feedback.correct ? theme.accent : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -269,7 +296,10 @@ struct PracticeView: View {
     }
 
     private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
-        VStack(spacing: 14) {
+        let leftAligned = theme == .sky
+        let alignment: HorizontalAlignment = leftAligned ? .leading : .center
+        let cueAlignment: Alignment = leftAligned ? .leading : .center
+        return VStack(alignment: alignment, spacing: theme == .standard ? 14 : 20) {
             Text(instruction(prompt, word: word))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -296,7 +326,7 @@ struct PracticeView: View {
                     Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 34, weight: .medium))
                         .frame(width: 78, height: 78)
-                        .background(StudyTheme.accent.opacity(0.12), in: Circle())
+                        .background(theme.accent.opacity(0.12), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("播放发音")
@@ -309,16 +339,29 @@ struct PracticeView: View {
                     .font(.title2.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if hintVisible { Text("\(word.text.count) 个字符").foregroundStyle(.secondary) }
+            case .sentence:
+                if let sentence = word.example, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    highlightedSentence(sentence, word: word.text)
+                        .font(theme == .standard ? .title2.weight(.semibold) : .largeTitle.weight(.bold))
+                        .multilineTextAlignment(leftAligned ? .leading : .center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if (hintVisible || feedback?.correct == false), let translation = word.exampleTranslation {
+                        Text(translation).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(word.text).font(.largeTitle.bold())
+                }
             case .sentencePicture:
                 EmptyView()
-            case .sentence, .meaning, .wordPicture:
+            case .meaning, .wordPicture:
                 Text(word.text)
                     .font(.system(size: 36, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(theme == .ivory ? theme.emphasis : Color.primary)
+                    .multilineTextAlignment(leftAligned ? .leading : .center)
+                    .frame(maxWidth: .infinity, alignment: cueAlignment)
                 phoneticRow(word)
             }
-            if (prompt.kind == .sentence || prompt.kind == .sentencePicture ||
+            if (prompt.kind == .sentencePicture ||
                 ((prompt.kind == .meaning || prompt.kind == .wordPicture) && (hintVisible || feedback?.correct == false))),
                let sentence = word.example {
                 VStack(alignment: .leading, spacing: 8) {
@@ -335,8 +378,8 @@ struct PracticeView: View {
             }
         }
         .padding(18)
-        .frame(maxWidth: .infinity)
-        .background(.background, in: RoundedRectangle(cornerRadius: 22))
+        .frame(maxWidth: .infinity, minHeight: theme == .standard ? nil : 235, alignment: cueAlignment)
+        .background(theme == .standard ? Color(.systemBackground) : .clear, in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func media(_ word: VocabularyWord, fallback: String? = nil) -> some View {
@@ -369,7 +412,7 @@ struct PracticeView: View {
 
     private var mediaPlaceholder: some View {
         ZStack {
-            LinearGradient(colors: [StudyTheme.accent.opacity(0.12), Color(.secondarySystemBackground)],
+            LinearGradient(colors: [theme.accent.opacity(0.12), Color(.secondarySystemBackground)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             Image(systemName: "photo")
                 .font(.largeTitle)
@@ -398,12 +441,15 @@ struct PracticeView: View {
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: theme == .sky ? .leading : .center)
     }
 
     private func instruction(_ prompt: StudyPrompt, word: VocabularyWord) -> String {
         if prompt.kind == .pictureWord && (!store.state.showLearningPictures || word.imageURL == nil) {
             return "根据释义选择单词"
+        }
+        if prompt.kind == .sentence, word.example?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+            return "选择正确释义"
         }
         if !store.state.autoPronounce {
             if prompt.kind == .audioWord { return "根据释义选择单词" }
@@ -430,13 +476,27 @@ struct PracticeView: View {
     }
 
     private func highlightedSentence(_ sentence: String, word: String) -> Text {
-        guard let range = sentence.range(of: word, options: .caseInsensitive) else {
-            return Text(sentence)
+        let escaped = NSRegularExpression.escapedPattern(for: word)
+        let exact = sentence.range(of: #"(?<![a-z])"# + escaped + #"(?![a-z])"#,
+                                   options: [.regularExpression, .caseInsensitive])
+        var range = exact
+        if range == nil {
+            let tagger = NLTagger(tagSchemes: [.lemma])
+            tagger.string = sentence
+            tagger.enumerateTags(in: sentence.startIndex..<sentence.endIndex, unit: .word, scheme: .lemma,
+                                 options: [.omitWhitespace, .omitPunctuation]) { lemma, token in
+                if lemma?.rawValue.lowercased() == word.lowercased() { range = token; return false }
+                return true
+            }
         }
-        let before = String(sentence[..<range.lowerBound])
-        let match = String(sentence[range])
-        let after = String(sentence[range.upperBound...])
-        return Text(before) + Text(match).bold() + Text(after)
+        guard let range else { return Text(sentence) }
+        var content = AttributedString(sentence)
+        if let span = Range(range, in: content) {
+            content[span].foregroundColor = theme.emphasis
+            content[span].inlinePresentationIntent = .stronglyEmphasized
+            if theme == .sky { content[span].backgroundColor = theme.accent.opacity(0.14) }
+        }
+        return Text(content)
     }
 
     private func optionGrid(_ prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
@@ -452,6 +512,8 @@ struct PracticeView: View {
                     }
                 }
             }
+            .padding(theme == .sky ? 12 : 0)
+            .background(theme == .sky ? theme.surface : .clear, in: RoundedRectangle(cornerRadius: 24))
             if prompt.pictures != nil && store.state.showLearningPictures {
                 Button(useTextChoices ? "显示图片选项" : "显示文字选项") {
                     useTextChoices.toggle()
@@ -468,7 +530,8 @@ struct PracticeView: View {
         return Button {
             submitAnswer(choice)
         } label: {
-            HStack(alignment: .center, spacing: 8) {
+            let centered = theme != .standard
+            HStack(alignment: .center, spacing: centered ? 0 : 8) {
                 Group {
                     if let picture, !useTextChoices, store.state.showLearningPictures {
                         LearningImage(url: picture.url) { phase in
@@ -488,28 +551,29 @@ struct PracticeView: View {
                     }
                 }
                     .font(.body.weight(.medium))
-                    .multilineTextAlignment(.leading)
+                    .multilineTextAlignment(centered ? .center : .leading)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: isMiss ? "xmark.circle.fill" : "checkmark.circle.fill")
+                    .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+                if !centered || isExpected || isMiss {
+                    Image(systemName: isMiss ? "xmark.circle.fill" : "checkmark.circle.fill")
                     .frame(width: answerMarkWidth)
-                    .foregroundStyle(isMiss ? Color.red : StudyTheme.accent)
+                    .foregroundStyle(isMiss ? Color.red : theme.accent)
                     .opacity(isExpected || isMiss ? 1 : 0)
                     .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .background(
-                isExpected ? StudyTheme.accent.opacity(0.12) :
-                    (isMiss ? Color.red.opacity(0.12) : Color(.secondarySystemGroupedBackground)),
-                in: RoundedRectangle(cornerRadius: 16)
-            )
+            .studyTile(theme, corner: 16,
+                       fallback: isExpected ? theme.accent.opacity(0.12) :
+                         (isMiss ? Color.red.opacity(0.12) : Color(.secondarySystemGroupedBackground)),
+                       feedback: isMiss ? .red : (isExpected ? theme.accent : nil))
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(isExpected ? StudyTheme.accent.opacity(0.55) :
+                    .strokeBorder(isExpected ? theme.accent.opacity(0.55) :
                                       (isMiss ? Color.red.opacity(0.45) : .clear), lineWidth: 1)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
@@ -588,7 +652,7 @@ struct PracticeView: View {
             }
         }
         .font(.system(size: 20, weight: .medium))
-        .foregroundStyle(StudyTheme.accent)
+        .foregroundStyle(theme.accent)
         .padding(.horizontal, 42)
         .padding(.vertical, 10)
         .background(.regularMaterial)
@@ -626,7 +690,7 @@ struct PracticeView: View {
                 Spacer()
                 Label("答对了", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(StudyTheme.accent)
+                    .foregroundStyle(theme.accent)
             }
             phoneticRow(word)
             Text(word.studyMeaning)
@@ -654,7 +718,7 @@ struct PracticeView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Label("\(receipt.mode.title)完成", systemImage: "checkmark.seal.fill")
                     .font(.title.weight(.semibold))
-                    .foregroundStyle(StudyTheme.accent)
+                    .foregroundStyle(theme.accent)
                 LabeledContent("本组单词", value: "\(receipt.wordCount) 词")
                 LabeledContent("答对", value: "\(receipt.correctAnswers) / \(receipt.attempts) 题")
                 LabeledContent("答错过的词", value: "\(receipt.missedWords) 词")
@@ -674,7 +738,7 @@ struct PracticeView: View {
                         Text("旧版组记录已保存在此 iPhone。").font(.footnote).foregroundStyle(.secondary)
                     } else if receipt.synced == true {
                         Label("已同步到百词斩账号", systemImage: "checkmark.icloud")
-                            .font(.footnote).foregroundStyle(StudyTheme.accent)
+                            .font(.footnote).foregroundStyle(theme.accent)
                     } else if submitting {
                         ProgressView("正在同步到百词斩账号…").font(.footnote)
                     } else {

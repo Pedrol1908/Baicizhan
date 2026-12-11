@@ -93,7 +93,7 @@ final class ReviewUITests: XCTestCase {
         let start = app.buttons["practice.start.learning"]
         XCTAssertTrue(start.waitForExistence(timeout: 12))
         start.tap()
-        let stages = [("根据释义选择单词", target.text), ("看例句选词", target.text),
+        let stages = [("根据释义选择单词", target.text), ("根据例句选择释义", target.meaning),
                       ("听发音，选择单词", target.text)]
         for (instruction, answer) in stages {
             XCTAssertTrue(app.staticTexts[instruction].waitForExistence(timeout: 5))
@@ -175,15 +175,67 @@ final class ReviewUITests: XCTestCase {
         }
         app.tabBars.buttons["今天"].tap()
         start.tap()
-        for title in ["根据释义选择单词", "看例句选词", "根据释义选择单词"] {
+        for title in ["根据释义选择单词", "根据例句选择释义", "根据释义选择单词"] {
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["播放发音"].exists)
             let choice = app.buttons.matching(identifier: "practice.choice")
-                .matching(NSPredicate(format: "label == %@", word.text)).firstMatch
+                .matching(NSPredicate(format: "label == %@", title == "根据例句选择释义" ? word.meaning : word.text)).firstMatch
             choice.tap()
             app.buttons["practice.advance"].tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testThemeSelectionPersistsAndStylesHomeAndPractice() throws {
+        continueAfterFailure = false
+        let drift = Word(text: "drift", meaning: "漂移", example: "Clouds drift across the sky.")
+        let gather = Word(text: "gather", meaning: "收集")
+        let fold = Word(text: "fold", meaning: "折叠")
+        let borrow = Word(text: "borrow", meaning: "借入")
+        let fixture = Fixture(words: [drift, gather, fold, borrow],
+                              progress: [gather.id: Due(), fold.id: Due(), borrow.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        func choose(_ title: String) {
+            app.tabBars.buttons["进度"].tap()
+            let button = app.segmentedControls.buttons[title]
+            XCTAssertTrue(button.waitForExistence(timeout: 6))
+            button.tap()
+            XCTAssertTrue(button.isSelected)
+            app.tabBars.buttons["今天"].tap()
+        }
+        for (title, key) in [("浅蓝", "sky"), ("暖白", "ivory")] {
+            choose(title)
+            let learn = app.buttons["practice.start.learning"]
+            XCTAssertTrue(learn.waitForExistence(timeout: 6))
+            capture(app, name: "today-" + key)
+            learn.tap()
+            let choices = app.buttons.matching(identifier: "practice.choice")
+            if key == "sky" {
+                let first = choices.matching(NSPredicate(format: "label == %@", "drift")).firstMatch
+                XCTAssertTrue(first.waitForExistence(timeout: 6))
+                first.tap()
+                app.buttons["practice.advance"].tap()
+            }
+            XCTAssertTrue(app.staticTexts["Clouds drift across the sky."].waitForExistence(timeout: 6))
+            XCTAssertTrue(choices.matching(NSPredicate(format: "label == %@", "漂移")).firstMatch.exists)
+            assertAligned(choices)
+            capture(app, name: "sentence-" + key)
+            app.buttons["返回今天"].tap()
+            app.buttons["practice.start.review"].tap()
+            XCTAssertTrue(app.staticTexts["选择正确释义"].waitForExistence(timeout: 6))
+            assertAligned(choices)
+            capture(app, name: "review-" + key)
+            app.buttons["返回今天"].tap()
+        }
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["进度"].tap()
+        XCTAssertTrue(app.segmentedControls.buttons["暖白"].isSelected)
+        app.segmentedControls.buttons["默认"].tap()
     }
 
     @MainActor

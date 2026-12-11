@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AccountPlanCard: View {
     let account: AccountSession
+    @Environment(\.studyAppearance) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let now: Date
     @State private var showingLogin = false
 
@@ -26,8 +28,16 @@ struct AccountPlanCard: View {
                         Text("每日新学 \(book.dailyNew) 词 · 每组 \(book.groupSize) 词")
                             .font(.subheadline).foregroundStyle(.secondary)
                         let currentDay = plan.studyDay(at: now) == plan.studyDay(at: plan.readAt)
-                        row(currentDay ? "今日新学" : "上次新学", book.learning)
-                        row(currentDay ? "今日复习" : "上次复习", book.review)
+                        if theme == .standard {
+                            row(currentDay ? "今日新学" : "上次新学", book.learning)
+                            row(currentDay ? "今日复习" : "上次复习", book.review)
+                        } else {
+                            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 24))
+                            layout {
+                                PlanMeter(title: currentDay ? "今日新学" : "上次新学", groups: book.learning)
+                                PlanMeter(title: currentDay ? "今日复习" : "上次复习", groups: book.review)
+                            }
+                        }
                     } else {
                         Text("账号当前没有在学词书。")
                     }
@@ -52,7 +62,7 @@ struct AccountPlanCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 26))
+        .background(theme == .standard ? Color(.systemBackground) : theme.surface, in: RoundedRectangle(cornerRadius: 26))
         .sheet(isPresented: $showingLogin) { AccountLoginView(account: account) }
     }
 

@@ -151,7 +151,7 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(feedback.state.round?.attempts, 1)
     }
 
-    func testNewGroupKeepsAllThreeEnglishChoiceStagesWithOrWithoutMedia() {
+    func testNewGroupUsesSentenceToChineseBetweenTheTwoEnglishChoiceStages() {
         let words = [VocabularyWord(text: "sample", meaning: "样本", example: "A sample was taken.",
                                     imageURL: "https://example.invalid/sample.jpg"),
                      VocabularyWord(text: "term", meaning: "术语")]
@@ -159,8 +159,11 @@ final class StudyTests: XCTestCase {
             let round = StudyRound(mode: .learning, words: words, library: words, newWordStyle: style)
             for word in words {
                 let questions = round.prompts.filter { $0.wordID == word.id }
-                XCTAssertEqual(questions.map(\.kind), [.pictureWord, .sentenceWord, .audioWord])
-                XCTAssertTrue(questions.allSatisfy { $0.choices.contains(word.text) && Set($0.choices).count == 4 })
+                XCTAssertEqual(questions.map(\.kind), [.pictureWord, .sentence, .audioWord])
+                for prompt in questions {
+                    XCTAssertTrue(prompt.choices.contains(prompt.kind == .sentence ? word.meaning : word.text))
+                    XCTAssertEqual(Set(prompt.choices).count, 4)
+                }
             }
         }
     }

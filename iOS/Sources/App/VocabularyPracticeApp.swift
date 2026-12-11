@@ -60,6 +60,7 @@ struct RootView: View {
 private struct AccountTabs: View {
     let store: StudyStore
     let account: AccountSession
+    @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     @State private var presentation: RoundPresentation?
 
     var body: some View {
@@ -74,13 +75,14 @@ private struct AccountTabs: View {
                 ProgressHistoryView(store: store, account: account)
             }
         }
-        .tint(StudyTheme.accent)
+        .tint(appearance.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(item: $presentation) { item in
             PracticeView(store: store, account: account, roundID: item.id) { next in
                 presentation = RoundPresentation(id: next)
             }
         }
+        .environment(\.studyAppearance, appearance)
         .alert("操作未完成", isPresented: Binding(
             get: { store.alert != nil && presentation == nil },
             set: { shown in if !shown { store.alert = nil } }

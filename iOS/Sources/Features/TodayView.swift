@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct TodayView: View {
+    @Environment(\.studyAppearance) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var preparing: StudyMode?
     @State private var retrying: UUID?
@@ -13,11 +15,22 @@ struct TodayView: View {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(alignment: .leading, spacing: 20) {
-                        AccountPlanCard(account: account, now: context.date)
-                        if !account.signedIn {
-                            todayCard(on: context.date)
+                        if theme != .standard {
+                            VStack(alignment: theme == .ivory ? .center : .leading, spacing: 4) {
+                                Text(context.date, format: .dateTime.month().day().weekday(.wide))
+                                    .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent)
+                                Text("今天").font(.largeTitle.bold())
+                            }
+                            .frame(maxWidth: .infinity, alignment: theme == .ivory ? .center : .leading)
                         }
+                        if theme == .standard || account.signedIn {
+                            AccountPlanCard(account: account, now: context.date)
+                        }
+                        if !account.signedIn { todayCard(on: context.date) }
                         actions(on: context.date)
+                        if theme != .standard && !account.signedIn {
+                            AccountPlanCard(account: account, now: context.date)
+                        }
                     }
                     .frame(maxWidth: 600)
                     .padding(20)
@@ -29,8 +42,9 @@ struct TodayView: View {
                     }
                 }
             }
-            .background(StudyTheme.background)
-            .navigationTitle("今天")
+            .background(theme.canvas.ignoresSafeArea())
+            .navigationTitle(theme == .standard ? "今天" : "")
+            .toolbar(theme == .standard ? .automatic : .hidden, for: .navigationBar)
             .onAppear { refreshWhenActive() }
             .onChange(of: phase) { _, _ in refreshWhenActive() }
         }
@@ -45,18 +59,28 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("今日计划 · 本机")
                 .font(.headline)
-            groupProgress(.learning, on: day)
-            groupProgress(.review, on: day)
+            if theme == .standard {
+                groupProgress(.learning, on: day)
+                groupProgress(.review, on: day)
+            } else {
+                let learning = store.state.groups(.learning, on: day)
+                let review = store.state.groups(.review, on: day)
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 24))
+                layout {
+                    PlanMeter(title: "新学", groups: PlanGroups(done: learning.done, total: learning.total))
+                    PlanMeter(title: "复习", groups: PlanGroups(done: review.done, total: review.total))
+                }
+            }
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 26)
-                .fill(.background)
+                .fill(theme == .standard ? Color(.systemBackground) : theme.surface)
                 .overlay {
                     RoundedRectangle(cornerRadius: 26)
                         .fill(LinearGradient(
-                            colors: [StudyTheme.accent.opacity(0.14), .clear],
+                            colors: [theme.accent.opacity(0.14), .clear],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         ))
                 }
@@ -69,7 +93,7 @@ struct TodayView: View {
             LabeledContent(mode.title, value: "\(groups.done) / \(groups.total) 组")
                 .monospacedDigit()
             ProgressView(value: Double(groups.done), total: Double(max(1, groups.total)))
-                .tint(StudyTheme.accent)
+                .tint(theme.accent)
         }
         .accessibilityElement(children: .combine)
     }
@@ -174,9 +198,9 @@ struct TodayView: View {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
                     .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(StudyTheme.accent)
+                    .foregroundStyle(theme.accent)
                     .frame(width: 42, height: 42)
-                    .background(StudyTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
+                    .background(theme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(continuing ? "继续\(mode.title)" : mode.title)
@@ -197,7 +221,7 @@ struct TodayView: View {
                 }
             }
             .padding(14)
-            .background(.background, in: RoundedRectangle(cornerRadius: 18))
+            .studyTile(theme, corner: 18, fallback: Color(.systemBackground))
             .contentShape(RoundedRectangle(cornerRadius: 18))
             .opacity(enabled || loading ? 1 : 0.7)
             .accessibilityElement(children: .combine)

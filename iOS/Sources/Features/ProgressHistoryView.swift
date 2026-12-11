@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ProgressHistoryView: View {
+    @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     let store: StudyStore
     let account: AccountSession
 
@@ -12,6 +13,16 @@ struct ProgressHistoryView: View {
                     LabeledContent("完成组数", value: store.state.receipts.count.formatted())
                 }
                 Section("学习设置") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("主题")
+                        Picker("主题", selection: $appearance) {
+                            ForEach(StudyAppearance.allCases, id: \.self) { theme in
+                                Text(theme.title).tag(theme)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("settings.theme")
+                    }
                     if !account.signedIn {
                         Stepper(value: Binding(
                             get: { store.state.dailyGoal },
