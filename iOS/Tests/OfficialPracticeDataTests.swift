@@ -1,0 +1,62 @@
+import XCTest
+@testable import VocabularyPractice
+
+final class OfficialPracticeDataTests: XCTestCase {
+    func testMemoryCurveUsesTheServerBandsAndSkipsMissingCounts() throws {
+        let json = #"{"code":1,"data":{"curves":[{"time":200,"range010":2,"range1120":4,"range2130":3,"range100":9},{"time":100,"range100":0}]}}"#
+        let points = try MemoryPoint.decode(Data(json.utf8))
+        XCTAssertEqual(points.map(\.time), [100, 200])
+        XCTAssertEqual(points[0].bands.map(\.id), ["已熟识"])
+        XCTAssertEqual(points[1].bands.map(\.words), [2, 7, 9])
+        XCTAssertNotNil(try? MemoryPoint.decode(Data(#"{"code":1,"data":{"curves":[]}}"#.utf8)))
+        XCTAssertThrowsError(try MemoryPoint.decode(Data(#"{"code":1,"data":{}}"#.utf8)))
+        XCTAssertThrowsError(try MemoryPoint.decode(Data(#"{"code":401,"message":"请登录"}"#.utf8)))
+    }
+
+    func testCurrentPointUsesOnlyReturnedRecordsAndReplacesTheSameDay() throws {
+        let json = #"{"code":1,"data":{"total":12,"curves":[{"time":100,"range100":9}],"records":[{"cut":0,"halfTime":15},{"cut":0,"halfTime":100},{"cut":1,"halfTime":2}]}}"#
+        let points = try MemoryPoint.decode(Data(json.utf8), now: Date(timeIntervalSince1970: 200))
+        XCTAssertEqual(points.count, 1)
+        XCTAssertEqual(points.first?.time, 200)
+        XCTAssertEqual(points.first?.bands.map(\.words), [0, 1, 0, 1])
+    }
+
+    func testServerWordCountersPreserveReportedZeroAndMissingFields() throws {
+        var fields: [Int: PlanValue] = [1: .number(10), 2: .number(30_000), 3: .boolean(false),
+            4: .number(13), 5: .number(20260520), 6: .number(20260507)]
+        XCTAssertNil(try AccountTopicRecord(row: .fields(fields)).attempts)
+        fields[8] = .number(0)
+        fields[9] = .number(3)
+        fields[11] = .number(1)
+        let word = try AccountTopicRecord(row: .fields(fields))
+        XCTAssertEqual(word.correct, 0)
+        XCTAssertEqual(word.attempts, 3)
+        XCTAssertEqual(word.reviews, 1)
+    }
+
+    func testOfficialExamDirectoryFiltersLevelsAndOrdersAudio() async throws {
+        func named(_ id: Int64, _ text: String) -> PlanValue {
+            .fields([1: .number(id), 2: .binary(Data(text.utf8))])
+        }
+        func track(_ n: Int64) -> PlanValue {
+            .fields([1: .binary(Data("https://example.org/\(n).mp3".utf8)),
+                     3: .binary(Data("Part \(n)".utf8)), 6: .number(n)])
+        }
+        let service = ExamAudioService { query in
+            switch query {
+            case .examCategories: return .list([named(2, "大学英语四级"), named(7, "CET-6"), named(9, "专业四级")])
+            case .exams(2): return .list([named(8, "听力第一套")])
+            case .examTracks(8): return .list([track(2), track(1)])
+            default: throw PlanError.invalidData
+            }
+        }
+        let categories = try await service.categories()
+        XCTAssertEqual(categories.map(\.id), [2, 7])
+        let papers = try await service.papers(category: 2)
+        XCTAssertEqual(papers.map(\.id), [8])
+        let tracks = try await service.tracks(exam: 8)
+        XCTAssertEqual(tracks.map(\.title), ["Part 1", "Part 2"])
+        XCTAssertEqual(tracks.last?.url?.lastPathComponent, "2.mp3")
+        XCTAssertNil(ExamAudioService.mediaURL("file:///tmp/audio.mp3"))
+    }
+}

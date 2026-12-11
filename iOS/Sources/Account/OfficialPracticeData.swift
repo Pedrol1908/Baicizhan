@@ -1,0 +1,130 @@
+import Foundation
+
+struct MemoryPoint: Identifiable, Decodable {
+    let time: Int64
+    let range010: Int?
+    let range1120: Int?
+    let range2130: Int?
+    let range3140: Int?
+    let range4150: Int?
+    let range5160: Int?
+    let range6170: Int?
+    let range7180: Int?
+    let range8190: Int?
+    let range9199: Int?
+    let range100: Int
+    let cutCnt: Int?
+
+    struct Band: Identifiable {
+        let id: String
+        let words: Int
+    }
+
+    var bands: [Band] {
+        let groups: [(String, [Int?])] = [
+            ("初记", [range010]), ("强化", [range1120, range2130]),
+            ("巩固", [range3140, range4150, range5160, range6170, range7180, range8190, range9199]),
+            ("已熟识", [range100])
+        ]
+        return groups.compactMap { label, counts in
+            let values = counts.compactMap { $0 }
+            guard values.count == counts.count, values.allSatisfy({ (0...Int(Int32.max)).contains($0) })
+            else { return nil }
+            return Band(id: label, words: values.reduce(0, +))
+        }
+    }
+    var id: Int64 { time }
+    var date: Date { Date(timeIntervalSince1970: Double(time)) }
+
+    static func decode(_ data: Data, now: Date = .now) throws -> [Self] {
+        struct Record: Decodable { let cut: Int; let halfTime: Int }
+        struct Payload: Decodable { let curves: [MemoryPoint]; let records: [Record]?; let total: Int? }
+        struct Response: Decodable { let code: Int; let message: String?; let data: Payload? }
+        let response = try JSONDecoder().decode(Response.self, from: data)
+        guard response.code == 1 else { throw PlanError.remote(code: response.code, message: response.message ?? "") }
+        guard let points = response.data?.curves else { throw PlanError.invalidData }
+        var times = Set<Int64>()
+        guard points.allSatisfy({ $0.time > 0 && (0...Int(Int32.max)).contains($0.range100) && times.insert($0.time).inserted }) else {
+            throw PlanError.invalidData
+        }
+        var history = points.sorted { $0.time < $1.time }
+        // The official chart adds a current point from this same response's records.
+        guard let rows = response.data?.records, !rows.isEmpty, let total = response.data?.total,
+              total > 0 else { return history }
+        let active = rows.filter { $0.cut != 1 }
+        let familiar = active.filter { $0.halfTime >= 100 }.count
+        let cut = rows.count - active.count
+        if familiar + cut >= total, let last = history.last, let priorCut = last.cutCnt,
+           priorCut >= total - last.range100 { return history }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        history.removeAll { calendar.isDate($0.date, inSameDayAs: now) }
+        func count(_ range: ClosedRange<Int>) -> Int { active.filter { range.contains($0.halfTime) }.count }
+        let latest = MemoryPoint(time: Int64(now.timeIntervalSince1970),
+            range010: active.filter { $0.halfTime <= 10 }.count,
+            range1120: count(11...20), range2130: count(21...30),
+            range3140: count(31...40), range4150: count(41...50), range5160: count(51...60),
+            range6170: count(61...70), range7180: count(71...80), range8190: count(81...90), range9199: count(91...99),
+            range100: familiar, cutCnt: cut)
+        history.append(latest)
+        return history
+    }
+}
+
+struct ExamListItem: Identifiable {
+    let id: Int32
+    let name: String
+
+    init(_ row: PlanValue) throws {
+        guard let id = row.optionalField(1)?.int32Value,
+              let name = row.optionalField(2)?.textValue, !name.isEmpty else { throw PlanError.invalidData }
+        self.id = id
+        self.name = name
+    }
+
+    var isCollegeEnglish: Bool {
+        let normalized = name.folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+        let pattern = #"四六级|四、六级|四[级級]|六[级級]|CET[\s_\-–]*(4|6)|英语[46]级"#
+        return normalized.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+            && !normalized.contains("专业") && !normalized.contains("日语") && !normalized.contains("俄语")
+    }
+}
+
+struct ExamTrack: Identifiable {
+    let id: Int
+    let title: String
+    let url: URL?
+}
+
+struct ExamAudioService {
+    let read: (PlanQuery) async throws -> PlanValue
+
+    func categories() async throws -> [ExamListItem] {
+        try await read(.examCategories).items.map(ExamListItem.init).filter(\.isCollegeEnglish)
+    }
+
+    func papers(category: Int32) async throws -> [ExamListItem] {
+        try await read(.exams(category)).items.map(ExamListItem.init)
+    }
+
+    func tracks(exam: Int32) async throws -> [ExamTrack] {
+        let rows = try await read(.examTracks(exam)).items
+        return try rows.sorted { try $0.field(6).integer < $1.field(6).integer }.enumerated().map { index, row in
+            let names = [row.optionalField(3)?.textValue, row.optionalField(4)?.textValue]
+            let title = names.compactMap { $0 }.first { !$0.isEmpty } ?? "音轨 \(index + 1)"
+            let raw = try row.field(1).text
+            return ExamTrack(id: index, title: title,
+                             url: Self.mediaURL(raw))
+        }
+    }
+
+    static func mediaURL(_ raw: String) -> URL? {
+        let address = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = address.hasPrefix("//") ? "https:" + address : address
+        guard var parts = URLComponents(string: full), let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, ["http", "https"].contains(parts.scheme?.lowercased() ?? "")
+        else { return nil }
+        parts.scheme = "https"
+        return parts.url
+    }
+}

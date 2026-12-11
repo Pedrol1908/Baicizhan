@@ -22,6 +22,9 @@ struct AccountTopicRecord: Equatable, Sendable {
     let interval: Int
     let nextReviewDay: Int
     let lastStudyDay: Int
+    private(set) var attempts: Int?
+    private(set) var correct: Int?
+    private(set) var reviews: Int?
 
     init(topic: Int, stage: Int, removed: Bool, interval: Int, nextReviewDay: Int, lastStudyDay: Int) {
         self.topic = topic
@@ -39,6 +42,9 @@ struct AccountTopicRecord: Equatable, Sendable {
         interval = try row.field(4).integer
         nextReviewDay = try row.field(5).integer
         lastStudyDay = try row.field(6).integer
+        correct = row.optionalField(8)?.int32Value.flatMap { $0 >= 0 ? Int($0) : nil }
+        attempts = row.optionalField(9)?.int32Value.flatMap { $0 >= 0 ? Int($0) : nil }
+        reviews = row.optionalField(11)?.int32Value.flatMap { $0 >= 0 ? Int($0) : nil }
     }
 }
 

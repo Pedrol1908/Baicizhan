@@ -155,6 +155,27 @@ final class AccountSession {
         }
     }
 
+    func memoryHistory(book: Int32) async throws -> [MemoryPoint] {
+        guard signedIn, plan?.bookId == book else { throw PlanError.changed }
+        return try await client.memoryHistory(book: book)
+    }
+
+    func memoryWords(book: Int32, topics: [Int32]) async throws -> [OfficialWordMeta] {
+        guard let owner = profileStore, plan?.bookId == book else { throw PlanError.changed }
+        let service = OfficialLibraryService(read: client.read)
+        var keys = roadmapCache[book]
+        if keys == nil {
+            keys = try await service.roadmap(bookID: book)
+            try Task.checkCancellation()
+            guard profileStore === owner, plan?.bookId == book else { throw PlanError.changed }
+            roadmapCache[book] = keys
+        }
+        let selected = Set(topics)
+        return try await service.wordMeta((keys ?? []).filter { selected.contains($0.topicID) })
+    }
+
+    var listening: ExamAudioService { ExamAudioService(read: client.read) }
+
     /// Loads the exact group topics and their complete official cards. This is
     /// intentionally group-sized: asking the server for every topic in a
     /// 3000-word book at once is rejected by the word-list RPC.

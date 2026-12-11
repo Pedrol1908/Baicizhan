@@ -26,6 +26,7 @@ enum PlanQuery: Equatable, Sendable {
     case wordMeta([PlanTopicKey])
     case topicResource(PlanTopicKey)
     case ownedBooks
+    case examCategories, exams(Int32), examTracks(Int32)
 
     var method: String {
         switch self {
@@ -38,12 +39,16 @@ enum PlanQuery: Equatable, Sendable {
         case .roadmapElements: return "roadmap_by_word_level_v2"
         case .wordMeta: return "get_word_list_word_meta_v2"
         case .topicResource: return "get_topic_resource_v2"
+        case .examCategories: return "get_exam_categories"
+        case .exams: return "get_exams"
+        case .examTracks: return "get_exam_audios"
         case .ownedBooks: return "get_payed_books"
         }
     }
 
     var service: String {
         switch self {
+        case .examCategories, .exams, .examTracks: return "words"
         case .plans, .booksInfo, .roadmapElements, .ownedBooks: return "user_study"
         case .wordMeta, .topicResource: return "resource_api"
         default: return "game"
@@ -52,6 +57,7 @@ enum PlanQuery: Equatable, Sendable {
 
     var host: String {
         switch self {
+        case .examCategories, .exams, .examTracks: return "www.baicizhan.com"
         case .plans, .booksInfo, .roadmapElements, .ownedBooks: return "learn.baicizhan.com"
         case .wordMeta, .topicResource: return "resource.baicizhan.com"
         default: return "game.baicizhan.com"
@@ -63,8 +69,8 @@ enum PlanQuery: Equatable, Sendable {
         var message: [UInt8] = [0x82, 0x21, 1, UInt8(method.utf8.count)]
         message.append(contentsOf: method.utf8)
         switch self {
-        case .home, .plans, .ownedBooks: break
-        case .sync(let book), .roadmap(let book):
+        case .home, .plans, .ownedBooks, .examCategories: break
+        case .sync(let book), .roadmap(let book), .exams(let book), .examTracks(let book):
             message.append(0x15) // field 1, i32
             Self.writeZigZag(Int64(book), to: &message)
         case .records(let book):

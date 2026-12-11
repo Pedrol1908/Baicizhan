@@ -141,6 +141,14 @@ final class AccountClient {
         return try reply.result(for: query)
     }
 
+    func memoryHistory(book: Int32) async throws -> [MemoryPoint] {
+        guard book > 0, hasSession else { throw PlanError.expired }
+        let url = URL(string: "https://game.baicizhan.com/api/game/stat/get_game_study_stat?bookId=\(book)")!
+        let (data, response) = try await perform(URLRequest(url: url))
+        guard response.statusCode == 200 else { throw PlanError.server(response.statusCode) }
+        return try MemoryPoint.decode(data)
+    }
+
     /// 提交一组学习记录。字段映射见 PlanWrite；返回解析后的结果结构。
     func write(_ write: PlanWrite) async throws -> PlanValue {
         let path = "/rpc/\(write.service)/\(write.method)/\(Int64(Date.now.timeIntervalSince1970 * 1000))"

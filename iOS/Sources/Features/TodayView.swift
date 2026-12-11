@@ -28,6 +28,20 @@ struct TodayView: View {
                         }
                         if !account.signedIn { todayCard(on: context.date) }
                         actions(on: context.date)
+                        if account.signedIn {
+                            if let plan = account.plan, let book = plan.book {
+                                MemoryHomeCard(account: account, plan: plan, title: book.title)
+                                    .id(plan.bookId)
+                            }
+                            NavigationLink {
+                                ListeningLibrary(account: account)
+                            } label: {
+                                Label("四六级听力", systemImage: "headphones")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(18)
+                                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 20))
+                            }
+                        }
                         if theme != .standard && !account.signedIn {
                             AccountPlanCard(account: account, now: context.date)
                         }
