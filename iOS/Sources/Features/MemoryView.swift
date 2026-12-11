@@ -76,59 +76,7 @@ private struct MemoryWordsView: View {
     var body: some View {
         Group {
             if let plan = account.plan, plan.bookId == bookID {
-                let records = Dictionary(plan.records.map { ($0.topic, $0) }, uniquingKeysWith: { _, last in last })
-                let topics = plan.topics.filter { records[Int($0)] != nil } + plan.topics.filter { records[Int($0)] == nil }
-                let pageCount = max(1, (topics.count + pageSize - 1) / pageSize)
-                let current = min(page, pageCount - 1)
-                let slice = Array(topics.dropFirst(current * pageSize).prefix(pageSize))
-                List {
-                    Section {
-                        Text(plan.book?.title ?? "当前词书").font(.headline)
-                        Text("账号记录读取于 \(plan.readAt.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Section("逐词记录") {
-                        if topics.isEmpty { Text("官方词书暂无单词") }
-                        if let error {
-                            Button(error + " · 重试") { retry += 1 }
-                        }
-                        ForEach(slice, id: \.self) { topic in
-                            let meta = names[topic]
-                            let record = records[Int(topic)]
-                            NavigationLink {
-                                WordMemoryDetail(account: account, bookID: bookID, meta: meta, topic: topic)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(meta?.word ?? "词条 \(String(topic))").font(.headline)
-                                    Text(meta?.meaning ?? (record == nil ? "暂无官方学习记录" : "查看学习记录"))
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    if pageCount > 1 {
-                        HStack {
-                            Button("上一页") { page = current - 1 }.disabled(current == 0)
-                            Spacer()
-                            Text("\(current + 1) / \(pageCount)").monospacedDigit()
-                            Spacer()
-                            Button("下一页") { page = current + 1 }.disabled(current + 1 >= pageCount)
-                        }.buttonStyle(.borderless)
-                    }
-                }
-                .task(id: WordPageKey(topics: slice, retry: retry)) {
-                    error = nil
-                    do {
-                        let metadata = try await account.memoryWords(book: bookID, topics: slice)
-                        try Task.checkCancellation()
-                        names = Dictionary(metadata.map { ($0.key.topicID, $0) }, uniquingKeysWith: { first, _ in first })
-                        if !slice.allSatisfy({ names[$0] != nil }) { error = "部分词条名称暂缺" }
-                    } catch {
-                        guard !Task.isCancelled else { return }
-                        error = "官方词条名称读取失败"
-                    }
-                }
-                .refreshable { await account.refresh(); retry += 1 }
+                wordList(plan)
             } else {
                 ContentUnavailableView("当前词书已变更", systemImage: "books.vertical")
             }
@@ -140,6 +88,66 @@ private struct MemoryWordsView: View {
             while !Task.isCancelled {
                 await account.refresh()
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+    }
+
+    private func wordList(_ plan: AccountPlan) -> some View {
+        let records: [Int: AccountTopicRecord] = Dictionary(plan.records.map { ($0.topic, $0) }, uniquingKeysWith: { _, last in last })
+        let topics = plan.topics.filter { records[Int($0)] != nil } + plan.topics.filter { records[Int($0)] == nil }
+        let pageCount = max(1, (topics.count + pageSize - 1) / pageSize)
+        let current = min(page, pageCount - 1)
+        let slice = Array(topics.dropFirst(current * pageSize).prefix(pageSize))
+        return List {
+            Section {
+                Text(plan.book?.title ?? "当前词书").font(.headline)
+                Text("账号记录读取于 \(plan.readAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("逐词记录") {
+                if topics.isEmpty { Text("官方词书暂无单词") }
+                if let error {
+                    Button(error + " · 重试") { retry += 1 }
+                }
+                ForEach(slice, id: \.self) { (topic: Int32) in
+                    wordLink(topic: topic, hasRecord: records[Int(topic)] != nil)
+                }
+            }
+            if pageCount > 1 {
+                HStack {
+                    Button("上一页") { page = current - 1 }.disabled(current == 0)
+                    Spacer()
+                    Text("\(current + 1) / \(pageCount)").monospacedDigit()
+                    Spacer()
+                    Button("下一页") { page = current + 1 }.disabled(current + 1 >= pageCount)
+                }.buttonStyle(.borderless)
+            }
+        }
+        .task(id: WordPageKey(topics: slice, retry: retry)) {
+            error = nil
+            do {
+                let metadata = try await account.memoryWords(book: bookID, topics: slice)
+                try Task.checkCancellation()
+                names = Dictionary(metadata.map { ($0.key.topicID, $0) }, uniquingKeysWith: { first, _ in first })
+                if !slice.allSatisfy({ names[$0] != nil }) { error = "部分词条名称暂缺" }
+            } catch {
+                guard !Task.isCancelled else { return }
+                error = "官方词条名称读取失败"
+            }
+        }
+        .refreshable { await account.refresh(); retry += 1 }
+    }
+
+    private func wordLink(topic: Int32, hasRecord: Bool) -> some View {
+        let meta: OfficialWordMeta? = names[topic]
+        let title: String = meta?.word ?? "词条 " + String(topic)
+        let subtitle: String = meta?.meaning ?? (hasRecord ? "查看学习记录" : "暂无官方学习记录")
+        return NavigationLink {
+            WordMemoryDetail(account: account, bookID: bookID, meta: meta, topic: topic)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
         }
     }
