@@ -89,17 +89,7 @@ struct TodayView: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 26)
-                .fill(theme == .standard ? Color(.systemBackground) : theme.homeSurface(in: colorScheme))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 26)
-                        .fill(LinearGradient(
-                            colors: [theme.accent.opacity(0.14), .clear],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        ))
-                }
-        }
+        .background { PlanCardFill(corner: 26) }
     }
 
     private func groupProgress(_ mode: StudyMode, on day: Date) -> some View {
@@ -237,7 +227,7 @@ struct TodayView: View {
                 }
             }
             .padding(14)
-            .modifier(HomeActionSurface(theme: theme, colorScheme: colorScheme))
+            .background { PlanCardFill(corner: 18) }
             .contentShape(RoundedRectangle(cornerRadius: 18))
             .opacity(enabled || loading ? 1 : 0.7)
             .accessibilityElement(children: .combine)
@@ -248,16 +238,19 @@ struct TodayView: View {
     }
 }
 
-private struct HomeActionSurface: ViewModifier {
-    let theme: StudyAppearance
-    let colorScheme: ColorScheme
+struct PlanCardFill: View {
+    @Environment(\.studyAppearance) private var theme
+    @Environment(\.colorScheme) private var scheme
+    let corner: CGFloat
 
-    func body(content: Content) -> some View {
-        if colorScheme == .dark && theme != .standard {
-            content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18))
-        } else {
-            content.studyTile(theme, corner: 18, fallback: Color(.systemBackground))
-        }
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        shape
+            .fill(theme == .standard ? Color(.systemBackground) : theme.homeSurface(in: scheme))
+            .overlay {
+                shape.fill(LinearGradient(colors: [theme.accent.opacity(0.14), .clear],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
     }
 }
 

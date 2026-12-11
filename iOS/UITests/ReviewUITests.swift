@@ -219,10 +219,6 @@ final class ReviewUITests: XCTestCase {
             let learn = app.buttons["practice.start.learning"]
             XCTAssertTrue(learn.waitForExistence(timeout: 6))
             capture(app, name: "today-" + key)
-            device.appearance = .dark
-            XCTAssertTrue(learn.isHittable)
-            capture(app, name: "dark-home-" + key)
-            device.appearance = .light
             learn.tap()
             let choices = app.buttons.matching(identifier: "practice.choice")
             if key == "sky" {
@@ -246,15 +242,27 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(sound.isHittable)
             XCTAssertEqual(hint.frame.width, 44, accuracy: 1)
             XCTAssertEqual(sound.frame.height, 44, accuracy: 1)
-            device.appearance = .dark
-            capture(app, name: "dark-review-" + key)
-            device.appearance = .light
             app.buttons["返回今天"].tap()
         }
         app.terminate()
         app.launch()
         app.tabBars.buttons["设置"].tap()
         XCTAssertTrue(app.segmentedControls.buttons["暖白"].isSelected)
+        app.terminate()
+        device.appearance = .dark
+        app.launchArguments.append("-previewDark")
+        app.launch()
+        for (title, key) in [("浅蓝", "sky"), ("暖白", "ivory")] {
+            choose(title)
+            let review = app.buttons["practice.start.review"]
+            XCTAssertTrue(review.waitForExistence(timeout: 6))
+            capture(app, name: "dark-home-" + key)
+            review.tap()
+            XCTAssertTrue(app.buttons["发音"].waitForExistence(timeout: 6))
+            capture(app, name: "dark-review-" + key)
+            app.buttons["返回今天"].tap()
+        }
+        app.tabBars.buttons["设置"].tap()
         app.segmentedControls.buttons["默认"].tap()
     }
 

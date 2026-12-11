@@ -23,6 +23,9 @@ struct VocabularyPracticeApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
+                #if DEBUG && targetEnvironment(simulator)
+                .preferredColorScheme(reviewUIFixture != nil && ProcessInfo.processInfo.arguments.contains("-previewDark") ? .dark : nil)
+                #endif
         }
     }
 }

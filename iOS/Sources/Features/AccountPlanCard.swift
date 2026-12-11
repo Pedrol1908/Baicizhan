@@ -70,7 +70,14 @@ struct AccountPlanCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme == .standard ? Color(.systemBackground) : theme.homeSurface(in: colorScheme), in: RoundedRectangle(cornerRadius: 26))
+        .background {
+            if account.signedIn {
+                PlanCardFill(corner: 26)
+            } else {
+                RoundedRectangle(cornerRadius: 26)
+                    .fill(theme == .standard ? Color(.systemBackground) : theme.homeSurface(in: colorScheme))
+            }
+        }
         .sheet(isPresented: $showingLogin) { AccountLoginView(account: account) }
     }
 
