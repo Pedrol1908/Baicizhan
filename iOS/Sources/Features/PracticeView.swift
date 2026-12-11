@@ -513,7 +513,6 @@ struct PracticeView: View {
                 }
             }
             .padding(theme == .sky ? 12 : 0)
-            .background(theme == .sky ? theme.surface : .clear, in: RoundedRectangle(cornerRadius: 24))
             if prompt.pictures != nil && store.state.showLearningPictures {
                 Button(useTextChoices ? "显示图片选项" : "显示文字选项") {
                     useTextChoices.toggle()
