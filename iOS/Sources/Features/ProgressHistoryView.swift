@@ -8,9 +8,39 @@ struct ProgressHistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("学习统计") {
-                    LabeledContent("已学词数", value: store.state.progress.count.formatted())
-                    LabeledContent("完成组数", value: store.state.receipts.count.formatted())
+                if account.signedIn {
+                    Section {
+                        if let entries = account.bookProgress {
+                            if entries.isEmpty {
+                                Text("账号书架暂无词书").foregroundStyle(.secondary)
+                            }
+                            ForEach(entries) { entry in
+                                let book = account.officialBooks.first { $0.id == entry.id }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(book?.name ?? "词书 #\(entry.id)").font(.headline)
+                                    BookProgressDetail(entry: entry, total: book?.totalWords)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        } else if account.progressUnavailable {
+                            Button("读取账号词书进度失败，点此重试") { Task { await account.refreshBooks() } }
+                        } else {
+                            ProgressView("正在读取账号词书进度…")
+                        }
+                    } header: {
+                        Text("我的词书进度")
+                    } footer: {
+                        if account.catalogUnavailable {
+                            Text("官方词书目录读取失败，下拉可重试。")
+                        } else if let time = account.booksReadAt {
+                            Text("账号进度更新于 \(time.formatted(date: .omitted, time: .standard))")
+                        }
+                    }
+                } else {
+                    Section("本机学习统计") {
+                        LabeledContent("已学词数", value: store.state.progress.count.formatted())
+                        LabeledContent("完成组数", value: store.state.receipts.count.formatted())
+                    }
                 }
                 Section("学习设置") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -64,7 +94,7 @@ struct ProgressHistoryView: View {
                     }
                 }
                 Section("同步状态") {
-                    LabeledContent("学习进度", value: "本机保存")
+                    LabeledContent("练习结算记录", value: "本机保存")
                     LabeledContent("待同步到账号", value: "\(store.state.pendingSync.count) 组")
                     LabeledContent("百词斩账号计划", value: account.plan != nil ? "已读取" : (account.signedIn ? "待读取" : "待登录"))
                     if account.signedIn {
@@ -73,7 +103,34 @@ struct ProgressHistoryView: View {
                     }
                 }
             }
+            .refreshable { await account.refreshBooks() }
             .navigationTitle("进度")
         }
+    }
+}
+
+struct BookProgressDetail: View {
+    let entry: AccountBookProgress?
+    let total: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let learned = entry?.learned, let total {
+                Text("已学 \(learned) / \(total) 词")
+                if total > 0 && learned <= total {
+                    ProgressView(value: Double(learned), total: Double(total))
+                        .accessibilityHidden(true)
+                }
+            } else if let learned = entry?.learned {
+                Text("已学 \(learned) 词 · 总词数待获取")
+            } else if let total {
+                Text("共 \(total) 词 · 暂无账号进度")
+            } else {
+                Text("词数待获取")
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
     }
 }

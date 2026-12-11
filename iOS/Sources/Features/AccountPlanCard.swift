@@ -17,7 +17,11 @@ struct AccountPlanCard: View {
                     ProgressView().accessibilityLabel("正在连接")
                 } else if account.signedIn {
                     Button("刷新", systemImage: "arrow.clockwise") {
-                        Task { await account.refresh() }
+                        Task {
+                            async let books: Void = account.refreshBooks()
+                            await account.refresh()
+                            await books
+                        }
                     }.labelStyle(.iconOnly)
                 }
             }
@@ -25,6 +29,9 @@ struct AccountPlanCard: View {
                 if let plan = account.plan {
                     if let book = plan.book {
                         Text(book.title).font(.title2.weight(.semibold))
+                        if let entry = account.bookProgress?.first(where: { $0.id == plan.bookId }) {
+                            BookProgressDetail(entry: entry, total: account.officialBooks.first { $0.id == entry.id }?.totalWords)
+                        }
                         Text("每日新学 \(book.dailyNew) 词 · 每组 \(book.groupSize) 词")
                             .font(.subheadline).foregroundStyle(.secondary)
                         let currentDay = plan.studyDay(at: now) == plan.studyDay(at: plan.readAt)

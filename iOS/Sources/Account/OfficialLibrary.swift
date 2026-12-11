@@ -3,11 +3,17 @@ import Foundation
 struct OfficialBook: Identifiable, Equatable, Sendable {
     let id: Int32
     let name: String
-    let totalWords: Int
+    let totalWords: Int?
     let groupCount: Int
     let bookFlag: Int
     let image: String?
     let desc: String?
+}
+
+/// One entry of UserPlansBundle.library, keyed by SelectBookPlanInfo.book_id.
+struct AccountBookProgress: Identifiable, Equatable, Sendable {
+    let id: Int32
+    let learned: Int?
 }
 
 struct OfficialRoadmapTopic: Equatable, Sendable {
@@ -90,18 +96,31 @@ struct OfficialLibraryService {
 
     func books() async throws -> [OfficialBook] {
         let reply = try await read(.booksInfo)
-        let rows = reply.optionalField(1)?.listValue ?? reply.firstValue?.optionalField(1)?.listValue ?? []
+        let rows = try responseObject(reply).field(1).items
         return rows.compactMap { row in
             guard let id = row.optionalField(1)?.int32Value,
                   let name = row.optionalField(2)?.textValue,
                   !name.isEmpty else { return nil }
-            let totalWords = row.optionalField(3)?.integerValue ?? 0
+            let totalWords = row.optionalField(3)?.int32Value.flatMap { $0 >= 0 ? Int($0) : nil }
             let groupCount = row.optionalField(5)?.integerValue ?? 0
             let bookFlag = row.optionalField(6)?.integerValue ?? 0
             return OfficialBook(id: id, name: name, totalWords: totalWords, groupCount: groupCount,
                                 bookFlag: bookFlag, image: row.optionalField(7)?.textValue,
                                 desc: row.optionalField(8)?.textValue)
         }.sorted { $0.id < $1.id }
+    }
+
+    func bookProgress() async throws -> [AccountBookProgress] {
+        let bundle = try await read(.plans)
+        let library = try bundle.field(3).items
+        var seen = Set<Int32>()
+        return try library.map { row in
+            guard let id = row.optionalField(1)?.int32Value, id > 0, seen.insert(id).inserted else {
+                throw PlanError.invalidData
+            }
+            let learned = row.optionalField(2)?.int32Value.flatMap { $0 >= 0 ? Int($0) : nil }
+            return AccountBookProgress(id: id, learned: learned)
+        }
     }
 
     func roadmap(bookID: Int32) async throws -> [OfficialRoadmapTopic] {

@@ -83,9 +83,12 @@ final class AccountSession {
     }
 
     private func loadPlan() async {
+        guard let owner = profileStore else { return }
         refreshedPlan = false
         do {
-            plan = try await AccountPlanReader(read: client.read).load()
+            let snapshot = try await AccountPlanReader(read: client.read).load()
+            guard owner === profileStore else { return }
+            plan = snapshot
             refreshedPlan = true
         }
         catch PlanError.expired {
@@ -95,22 +98,60 @@ final class AccountSession {
     }
 
     private(set) var officialBooks: [OfficialBook] = []
-    private(set) var loadingOfficialBooks = false
+    private(set) var bookProgress: [AccountBookProgress]?
+    private(set) var booksReadAt: Date?
+    private(set) var catalogRead = false
+    private(set) var catalogUnavailable = false
+    private(set) var progressUnavailable = false
+    @ObservationIgnored private var booksTask: Task<Void, Never>?
     @ObservationIgnored private var roadmapCache: [Int32: [OfficialRoadmapTopic]] = [:]
 
-    /// Loads the official word-book catalog from UserStudyApiService.get_all_books_basic_info_v4.
-    func refreshOfficialBooks() async -> [OfficialBook] {
-        guard signedIn else { return [] }
-        if loadingOfficialBooks { return officialBooks }
-        loadingOfficialBooks = true
-        defer { loadingOfficialBooks = false }
+    /// Coalesce simultaneous reads. After an acknowledged write, discard any pre-write response.
+    func refreshBooks(afterWrite: Bool = false) async {
+        guard let owner = profileStore, signedIn else { return }
+        if let booksTask {
+            if afterWrite { booksTask.cancel() } else { await booksTask.value; return }
+        }
+        let task = Task {
+            async let catalog: Void = readCatalog(for: owner)
+            async let counts: Void = readBookProgress(for: owner)
+            _ = await (catalog, counts)
+            if !Task.isCancelled, profileStore === owner { booksTask = nil }
+        }
+        booksTask = task
+        await task.value
+    }
+
+    private func readCatalog(for owner: StudyStore) async {
         do {
-            let service = OfficialLibraryService(read: client.read)
-            officialBooks = try await service.books()
-            return officialBooks
+            let books = try await OfficialLibraryService(read: client.read).books()
+            guard !Task.isCancelled, profileStore === owner else { return }
+            officialBooks = books
+            catalogRead = true
+            catalogUnavailable = false
         } catch {
-            show(error)
-            return []
+            guard !Task.isCancelled, profileStore === owner else { return }
+            officialBooks = []
+            catalogUnavailable = true
+        }
+    }
+
+    private func readBookProgress(for owner: StudyStore) async {
+        do {
+            let counts = try await OfficialLibraryService(read: client.read).bookProgress()
+            guard !Task.isCancelled, profileStore === owner else { return }
+            bookProgress = counts
+            progressUnavailable = false
+            booksReadAt = .now
+        } catch {
+            guard !Task.isCancelled, profileStore === owner else { return }
+            bookProgress = nil
+            booksReadAt = nil
+            progressUnavailable = true
+            if (error as? PlanError) == .expired {
+                clearAccount()
+                message = PlanError.expired.localizedDescription
+            }
         }
     }
 
@@ -179,7 +220,9 @@ final class AccountSession {
                 mode: -1, groupCount: 0
             ))
             roadmapCache.removeAll()
+            async let books: Void = refreshBooks(afterWrite: true)
             await loadPlan()
+            await books
             return plan?.bookId == book.id
         } catch {
             show(error)
@@ -220,12 +263,14 @@ final class AccountSession {
         do {
             try await rounds.finish(round: round, answers: answers, combo: combo)
             guard profileStore === store else { return false }
+            async let books: Void = refreshBooks(afterWrite: true)
             store.markSynced(saved.id, synced: true)
             guard store.state.receipts.first(where: { $0.id == saved.id })?.synced == true else {
                 syncReport = "服务器已确认，本机同步标记尚未保存。"
                 return false
             }
             await loadPlan()
+            await books
             syncReport = refreshedPlan ? "本组已同步，已重新读取今日计划。" : "本组已同步，今日计划待读取。"
             return true
         } catch {
@@ -249,7 +294,14 @@ final class AccountSession {
         rounds = nil
         refreshedPlan = false
         roadmapCache.removeAll()
+        booksTask?.cancel()
+        booksTask = nil
         officialBooks = []
+        bookProgress = nil
+        booksReadAt = nil
+        catalogRead = false
+        catalogUnavailable = false
+        progressUnavailable = false
         refreshPending = false
         resendAfter = .distantPast
         signedIn = false

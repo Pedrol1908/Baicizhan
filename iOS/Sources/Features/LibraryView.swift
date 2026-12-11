@@ -10,8 +10,6 @@ struct LibraryView: View {
     @State private var selectedWord: VocabularyWord?
     @State private var importReport: ImportReport?
     @State private var importing = false
-    @State private var officialBooks: [OfficialBook] = []
-    @State private var loadingBooks = false
     @State private var loadingBookID: Int32?
     @State private var officialMessage: String?
 
@@ -30,21 +28,24 @@ struct LibraryView: View {
                     if !account.signedIn {
                         Text("登录百词斩账号后可加载官方词书。")
                             .foregroundStyle(.secondary)
-                    } else if loadingBooks && officialBooks.isEmpty {
+                    } else if account.catalogUnavailable {
+                        Button("重新加载官方词书") { Task { await account.refreshBooks() } }
+                    } else if !account.catalogRead {
                         ProgressView("正在加载官方词书…")
-                    } else if officialBooks.isEmpty {
-                        Button("重新加载官方词书") {
-                            Task { await loadOfficialBooks() }
-                        }
+                    } else if account.officialBooks.isEmpty {
+                        Button("暂无官方词书，点此刷新") { Task { await account.refreshBooks() } }
                     } else {
-                        ForEach(officialBooks) { book in
+                        if account.progressUnavailable {
+                            Button("账号进度读取失败，点此重试") { Task { await account.refreshBooks() } }
+                        }
+                        ForEach(account.officialBooks) { book in
                             Button {
                                 Task { await loadOfficialBook(book) }
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(book.name).font(.headline).foregroundStyle(.primary)
-                                        Text("\(book.totalWords) 词 · 官方词书").font(.caption).foregroundStyle(.secondary)
+                                        BookProgressDetail(entry: account.bookProgress?.first { $0.id == book.id }, total: book.totalWords)
                                     }
                                     Spacer()
                                     if loadingBookID == book.id {
@@ -82,7 +83,7 @@ struct LibraryView: View {
                 }
             }
             .overlay {
-                if matches.isEmpty && officialBooks.isEmpty {
+                if !account.signedIn && matches.isEmpty {
                     ContentUnavailableView(
                         query.isEmpty ? "词库为空" : "没有找到单词",
                         systemImage: "magnifyingglass",
@@ -92,8 +93,7 @@ struct LibraryView: View {
             }
             .navigationTitle("词库")
             .searchable(text: $query, prompt: "搜索单词或释义")
-            .task { await loadOfficialBooks() }
-            .onChange(of: account.signedIn) { _, _ in Task { await loadOfficialBooks() } }
+            .refreshable { await account.refreshBooks() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if importing {
@@ -131,18 +131,6 @@ struct LibraryView: View {
             .sheet(item: $selectedWord) { word in
                 WordCard(word: word, record: store.state.progress[word.id], pronunciationEnabled: store.state.autoPronounce)
             }
-        }
-    }
-
-    private func loadOfficialBooks() async {
-        guard account.signedIn, !loadingBooks else { return }
-        loadingBooks = true
-        defer { loadingBooks = false }
-        officialBooks = await account.refreshOfficialBooks()
-        if officialBooks.isEmpty, account.signedIn, account.message == nil {
-            officialMessage = "没有读取到官方词书，请稍后重试。"
-        } else {
-            officialMessage = nil
         }
     }
 

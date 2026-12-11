@@ -61,6 +61,7 @@ private struct AccountTabs: View {
     let store: StudyStore
     let account: AccountSession
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
+    @Environment(\.scenePhase) private var phase
     @State private var presentation: RoundPresentation?
 
     var body: some View {
@@ -73,6 +74,13 @@ private struct AccountTabs: View {
             }
             Tab("进度", systemImage: "chart.bar.xaxis") {
                 ProgressHistoryView(store: store, account: account)
+            }
+        }
+        .task(id: phase == .active && account.signedIn) {
+            guard phase == .active, account.signedIn else { return }
+            while !Task.isCancelled {
+                await account.refreshBooks()
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }
         .tint(appearance.accent)

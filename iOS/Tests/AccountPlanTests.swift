@@ -19,6 +19,43 @@ private enum SamplePlan {
 }
 
 final class AccountPlanTests: XCTestCase {
+    func testBooksReadTheAccountLibraryAndCatalogByID() async throws {
+        func service(learned: Int64) -> OfficialLibraryService {
+            OfficialLibraryService { query in
+                switch query {
+                case .plans:
+                    return .fields([1: .list([.number(21)]), 3: .list([
+                        .fields([1: .number(99), 2: .number(0)]),
+                        .fields([1: .number(21), 2: .number(learned), 4: .number(10)]),
+                        .fields([1: .number(40)])])])
+                case .booksInfo:
+                    return .fields([1: .list([
+                        .fields([1: .number(21), 2: .binary(Data("A".utf8)), 3: .number(4021)]),
+                        .fields([1: .number(40), 2: .binary(Data("B".utf8))]),
+                        .fields([1: .number(77), 2: .binary(Data("C".utf8)), 3: .number(918)])])])
+                default: throw PlanError.invalidData
+                }
+            }
+        }
+        let first = try await service(learned: 32).bookProgress()
+        XCTAssertEqual(first, [.init(id: 99, learned: 0), .init(id: 21, learned: 32), .init(id: 40, learned: nil)])
+        let updated = try await service(learned: 29).bookProgress()
+        XCTAssertEqual(updated.first { $0.id == 21 }?.learned, 29)
+        let catalog = try await service(learned: 29).books()
+        XCTAssertEqual(catalog.first { $0.id == 21 }?.totalWords, 4021)
+        XCTAssertNil(catalog.first { $0.id == 40 }?.totalWords)
+        XCTAssertNil(updated.first { $0.id == 77 })
+    }
+
+    func testEmptyBookLibraryIsDistinctFromAMissingServerList() async throws {
+        let empty = try await OfficialLibraryService { _ in .fields([3: .list([])]) }.bookProgress()
+        XCTAssertEqual(empty, [])
+        do {
+            _ = try await OfficialLibraryService { _ in .fields([:]) }.bookProgress()
+            XCTFail("A missing library must not be displayed as a successful empty result")
+        } catch { XCTAssertEqual(error as? PlanError, .invalidData) }
+    }
+
     func testReadOnlyCallsMatchCompactReference() {
         let reference: [(PlanQuery, String)] = [
             (.home, "AAAADIIhAQdob21lX3YyAA=="),
