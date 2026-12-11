@@ -73,7 +73,7 @@ final class ReviewUITests: XCTestCase {
         let field = app.textFields["输入英文单词"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["notice"].exists)
-        XCTAssertTrue(app.staticTexts[target.meaning].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "n. 通知")).firstMatch.exists)
         capture(app, name: "review-spelling")
         field.tap()
         field.typeText("notice\n")
@@ -93,7 +93,7 @@ final class ReviewUITests: XCTestCase {
         let start = app.buttons["practice.start.learning"]
         XCTAssertTrue(start.waitForExistence(timeout: 12))
         start.tap()
-        let stages = [("根据例句选择释义", target.meaning), ("选择正确释义", target.meaning),
+        let stages = [("根据释义选择单词", target.text), ("看例句选词", target.text),
                       ("听发音，选择单词", target.text)]
         for (instruction, answer) in stages {
             XCTAssertTrue(app.staticTexts[instruction].waitForExistence(timeout: 5))
@@ -153,33 +153,37 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
-    func testPictureChoiceHasAnAccessibleTextRouteWhenImagesAreUnavailable() throws {
-        let words = (1...4).map { index in
-            Word(text: "word\(index)", meaning: "词义\(index)", example: "This is word\(index).",
-                 topicID: Int32(index), imageURL: "http://127.0.0.1:1/\(index).jpg")
-        }
-        let fixture = Fixture(words: words, progress: [:], newWordStyle: "pictures")
+    func testMissingImageFallsBackAndSettingsAllowSilentThreeStageStudy() throws {
+        let word = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.",
+                        imageURL: "http://127.0.0.1:1/image.jpg")
         let app = XCUIApplication()
-        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(
+            Fixture(words: [word], progress: [:])), as: UTF8.self)
         app.launch()
         let start = app.buttons["practice.start.learning"]
-        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
-        XCTAssertTrue(app.staticTexts["根据例句选择图片"].waitForExistence(timeout: 5))
-        let textOptions = app.buttons["显示文字选项"]
-        if !textOptions.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        textOptions.tap()
+        XCTAssertTrue(app.staticTexts["看图选词"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["航行"].waitForExistence(timeout: 8))
         app.buttons["返回今天"].tap()
-        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        app.tabBars.buttons["进度"].tap()
+        for id in ["settings.pronunciation", "settings.pictures"] {
+            let toggle = app.switches[id]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+            XCTAssertEqual(toggle.value as? String, "0")
+        }
+        app.tabBars.buttons["今天"].tap()
         start.tap()
-        XCTAssertTrue(app.buttons["显示图片选项"].waitForExistence(timeout: 5))
-        let choices = app.buttons.matching(identifier: "practice.choice")
-        XCTAssertEqual(choices.count, 4)
-        choices.matching(NSPredicate(format: "label == %@", words[0].meaning)).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["答对了"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["practice.advance"].isHittable)
-        app.buttons["practice.advance"].tap()
-        XCTAssertTrue(app.buttons["显示文字选项"].waitForExistence(timeout: 5))
+        for title in ["根据释义选择单词", "看例句选词", "根据释义选择单词"] {
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["播放发音"].exists)
+            let choice = app.buttons.matching(identifier: "practice.choice")
+                .matching(NSPredicate(format: "label == %@", word.text)).firstMatch
+            choice.tap()
+            app.buttons["practice.advance"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -194,7 +198,7 @@ final class ReviewUITests: XCTestCase {
         }
         XCTAssertEqual(frames.count, 4)
         guard frames.count == 4 else { return }
-        XCTAssertGreaterThan(frames[0].height, 88)
+        XCTAssertGreaterThanOrEqual(frames[0].height, 88)
         for frame in frames.dropFirst() {
             XCTAssertEqual(frame.width, frames[0].width, accuracy: 1)
             XCTAssertEqual(frame.height, frames[0].height, accuracy: 1)

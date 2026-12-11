@@ -77,6 +77,8 @@ struct AccountPlan: Sendable {
 struct DayTopics {
     var unstarted: [Int32] = []
     var due: [Int32] = []
+    var future: [Int32] = []
+    var mastered: [Int32] = []
     var reviewedToday = 0
     var newToday = 0
 
@@ -84,6 +86,8 @@ struct DayTopics {
         var byTopic: [Int: AccountTopicRecord] = [:]
         for record in records { byTopic[record.topic] = record }
         var dueRows: [(day: Int, position: Int, topic: Int32)] = []
+        var futureRows: [(day: Int, position: Int, topic: Int32)] = []
+        var masteredRows: [(day: Int, position: Int, topic: Int32)] = []
         var seen = Set<Int32>()
         for (index, topic) in roadmap.enumerated() where topic > 0 && seen.insert(topic).inserted {
             guard let record = byTopic[Int(topic)] else {
@@ -96,11 +100,18 @@ struct DayTopics {
                 unstarted.append(topic)
             } else if record.lastStudyDay == today {
                 if (10_000...40_000).contains(record.stage) { newToday += 1 }
-            } else if record.interval < 100 && record.nextReviewDay <= today {
+            } else if record.interval >= 100 {
+                // 长间隔「已掌握」词：官方只在没有到期词时用来补足一组，且当天学过的排除。
+                if record.lastStudyDay != today { masteredRows.append((record.nextReviewDay, index, topic)) }
+            } else if record.nextReviewDay <= today {
                 dueRows.append((record.nextReviewDay, index, topic))
+            } else {
+                futureRows.append((record.nextReviewDay, index, topic))
             }
         }
         due = dueRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
+        future = futureRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
+        mastered = masteredRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
     }
 
     func remainingNew(dailyNew: Int, completed: Int, size: Int) -> Int {
@@ -198,10 +209,14 @@ struct AccountPlanReader {
             throw PlanError.invalidData
         }
         let remaining = topics.remainingNew(dailyNew: dailyNew, completed: completed, size: size)
-        let learning = remaining > 0 || hasOpenLearning || completed > 0
-            ? PlanGroups(done: completed, total: max(completed, min(target, completed + rounded(remaining)))) : nil
+        // 官方 u.b 的上界：组数必须在 1...100，超出视为无效，不显示数字。
+        func valid(_ groups: Int) -> Bool { (1...100).contains(groups) }
+        let learningTotal = max(completed, min(target, completed + rounded(remaining)))
+        let learning = (remaining > 0 || hasOpenLearning || completed > 0) && valid(learningTotal)
+            ? PlanGroups(done: completed, total: learningTotal) : nil
         let reviewWords = topics.reviewedToday + topics.due.count
-        let review = reviewWords > 0 ? PlanGroups(done: rounded(topics.reviewedToday), total: rounded(reviewWords)) : nil
+        let review = reviewWords > 0 && valid(rounded(reviewWords))
+            ? PlanGroups(done: rounded(topics.reviewedToday), total: rounded(reviewWords)) : nil
         return (learning, review)
     }
 }

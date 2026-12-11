@@ -17,16 +17,21 @@ enum StudyMode: String, Codable, Sendable, Equatable {
 enum QuestionKind: String, Codable, Sendable {
     case meaning
     case sentence
+    case pictureWord, sentenceWord
     case sentencePicture
     case wordPicture
     case listening
     case audioWord
     case spelling
 
+    var selectsEnglish: Bool { self == .pictureWord || self == .sentenceWord || self == .audioWord }
+
     var instruction: String {
         switch self {
         case .meaning: return "选择正确释义"
         case .sentence: return "根据例句选择释义"
+        case .pictureWord: return "看图选词"
+        case .sentenceWord: return "看例句选词"
         case .sentencePicture: return "根据例句选择图片"
         case .wordPicture: return "根据单词选择图片"
         case .listening: return "听发音，选择正确释义"
@@ -82,16 +87,18 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     let id: UUID
     let wordID: UUID
     let kind: QuestionKind
-    let choices: [String]
-    let pictures: [PictureChoice]?
+    private(set) var choices: [String]
+    let labels: [String: String]?
+    private(set) var pictures: [PictureChoice]?
     let isRetry: Bool
     let stage: Int?
 
     init(wordID: UUID, kind: QuestionKind, choices: [String], pictures: [PictureChoice]? = nil,
-         isRetry: Bool = false, stage: Int? = nil) {
+         isRetry: Bool = false, stage: Int? = nil, labels: [String: String]? = nil) {
         id = UUID()
         self.wordID = wordID
         self.kind = kind
+        self.labels = labels
         self.choices = choices
         self.pictures = pictures
         self.isRetry = isRetry
@@ -99,7 +106,28 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     }
 
     func retry() -> StudyPrompt {
-        StudyPrompt(wordID: wordID, kind: kind, choices: choices, pictures: pictures?.shuffled(), isRetry: true, stage: stage)
+        var next = StudyPrompt(wordID: wordID, kind: kind, choices: choices, pictures: pictures, isRetry: true,
+                               stage: stage, labels: labels)
+        next.shuffleChoices()
+        return next
+    }
+
+    mutating func shuffleChoices() {
+        // A nonzero rotation changes the position of every selectable answer.
+        if choices.count > 1 {
+            let shift = Int.random(in: 1..<choices.count)
+            choices = Array(choices[shift...] + choices[..<shift])
+        }
+        if let existing = pictures, existing.count > 1 {
+            let shift = Int.random(in: 1..<existing.count)
+            pictures = Array(existing[shift...] + existing[..<shift])
+        }
+    }
+
+    func title(for choice: String, word: VocabularyWord) -> String {
+        if kind.selectsEnglish || kind == .spelling { return choice }
+        if let label = labels?[choice] { return label }
+        return choice == word.meaning ? word.studyMeaning : StudyMeaning.compact(choice)
     }
 
     static func choiceKey(_ label: String) -> String {
@@ -108,11 +136,11 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
 
     /// Older rounds may contain two definitions that differ only in surrounding whitespace.
     func visibleChoices(for word: VocabularyWord) -> [String] {
-        let expected = kind == .audioWord ? word.text : word.meaning
-        let expectedKey = Self.choiceKey(expected)
+        let expected = kind.selectsEnglish ? word.text : word.meaning
+        let expectedKey = Self.choiceKey(title(for: expected, word: word))
         var seen = Set<String>()
         return choices.compactMap { label in
-            let key = Self.choiceKey(label)
+            let key = Self.choiceKey(title(for: label, word: word))
             guard seen.insert(key).inserted else { return nil }
             return key == expectedKey && choices.contains(expected) ? expected : label
         }
@@ -173,53 +201,40 @@ struct StudyRound: Identifiable, Codable, Sendable {
             combo = 0
             maxCombo = 0
         }
-        let meanings = Array(Set(library.map { $0.meaning }))
-        let spellings = Array(Set(library.map { $0.text }))
-        var questions: [StudyPrompt] = []
-        var pictures: [UUID: [PictureChoice]] = [:]
-        if mode == .learning && newWordStyle == .pictures {
-            let pool = words.compactMap(PictureChoice.init)
-            for word in words {
-                pictures[word.id] = PictureChoice(word)?.options(from: pool)
-            }
-        }
-
         let stages: [QuestionKind]
         switch mode {
-        case .learning: stages = [.sentence, .meaning, .audioWord]
+        case .learning: stages = [.pictureWord, .sentenceWord, .audioWord]
         case .review: stages = reviewSpelling ? [.meaning, .spelling] : [.meaning]
         case .spelling: stages = [.spelling]
         }
-
-        let pictureStages: [QuestionKind] = [.sentencePicture, .wordPicture, .meaning]
-        for (stage, defaultKind) in stages.enumerated() {
+        var questions: [StudyPrompt] = []
+        for (stage, kind) in stages.enumerated() {
             for word in words {
-                let candidates = pictures[word.id]
-                let kind = candidates == nil ? defaultKind : pictureStages[stage]
-                if (kind == .sentence || kind == .sentencePicture),
-                   word.example?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false { continue }
-                if (kind == .sentencePicture || kind == .wordPicture), let candidates {
-                    questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: [],
-                                                 pictures: candidates.shuffled(), stage: stage))
-                    continue
-                }
-                let pool = kind == .audioWord ? spellings : meanings
                 if kind == .spelling {
-                    questions.append(StudyPrompt(wordID: word.id, kind: .spelling, choices: [], stage: stage))
+                    questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: [], stage: stage))
                     continue
                 }
-                let expected = kind == .audioWord ? word.text : word.meaning
-                var seen = Set([StudyPrompt.choiceKey(expected), ""])
-                func unseen(_ label: String) -> Bool { seen.insert(StudyPrompt.choiceKey(label)).inserted }
-                var alternatives = Array(pool.shuffled().filter(unseen).prefix(3))
-                if alternatives.count < 3 {
-                    let fallback = StarterDeck.words.filter { $0.key != word.key }.map {
-                        kind == .audioWord ? $0.text : $0.meaning
+                let answer = kind.selectsEnglish ? word.text : word.meaning
+                let answerTitle = kind.selectsEnglish ? word.text : word.studyMeaning
+                var choices = [answer]
+                var labels = [answer: answerTitle]
+                var seen = Set([VocabularyWord.normalized(answerTitle), ""])
+                // Prefer alternatives from the active library. Both raw answers and displayed
+                // labels must be distinct when different cards share a translation or headword.
+                for pool in [library, StarterDeck.words] {
+                    for candidate in pool.shuffled() where candidate.key != word.key {
+                        let value = kind.selectsEnglish ? candidate.text : candidate.meaning
+                        let title = kind.selectsEnglish ? candidate.text : candidate.studyMeaning
+                        if labels[value] == nil && seen.insert(VocabularyWord.normalized(title)).inserted {
+                            labels[value] = title
+                            choices.append(value)
+                        }
+                        if choices.count == 4 { break }
                     }
-                    alternatives += fallback.shuffled().filter(unseen).prefix(3 - alternatives.count)
+                    if choices.count == 4 { break }
                 }
-                let choices = (alternatives + [expected]).shuffled()
-                questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices, stage: stage))
+                questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices.shuffled(),
+                                             stage: stage, labels: kind.selectsEnglish ? nil : labels))
             }
         }
         prompts = questions
@@ -227,6 +242,18 @@ struct StudyRound: Identifiable, Codable, Sendable {
 
     var current: StudyPrompt? {
         prompts.indices.contains(position) ? prompts[position] : nil
+    }
+
+    var progressTotal: Int { prompts.filter { !$0.isRetry }.count }
+
+    var progressCompleted: Int {
+        // Retries of the same word and stage represent the original unfinished task.
+        let pending = prompts.dropFirst(position).dropFirst(feedback?.correct == true ? 1 : 0)
+        var remaining = Set<String>()
+        for prompt in pending {
+            remaining.insert("\(prompt.wordID)-\(prompt.stage.map(String.init) ?? prompt.kind.rawValue)")
+        }
+        return max(0, progressTotal - remaining.count)
     }
 
     var isFinished: Bool { current == nil }
@@ -267,14 +294,14 @@ struct StudyRound: Identifiable, Codable, Sendable {
             // A displayed definition may include leading or trailing line breaks.
             submitted = prompt.choices.contains(response) ? response : trimmed
             guard prompt.choices.contains(submitted) else { return }
-            expected = prompt.kind == .audioWord ? word.text : word.meaning
+            expected = prompt.kind.selectsEnglish ? word.text : word.meaning
             correct = StudyPrompt.choiceKey(submitted) == StudyPrompt.choiceKey(expected)
         }
 
         let assisted = usedHint || pausedHint == true
         if let topic = word.topicID, let index = answers?.firstIndex(where: { $0.topic == topic }),
            let previous = answers?[index] {
-            let independent = correct && !assisted
+            let independent = correct && !assisted && needsCorrection != true
             let first = previous.attempts == 0
             answers?[index] = NativeWordAnswer(
                 topic: topic, correct: previous.correct + (independent ? 1 : 0), attempts: previous.attempts + 1,
@@ -309,6 +336,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         guard let feedback else { return }
         pausedDraft = nil
         if !feedback.correct && needsCorrection == true {
+            prompts[position].shuffleChoices()
             self.feedback = nil
             return
         }

@@ -1,4 +1,4 @@
-import AVFoundation
+import NaturalLanguage
 import SwiftUI
 import UIKit
 
@@ -60,32 +60,6 @@ private struct ChoiceGridLayout: Layout {
     }
 }
 
-@MainActor
-final class WordSpeech {
-    static let shared = WordSpeech()
-    private let synthesizer = AVSpeechSynthesizer()
-    private var player: AVPlayer?
-
-    func say(_ word: String, audioURL: String? = nil) {
-        stop()
-        if let audioURL, let url = URL(string: audioURL) {
-            player = AVPlayer(url: url)
-            player?.play()
-            return
-        }
-        let speech = AVSpeechUtterance(string: word)
-        speech.voice = AVSpeechSynthesisVoice(language: "en-US")
-        speech.rate = 0.45
-        synthesizer.speak(speech)
-    }
-
-    func stop() {
-        player?.pause()
-        player = nil
-        synthesizer.stopSpeaking(at: .immediate)
-    }
-}
-
 struct PracticeView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -144,13 +118,17 @@ struct PracticeView: View {
             hintVisible = round?.pausedHint == true
             useTextChoices = draft?.useTextChoices == true
             spellingFocused = false
-            if let round, let prompt = round.current,
-               (prompt.kind == .listening || prompt.kind == .audioWord), round.feedback == nil,
-               let word = word(for: prompt) {
-                WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+        }
+        .onChange(of: visiblePromptID, initial: true) { _, id in
+            startTiming(id)
+            if let id, let prompt = round?.current, prompt.id == id, let word = word(for: prompt) {
+                WordSpeech.shared.stop()
+                if [.audioWord, .listening, .meaning, .wordPicture].contains(prompt.kind) { pronounce(word) }
             }
         }
-        .onChange(of: visiblePromptID, initial: true) { _, id in startTiming(id) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { WordSpeech.shared.stop() }
+        }
         .onDisappear {
             startTiming(nil)
             WordSpeech.shared.stop()
@@ -195,19 +173,26 @@ struct PracticeView: View {
                           usedHint: hintVisible, draft: draft)
     }
 
+    private func pronounce(_ word: VocabularyWord) {
+        guard store.state.autoPronounce, scenePhase == .active else { return }
+        WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+    }
+
     private func submitAnswer(_ response: String) {
         guard scenePhase == .active, let id = round?.current?.id, round?.feedback == nil else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible)
         if round?.feedback != nil {
+            if let prompt = round?.current, [.pictureWord, .sentenceWord, .spelling].contains(prompt.kind),
+               let word = word(for: prompt) { pronounce(word) }
             startedAnswerAt = nil
             answeringID = nil
         }
     }
 
     private func header(_ round: StudyRound) -> some View {
-        let completed = round.position + (round.feedback?.correct == true ? 1 : 0)
-        let percent = Int((Double(completed) / Double(max(1, round.prompts.count))) * 100)
+        let completed = round.progressCompleted
+        let percent = Int((Double(completed) / Double(max(1, round.progressTotal))) * 100)
         return VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Button {
@@ -228,7 +213,7 @@ struct PracticeView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            ProgressView(value: Double(completed), total: Double(max(1, round.prompts.count)))
+            ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
                 .tint(StudyTheme.accent)
         }
         .padding(.horizontal, 18)
@@ -251,14 +236,16 @@ struct PracticeView: View {
                         optionGrid(prompt, word: word, feedback: round.feedback)
                     }
                     if let feedback = round.feedback {
-                        Label(feedback.correct ? "答对了" : "正确答案是 \(prompt.pictures == nil ? feedback.expected : word.meaning)",
+                        Label(feedback.correct ? "答对了" : "正确答案是 \(prompt.pictures == nil ? prompt.title(for: feedback.expected, word: word) : word.studyMeaning)",
                               systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(feedback.correct ? StudyTheme.accent : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if round.feedback?.correct == true && round.feedback?.usedHint == true {
+                if round.feedback?.correct == true && round.needsCorrection == true {
+                    Text("已订正。稍后独立答对这题才计入进度。").font(.subheadline).foregroundStyle(.secondary)
+                } else if round.feedback?.correct == true && round.feedback?.usedHint == true {
                     Text("本题用过提示，稍后会再练一次。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -283,16 +270,28 @@ struct PracticeView: View {
 
     private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
         VStack(spacing: 14) {
-            Text(prompt.kind.instruction)
+            Text(instruction(prompt, word: word))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-            if prompt.kind == .sentence, word.imageURL != nil {
+            if store.state.showLearningPictures, prompt.kind != .pictureWord, word.imageURL != nil {
                 media(word)
             }
             switch prompt.kind {
+            case .pictureWord:
+                if store.state.showLearningPictures, word.imageURL != nil {
+                    media(word, fallback: word.studyMeaning)
+                } else {
+                    Text(word.studyMeaning).font(.title2.weight(.semibold))
+                }
+            case .sentenceWord:
+                Text(maskedSentence(word) ?? word.exampleTranslation ?? word.studyMeaning)
+                    .font(.title2.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                if hintVisible { Text(word.studyMeaning).foregroundStyle(.secondary) }
             case .audioWord, .listening:
+                if store.state.autoPronounce {
                 Button {
-                    WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+                    pronounce(word)
                 } label: {
                     Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 34, weight: .medium))
@@ -301,9 +300,12 @@ struct PracticeView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("播放发音")
-                if hintVisible { phoneticRow(word) }
+                if hintVisible { Text(word.studyMeaning).font(.headline) }
+                } else {
+                    Text(prompt.kind == .listening ? word.text : word.studyMeaning).font(.title2.weight(.semibold))
+                }
             case .spelling:
-                Text(word.meaning)
+                Text(word.studyMeaning)
                     .font(.title2.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if hintVisible { Text("\(word.text.count) 个字符").foregroundStyle(.secondary) }
@@ -337,12 +339,14 @@ struct PracticeView: View {
         .background(.background, in: RoundedRectangle(cornerRadius: 22))
     }
 
-    private func media(_ word: VocabularyWord) -> some View {
+    private func media(_ word: VocabularyWord, fallback: String? = nil) -> some View {
         Group {
             if let imageURL = word.imageURL, let url = URL(string: imageURL) {
                 LearningImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
+                    } else if let fallback {
+                        Text(fallback).font(.title2.weight(.medium)).multilineTextAlignment(.center)
                     } else if phase.error != nil {
                         mediaPlaceholder
                     } else {
@@ -379,9 +383,9 @@ struct PracticeView: View {
             if let phonetic = word.phoneticUS {
                 Text("美 \(phonetic)")
             }
-            if word.audioUS != nil || word.phoneticUS != nil {
+            if store.state.autoPronounce {
                 Button {
-                    WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+                    pronounce(word)
                 } label: {
                     Image(systemName: "speaker.wave.2")
                 }
@@ -395,6 +399,34 @@ struct PracticeView: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity)
+    }
+
+    private func instruction(_ prompt: StudyPrompt, word: VocabularyWord) -> String {
+        if prompt.kind == .pictureWord && (!store.state.showLearningPictures || word.imageURL == nil) {
+            return "根据释义选择单词"
+        }
+        if !store.state.autoPronounce {
+            if prompt.kind == .audioWord { return "根据释义选择单词" }
+            if prompt.kind == .listening { return "选择正确释义" }
+        }
+        return prompt.kind.instruction
+    }
+
+    private func maskedSentence(_ word: VocabularyWord) -> String? {
+        guard let original = word.example else { return nil }
+        let pattern = #"(?i)(?<![a-z])"# + NSRegularExpression.escapedPattern(for: word.text) + #"(?![a-z])"#
+        let tagger = NLTagger(tagSchemes: [.lemma])
+        tagger.string = original
+        var ranges: [Range<String.Index>] = []
+        tagger.enumerateTags(in: original.startIndex..<original.endIndex, unit: .word, scheme: .lemma,
+                             options: [.omitWhitespace, .omitPunctuation]) { lemma, range in
+            if let lemma, VocabularyWord.normalized(lemma.rawValue) == word.key { ranges.append(range) }
+            return true
+        }
+        var text = original
+        for range in ranges.reversed() { text.replaceSubrange(range, with: "____") }
+        text = text.replacingOccurrences(of: pattern, with: "____", options: .regularExpression)
+        return text.contains("____") ? text : nil
     }
 
     private func highlightedSentence(_ sentence: String, word: String) -> Text {
@@ -416,11 +448,11 @@ struct PracticeView: View {
                     }
                 } else {
                     ForEach(prompt.visibleChoices(for: word), id: \.self) { choice in
-                        option(choice, feedback: feedback)
+                        option(choice, feedback: feedback, title: prompt.title(for: choice, word: word))
                     }
                 }
             }
-            if prompt.pictures != nil {
+            if prompt.pictures != nil && store.state.showLearningPictures {
                 Button(useTextChoices ? "显示图片选项" : "显示文字选项") {
                     useTextChoices.toggle()
                     savePresentation(for: prompt.id, elapsedMilliseconds: 0)
@@ -430,7 +462,7 @@ struct PracticeView: View {
         }
     }
 
-    private func option(_ choice: String, feedback: AnswerFeedback?, picture: PictureChoice? = nil) -> some View {
+    private func option(_ choice: String, feedback: AnswerFeedback?, picture: PictureChoice? = nil, title: String? = nil) -> some View {
         let isExpected = feedback?.expected == choice
         let isMiss = feedback?.response == choice && feedback?.correct == false
         return Button {
@@ -438,21 +470,21 @@ struct PracticeView: View {
         } label: {
             HStack(alignment: .center, spacing: 8) {
                 Group {
-                    if let picture, !useTextChoices {
+                    if let picture, !useTextChoices, store.state.showLearningPictures {
                         LearningImage(url: picture.url) { phase in
                             switch phase {
                             case .success(let image):
                                 image.resizable().scaledToFit().frame(height: 104)
                             case .failure:
-                                Text(picture.meaning)
+                                Text(StudyMeaning.compact(picture.meaning))
                             case .empty:
                                 ProgressView().frame(height: 104)
                             @unknown default:
-                                Text(picture.meaning)
+                                Text(StudyMeaning.compact(picture.meaning))
                             }
                         }
                     } else {
-                        Text(picture?.meaning ?? choice)
+                        Text(picture.map { StudyMeaning.compact($0.meaning) } ?? title ?? choice)
                     }
                 }
                     .font(.body.weight(.medium))
@@ -485,7 +517,7 @@ struct PracticeView: View {
         }
         .buttonStyle(.plain)
         .disabled(feedback != nil)
-        .accessibilityLabel(Text(picture?.meaning ?? choice))
+        .accessibilityLabel(Text(picture.map { StudyMeaning.compact($0.meaning) } ?? title ?? choice))
         .accessibilityValue(isExpected ? "正确答案" : (isMiss ? "答错" : ""))
         .accessibilityIdentifier("practice.choice")
     }
@@ -522,7 +554,9 @@ struct PracticeView: View {
         case .spelling: hasHint = true
         case .sentence, .sentencePicture: hasHint = word.exampleTranslation != nil
         case .meaning, .wordPicture: hasHint = word.example != nil
-        case .audioWord, .listening: hasHint = word.phoneticUS != nil || word.phoneticUK != nil
+        case .audioWord, .listening: hasHint = store.state.autoPronounce && prompt.kind == .audioWord
+        case .pictureWord: hasHint = false
+        case .sentenceWord: hasHint = true
         }
         return HStack(spacing: 28) {
             if hasHint {
@@ -537,11 +571,12 @@ struct PracticeView: View {
                 }
                 .disabled(hintVisible)
             }
+            if store.state.autoPronounce && ![.pictureWord, .sentenceWord, .audioWord, .listening, .spelling].contains(prompt.kind) {
             Button {
                 if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
                     WordSpeech.shared.say(sentence, audioURL: word.sentenceAudioURL)
                 } else {
-                    WordSpeech.shared.say(word.text, audioURL: word.audioUS)
+                    pronounce(word)
                 }
             } label: {
                 VStack(spacing: 3) {
@@ -549,6 +584,7 @@ struct PracticeView: View {
                     Text("发音").font(.caption)
                 }
                 .frame(maxWidth: .infinity)
+            }
             }
         }
         .font(.system(size: 20, weight: .medium))
@@ -578,7 +614,7 @@ struct PracticeView: View {
     }
 
     private func showsDetail(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> Bool {
-        if prompt.kind == .sentence || prompt.kind == .sentencePicture { return true }
+        if prompt.kind == .sentence || prompt.kind == .sentencePicture || prompt.kind == .sentenceWord || prompt.kind == .pictureWord || prompt.kind == .audioWord { return true }
         return round.missedWords.contains(word.id)
     }
 
@@ -593,7 +629,7 @@ struct PracticeView: View {
                     .foregroundStyle(StudyTheme.accent)
             }
             phoneticRow(word)
-            Text(word.meaning)
+            Text(word.studyMeaning)
                 .font(.title3)
                 .fixedSize(horizontal: false, vertical: true)
             if let sentence = word.example {
@@ -603,7 +639,7 @@ struct PracticeView: View {
                     if let translation = word.exampleTranslation {
                         Text(translation).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    if word.imageURL != nil { media(word) }
+                    if store.state.showLearningPictures, word.imageURL != nil { media(word) }
                 }
                 .padding(16)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -629,7 +665,7 @@ struct PracticeView: View {
                     Divider()
                     ForEach(ids, id: \.self) { id in
                         if let word = store.state.word(withID: id, in: receipt.id) {
-                            LabeledContent(word.text, value: word.meaning)
+                            LabeledContent(word.text, value: word.studyMeaning)
                         }
                     }
                 }

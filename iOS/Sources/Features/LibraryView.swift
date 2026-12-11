@@ -70,7 +70,7 @@ struct LibraryView: View {
                                 Text(word.text)
                                     .font(.headline)
                                     .foregroundStyle(.primary)
-                                Text(word.meaning)
+                                Text(word.studyMeaning)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
@@ -129,7 +129,7 @@ struct LibraryView: View {
                 }
             }
             .sheet(item: $selectedWord) { word in
-                WordCard(word: word, record: store.state.progress[word.id])
+                WordCard(word: word, record: store.state.progress[word.id], pronunciationEnabled: store.state.autoPronounce)
             }
         }
     }
@@ -162,8 +162,10 @@ struct LibraryView: View {
 
 private struct WordCard: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let word: VocabularyWord
     let record: WordProgress?
+    let pronunciationEnabled: Bool
 
     var body: some View {
         NavigationStack {
@@ -173,11 +175,15 @@ private struct WordCard: View {
                         Text(word.text)
                             .font(.largeTitle.weight(.semibold))
                             .textSelection(.enabled)
-                        Button("朗读单词", systemImage: "speaker.wave.2") { WordSpeech.shared.say(word.text) }
+                        if pronunciationEnabled {
+                            Button("朗读单词", systemImage: "speaker.wave.2") {
+                                WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+                            }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.bordered)
+                        }
                     }
-                    Text(word.meaning).font(.title3).textSelection(.enabled)
+                    Text(word.studyMeaning).font(.title3).textSelection(.enabled)
                     if let topicID = word.topicID {
                         LabeledContent("百词斩 topic", value: "\(topicID)")
                             .font(.subheadline)
@@ -210,5 +216,9 @@ private struct WordCard: View {
             }
         }
         .tint(StudyTheme.accent)
+        .onDisappear { WordSpeech.shared.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { WordSpeech.shared.stop() }
+        }
     }
 }

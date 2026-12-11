@@ -23,7 +23,7 @@ final class WordIdentityTests: XCTestCase {
         XCTAssertEqual(state.resume(group: learn), learnID)
         XCTAssertEqual(state.round?.current?.choices, choices)
         XCTAssertEqual(state.word(withID: original.id, in: learnID)?.meaning, original.meaning)
-        state.answer(original.meaning, roundID: learnID)
+        state.answer(original.text, roundID: learnID)
         XCTAssertEqual(state.round?.feedback?.correct, true)
 
         let next = AccountStudyGroup(mode: .review, topics: [1], bookID: 7, studyDay: 20240303)
@@ -65,7 +65,8 @@ final class WordIdentityTests: XCTestCase {
         var paused = StudyRound(mode: .review, words: [second], library: [second, otherBook],
                                 topics: [10], bookID: 1, studyDay: 20240301)
         let prompt = try XCTUnwrap(paused.current)
-        paused.answer(otherBook.meaning, word: second)
+        let wrong = try XCTUnwrap(prompt.choices.first { $0 != second.meaning })
+        paused.answer(wrong, word: second)
         let fixture = OldState(words: [first, second, otherBook],
                                progress: [first.id: yesterday, second.id: newer, otherBook.id: yesterday],
                                receipts: receipts, pausedRounds: ["review": paused])
@@ -86,7 +87,7 @@ final class WordIdentityTests: XCTestCase {
         XCTAssertEqual(store.resume(group: group), paused.id)
         XCTAssertEqual(store.state.round?.current?.id, prompt.id)
         XCTAssertEqual(store.state.round?.current?.choices, prompt.choices)
-        XCTAssertEqual(store.state.round?.feedback?.response, otherBook.meaning)
+        XCTAssertEqual(store.state.round?.feedback?.response, wrong)
         store.advance(roundID: paused.id)
         store.answer(second.meaning, roundID: paused.id)
         XCTAssertEqual(store.state.round?.feedback?.correct, true)

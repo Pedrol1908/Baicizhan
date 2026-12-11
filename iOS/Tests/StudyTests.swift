@@ -65,23 +65,26 @@ final class StudyTests: XCTestCase {
         let originalCount = try XCTUnwrap(state.round).prompts.count
         let prompt = try XCTUnwrap(state.round?.current)
         let word = try XCTUnwrap(list.first { $0.id == prompt.wordID })
-        let mistake = try XCTUnwrap(prompt.choices.first { $0 != word.meaning })
-
+        let mistake = try XCTUnwrap(prompt.choices.first { $0 != word.text })
         state.answer(mistake, roundID: id)
         state.answer(mistake, roundID: id)
-        let restored = try JSONDecoder().decode(StudyState.self, from: JSONEncoder().encode(state))
-        let round = try XCTUnwrap(restored.round)
-
-        XCTAssertEqual(round.id, id)
-        XCTAssertEqual(round.prompts.count, originalCount + 1)
-        XCTAssertEqual(round.attempts, 1)
-        XCTAssertEqual(round.prompts[1].isRetry, true)
-        XCTAssertEqual(round.feedback?.correct, false)
+        state = try JSONDecoder().decode(StudyState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(state.round?.attempts, 1)
+        XCTAssertEqual(state.round?.progressCompleted, 0)
         state.advance(roundID: id, now: date)
-        XCTAssertEqual(state.round?.current?.id, prompt.id)
-        state.answer(word.meaning, roundID: id)
+        XCTAssertNotEqual(state.round?.current?.choices, prompt.choices)
+        state.answer(word.text, roundID: id)
+        XCTAssertEqual(state.round?.progressCompleted, 0)
         state.advance(roundID: id, now: date)
+        for next in list.dropFirst() {
+            state.answer(next.text, roundID: id)
+            state.advance(roundID: id, now: date)
+        }
         XCTAssertEqual(state.round?.current?.isRetry, true)
+        XCTAssertEqual(state.round?.progressCompleted, list.count - 1)
+        state.answer(word.text, roundID: id)
+        XCTAssertEqual(state.round?.progressCompleted, list.count)
+        XCTAssertEqual(state.round?.progressTotal, originalCount)
     }
 
     func testReviewCanCorrectMultilineChoicesAndResumeOnTheBackOfTheCard() throws {
@@ -148,42 +151,26 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(feedback.state.round?.attempts, 1)
     }
 
-    func testPicturePracticeUsesTheGroupTopicsAndRestoresAnIncorrectChoice() throws {
-        let words = (1...4).map { number in
-            VocabularyWord(text: "word\(number)", meaning: "义\(number)", example: "This is word\(number).",
-                           topicID: Int32(number), imageURL: "https://example.invalid/cards/\(number).jpg")
+    func testNewGroupKeepsAllThreeEnglishChoiceStagesWithOrWithoutMedia() {
+        let words = [VocabularyWord(text: "sample", meaning: "样本", example: "A sample was taken.",
+                                    imageURL: "https://example.invalid/sample.jpg"),
+                     VocabularyWord(text: "term", meaning: "术语")]
+        for style in [NewWordStyle.pictures, .context] {
+            let round = StudyRound(mode: .learning, words: words, library: words, newWordStyle: style)
+            for word in words {
+                let questions = round.prompts.filter { $0.wordID == word.id }
+                XCTAssertEqual(questions.map(\.kind), [.pictureWord, .sentenceWord, .audioWord])
+                XCTAssertTrue(questions.allSatisfy { $0.choices.contains(word.text) && Set($0.choices).count == 4 })
+            }
         }
-        let missing = VocabularyWord(text: "extra", meaning: "额外的", example: "An extra copy.", topicID: 5)
-        let all = words + [missing]
-        var round = StudyRound(mode: .learning, words: all, library: all, newWordStyle: .pictures)
-        let target = words[0]
-        XCTAssertEqual(round.prompts.filter { $0.wordID == target.id }.map(\.kind), [.sentencePicture, .wordPicture, .meaning])
-        XCTAssertEqual(round.prompts.filter { $0.wordID == missing.id }.map(\.kind), [.sentence, .meaning, .audioWord])
-        let pictures = try XCTUnwrap(round.current?.pictures)
-        XCTAssertEqual(Set(pictures.map(\.id)), [1, 2, 3, 4])
-        XCTAssertEqual(Set(pictures.map(\.url)).count, 4)
-        round.answer("义1", word: target)
-        XCTAssertNil(round.feedback)
-        round.answer("2", word: target)
-        XCTAssertEqual(round.feedback?.correct, false)
-        round = try JSONDecoder().decode(StudyRound.self, from: JSONEncoder().encode(round))
-        round.advance()
-        round.answer("1", word: target)
-        XCTAssertEqual(round.feedback?.correct, true)
-        let retry = try XCTUnwrap(round.prompts.first(where: \.isRetry))
-        XCTAssertEqual(Set(try XCTUnwrap(retry.pictures).map(\.id)), [1, 2, 3, 4])
     }
 
-    func testPicturePracticeFallsBackWithDuplicateOrOutOfGroupPictures() {
-        let urls = ["1.jpg?size=small", "1.jpg?size=large", "2.jpg", "3.jpg", "4.jpg"]
-        let library = urls.enumerated().map { index, url in
-            VocabularyWord(text: "word\(index)", meaning: "义\(index)", example: "An example.",
-                           topicID: Int32(index + 1), imageURL: "https://example.invalid/\(url)")
-        }
-        let batch = Array(library.prefix(4))
-        let round = StudyRound(mode: .learning, words: batch, library: library, newWordStyle: .pictures)
-        XCTAssertTrue(round.prompts.allSatisfy { $0.pictures == nil })
-        XCTAssertEqual(round.prompts.filter { $0.wordID == batch[0].id }.map(\.kind), [.sentence, .meaning, .audioWord])
+    func testMeaningsRankOnlyCardSensesInExamDataAndKeepAtMostFour() {
+        let bank = VocabularyWord(text: "bank", meaning: "堤；堤岸；斜坡；河岸；银行；堤")
+        XCTAssertEqual(bank.studyMeaning, "银行；堤；堤岸；斜坡")
+        XCTAssertTrue(bank.meaning.contains("河岸"))
+        XCTAssertEqual(StudyMeaning.compact("一；二；一；三（甲、乙）；四；五"), "一；二；三（甲、乙）；四")
+        XCTAssertEqual(StudyMeaning.compact("空房；划分；测量；鳞片；规模", word: "scale").components(separatedBy: "；").first, "规模")
     }
 
     func testNativeRoundKeepsForegroundTimeAndRechecksHintedAnswers() throws {
@@ -220,7 +207,7 @@ final class StudyTests: XCTestCase {
         for _ in 0..<questionCount {
             let prompt = try XCTUnwrap(state.round?.current)
             let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
-            state.answer(prompt.kind == .audioWord ? word.text : word.meaning, roundID: id)
+            state.answer(prompt.kind.selectsEnglish ? word.text : word.meaning, roundID: id)
             state.advance(roundID: id, now: date, calendar: calendar)
         }
         state.advance(roundID: id, now: date, calendar: calendar)
@@ -255,7 +242,7 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(state.round?.wordIDs.count, 10)
         for prompt in try XCTUnwrap(state.round).prompts {
             let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
-            state.answer(prompt.kind == .audioWord ? word.text : word.meaning, roundID: first)
+            state.answer(prompt.kind.selectsEnglish ? word.text : word.meaning, roundID: first)
             state.advance(roundID: first, now: date)
         }
         XCTAssertEqual(state.groups(.learning, on: date).done, 1)
@@ -325,7 +312,7 @@ final class StudyTests: XCTestCase {
         for _ in 0..<count {
             let prompt = try XCTUnwrap(state.round?.current)
             let word = try XCTUnwrap(words.first { $0.id == prompt.wordID })
-            state.answer(prompt.kind == .audioWord ? word.text : word.meaning, roundID: id)
+            state.answer(prompt.kind.selectsEnglish ? word.text : word.meaning, roundID: id)
             receipt = state.advance(roundID: id, now: date)
         }
         XCTAssertEqual(receipt?.topics, [22, 11])

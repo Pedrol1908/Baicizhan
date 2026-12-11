@@ -1,0 +1,136 @@
+import AVFoundation
+
+@MainActor
+final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+    static let shared = WordSpeech()
+
+    private let synthesizer = AVSpeechSynthesizer()
+    private let session = AVAudioSession.sharedInstance()
+    private let downloads = URLSession(configuration: .ephemeral)
+    private var loading: Task<Void, Never>?
+    private var player: AVAudioPlayer?
+    private var utterance: AVSpeechUtterance?
+    private var fallbackText: String?
+    private var isActive = false
+
+    private override init() {
+        super.init()
+        synthesizer.usesApplicationAudioSession = true
+        synthesizer.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)),
+            name: AVAudioSession.interruptionNotification, object: session)
+    }
+
+    func say(_ text: String, audioURL: String? = nil) {
+        stop()
+        guard !text.isEmpty else { return }
+        guard let audioURL, let url = URL(string: audioURL),
+              url.scheme?.lowercased() == "https" else {
+            speak(text)
+            return
+        }
+        // Buffer the short recording before ducking the user's music.
+        loading = Task {
+            do {
+                let request = URLRequest(url: url, timeoutInterval: 4)
+                let (data, response) = try await downloads.data(for: request)
+                try Task.checkCancellation()
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
+                else { throw URLError(.badServerResponse) }
+                let recording = try AVAudioPlayer(data: data)
+                recording.delegate = self
+                guard recording.prepareToPlay(), activate() else { throw URLError(.cannotDecodeContentData) }
+                player = recording
+                fallbackText = text
+                guard recording.play() else { throw URLError(.cannotDecodeContentData) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                player = nil
+                fallbackText = nil
+                speak(text)
+            }
+        }
+    }
+
+    private func activate() -> Bool {
+        if isActive { return true }
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+            try session.setActive(true)
+            isActive = true
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func speak(_ text: String) {
+        guard activate() else { return }
+        let speech = AVSpeechUtterance(string: text)
+        speech.voice = AVSpeechSynthesisVoice(language: "en-US")
+        speech.rate = 0.45
+        utterance = speech
+        synthesizer.speak(speech)
+    }
+
+    func stop() {
+        loading?.cancel()
+        loading = nil
+        player?.stop()
+        player = nil
+        fallbackText = nil
+        utterance = nil
+        synthesizer.stopSpeaking(at: .immediate)
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        guard isActive else { return }
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        isActive = false
+    }
+
+    @objc private nonisolated func interrupted(_ note: Notification) {
+        guard let value = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: value) == .began else { return }
+        Task { @MainActor in self.stop() }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        recordingEnded(player, successfully: flag)
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        recordingEnded(player, successfully: false)
+    }
+
+    private nonisolated func recordingEnded(_ finished: AVAudioPlayer, successfully: Bool) {
+        Task { @MainActor in
+            guard self.player === finished else { return }
+            let text = self.fallbackText
+            self.player = nil
+            self.fallbackText = nil
+            if !successfully, let text {
+                self.speak(text)
+            } else {
+                self.releaseSession()
+            }
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        speechEnded(utterance)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        speechEnded(utterance)
+    }
+
+    private nonisolated func speechEnded(_ finished: AVSpeechUtterance) {
+        Task { @MainActor in
+            guard self.utterance === finished else { return }
+            self.utterance = nil
+            self.releaseSession()
+        }
+    }
+}

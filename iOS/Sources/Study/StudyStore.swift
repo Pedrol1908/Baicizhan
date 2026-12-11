@@ -101,6 +101,15 @@ final class StudyStore {
         perform { $0.reviewSpelling = enabled }
     }
 
+    func setShowLearningPictures(_ enabled: Bool) {
+        perform { $0.showLearningPictures = enabled }
+    }
+
+    func setAutoPronounce(_ enabled: Bool) {
+        perform { $0.autoPronounce = enabled }
+        if !state.autoPronounce { WordSpeech.shared.stop() }
+    }
+
     func setNewWordStyle(_ style: NewWordStyle) {
         perform { $0.newWordStyle = style }
     }

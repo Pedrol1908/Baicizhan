@@ -57,7 +57,15 @@ extension AccountPlan {
         guard let book, bookId != 0, book.groupSize > 0, book.review != nil,
               studyDay(at: localTime) == studyDay(at: readAt) else { return nil }
         let today = studyDayNumber(at: localTime)
-        let ordered = DayTopics(roadmap: topics, records: records, today: today).due
+        let dayTopics = DayTopics(roadmap: topics, records: records, today: today)
+        // 官方 d0.c 的三段式：有到期词就只用到期词；没有到期词才用未来候选，不足一组再补长间隔词。
+        var ordered = dayTopics.due
+        if ordered.isEmpty {
+            ordered = dayTopics.future
+            if ordered.count < book.groupSize {
+                ordered += dayTopics.mastered.prefix(book.groupSize - ordered.count)
+            }
+        }
         guard !ordered.isEmpty else { return nil }
         return AccountStudyGroup(mode: .review, topics: Array(ordered.prefix(book.groupSize)),
                                  bookID: bookId, studyDay: Int32(today))

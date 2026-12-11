@@ -39,6 +39,16 @@ struct StudyState: Codable, Sendable {
     private var pausedRounds: [String: StudyRound]?
     var reviewSpelling: Bool?
     var newWordStyle: NewWordStyle?
+    private var learningPictures: Bool?
+    private var pronunciation: Bool?
+    var showLearningPictures: Bool {
+        get { learningPictures ?? (newWordStyle != .context) }
+        set { learningPictures = newValue }
+    }
+    var autoPronounce: Bool {
+        get { pronunciation ?? true }
+        set { pronunciation = newValue }
+    }
     private var wordIdentityVersion: Int?
     private var formerWordIDs: [UUID: UUID]?
     private var oldCards: [UUID: VocabularyWord]?
