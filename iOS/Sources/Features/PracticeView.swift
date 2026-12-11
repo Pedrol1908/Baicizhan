@@ -184,7 +184,7 @@ struct PracticeView: View {
         let milliseconds = answeringID == id ? elapsedMS() : 0
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible)
         if round?.feedback != nil {
-            if let prompt = round?.current, [.pictureWord, .sentenceWord, .spelling].contains(prompt.kind),
+            if let prompt = round?.current, [.pictureWord, .sentence, .sentenceWord, .spelling].contains(prompt.kind),
                let word = word(for: prompt) { pronounce(word) }
             startedAnswerAt = nil
             answeringID = nil
