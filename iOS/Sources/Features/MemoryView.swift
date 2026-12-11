@@ -132,7 +132,7 @@ private struct MemoryWordsView: View {
                 if !slice.allSatisfy({ names[$0] != nil }) { error = "部分词条名称暂缺" }
             } catch {
                 guard !Task.isCancelled else { return }
-                error = "官方词条名称读取失败"
+                self.error = "官方词条名称读取失败"
             }
         }
         .refreshable { await account.refresh(); retry += 1 }
