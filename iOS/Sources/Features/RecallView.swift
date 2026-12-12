@@ -203,6 +203,10 @@ private struct RecallView: View {
                 } else if let answer = deck.submitted, !answer.isEmpty {
                     Text("你拼成了「\(answer)」").foregroundStyle(.secondary)
                         .accessibilityIdentifier("recall.wrong")
+                    if let correction = word.spellingCorrection(answer) {
+                        Text(correction).font(.subheadline).foregroundStyle(theme.accent)
+                            .accessibilityIdentifier("recall.correction")
+                    }
                 }
             }
             if style == .word || deck.revealed {
@@ -229,6 +233,10 @@ private struct RecallView: View {
                 }
                 if let example = word.example, !example.isEmpty {
                     Text(example)
+                    if pronunciation {
+                        SentenceSpeechButton(sentence: example, audio: word.sentenceAudioURL)
+                            .buttonStyle(.glass)
+                    }
                     if let translation = word.exampleTranslation, !translation.isEmpty {
                         Text(translation).foregroundStyle(.secondary)
                     }

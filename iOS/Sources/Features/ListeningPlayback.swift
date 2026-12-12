@@ -16,6 +16,7 @@ final class ListeningPlayback {
         didSet { if playing && ready && seekTicket == nil { player.rate = speed } }
     }
 
+    var seeking: Bool { seekTicket != nil }
     var elapsed: Double { player.currentTime().seconds }
     var duration: Double { player.currentItem?.duration.seconds ?? .nan }
 

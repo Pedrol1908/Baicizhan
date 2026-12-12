@@ -39,6 +39,7 @@ final class MemoryUITests: XCTestCase {
         word.tap()
         XCTAssertTrue(app.staticTexts["memory.sentence"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.staticTexts["memory.headword"].label, "voyage")
+        XCTAssertTrue(app.buttons["word.sentenceAudio"].waitForExistence(timeout: 5))
         capture(app, name: "memory-detail")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["memory.startReview"].waitForExistence(timeout: 5))
@@ -102,6 +103,36 @@ final class MemoryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["memory.word.2"].exists)
         XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 6))
         capture(app, name: "memory-overdue")
+    }
+
+    func testQuickStudyHasReadOnlyCardsAndWordLookup() {
+        let app = openHome()
+        let quick = app.buttons["tools.quick"]
+        reveal(quick, in: app)
+        quick.tap()
+        let word = app.buttons.matching(identifier: "quick.word").firstMatch
+        XCTAssertTrue(word.waitForExistence(timeout: 10))
+        XCTAssertTrue(word.label.contains("voyage"))
+        word.tap()
+        XCTAssertTrue(word.label.contains("航行"))
+        app.buttons.matching(identifier: "quick.mark").firstMatch.tap()
+        XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 5))
+        capture(app, name: "quick-study")
+        app.buttons["quick.close"].tap()
+        let lookup = app.buttons["tools.lookup"]
+        XCTAssertTrue(lookup.waitForExistence(timeout: 6))
+        lookup.tap()
+        let field = app.textFields["lookup.input"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 4)
+        field.typeText("abandon")
+        let match = app.buttons["lookup.hit.abandon"]
+        XCTAssertTrue(match.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["lookup.dictionary"].exists)
+        capture(app, name: "lookup")
+        match.tap()
+        XCTAssertTrue(app.staticTexts["abandon"].waitForExistence(timeout: 6))
     }
 
     func testMemoryFiltersAndPaging() {

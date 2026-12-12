@@ -129,6 +129,7 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         typeAnswer("notise\n", in: input, app: app)
         XCTAssertTrue(app.staticTexts["recall.wrong"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["recall.correction"].label, "第 5 位应把「s」换成「c」")
         capture(app, name: "recall-spelling")
         let advanceCard = app.buttons["recall.advance"]
         if !advanceCard.isHittable { app.swipeUp() }
@@ -164,6 +165,10 @@ final class ReviewUITests: XCTestCase {
             choice.tap()
             let advance = app.buttons["practice.advance"]
             XCTAssertTrue(advance.waitForExistence(timeout: 5))
+            let audio = app.buttons["word.sentenceAudio"]
+            XCTAssertTrue(audio.waitForExistence(timeout: 5))
+            XCTAssertEqual(audio.label, "朗读例句")
+            if index == 0 { audio.tap() }
             advance.tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
@@ -200,7 +205,10 @@ final class ReviewUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "notx")
         XCTAssertFalse(field.isEnabled)
         XCTAssertEqual(advance.label, "重新作答")
+        XCTAssertEqual(app.staticTexts["practice.correction"].label, "从第 4 位开始核对拼写")
+        capture(app, name: "spelling-correction")
         advance.tap()
+        XCTAssertFalse(app.staticTexts["practice.correction"].exists)
         XCTAssertTrue(field.isEnabled)
         XCTAssertFalse(app.buttons["确认拼写"].isEnabled)
         XCTAssertNotEqual(field.value as? String, "notx")
@@ -240,6 +248,8 @@ final class ReviewUITests: XCTestCase {
             let choice = app.buttons.matching(identifier: "practice.choice")
                 .matching(NSPredicate(format: "label == %@", title == "根据例句选择释义" ? word.meaning : word.text)).firstMatch
             choice.tap()
+            XCTAssertTrue(app.buttons["practice.advance"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["word.sentenceAudio"].exists)
             app.buttons["practice.advance"].tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))

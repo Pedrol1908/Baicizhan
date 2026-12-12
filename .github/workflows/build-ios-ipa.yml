@@ -77,7 +77,7 @@ jobs:
                   filename = obj.get("exportedFileName")
                   if filename:
                       for value in obj.values():
-                          match = re.search(r"preview-(book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          match = re.search(r"preview-(quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
                           if match:
                               shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
                               break

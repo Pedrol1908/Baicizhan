@@ -30,6 +30,7 @@ struct TodayView: View {
                         }
                         if !account.signedIn { todayCard(on: context.date) }
                         actions(on: context.date)
+                        StudyTools(store: store, account: account)
                         if account.signedIn {
                             if let plan = account.plan, let book = plan.book {
                                 MemoryHomeCard(account: account, plan: plan, title: book.title)

@@ -165,6 +165,33 @@ final class GroupPlanningTests: XCTestCase {
         XCTAssertNil(plan.continuation(after: receipt, at: plan.readAt))
     }
 
+    func testSettlementCountersRequireAnAcknowledgedRoundAndAFreshSameDaySnapshot() async throws {
+        let plan = try await snapshot([record(1), record(2, stage: 30_000, last: Int(today))],
+                                      roadmap: [1, 2], size: 1, daily: 1, completed: 1, target: 1)
+        let round = NativeRound(id: "done", bookID: 1, mode: .learning, day: today, category: 0,
+                                life: 3, rows: [.init(topic: 2, interval: 0, updatedDay: 0)])
+        var receipt = StudyReceipt(id: UUID(), mode: .learning, date: plan.readAt, wordCount: 1,
+                                   attempts: 3, correctAnswers: 3, missedWords: 0, topics: [2],
+                                   bookID: 1, studyDay: today, nativeRound: round)
+        XCTAssertNil(plan.refreshedBook(after: receipt, at: plan.readAt))
+        receipt.synced = true
+        let book = try XCTUnwrap(plan.refreshedBook(after: receipt, at: plan.readAt))
+        XCTAssertEqual(book.learning, PlanGroups(done: 1, total: 1))
+        XCTAssertEqual(book.review, PlanGroups(done: 0, total: 1))
+        XCTAssertNil(plan.refreshedBook(after: receipt, at: plan.readAt.addingTimeInterval(86_400)))
+        let old = AccountPlan(book: book, readAt: plan.readAt.addingTimeInterval(-30),
+                              bookId: 1, studyTimeZone: plan.studyTimeZone)
+        XCTAssertNil(old.refreshedBook(after: receipt, at: plan.readAt))
+        let published = AccountPlan(book: book, readAt: plan.readAt, bookId: 1,
+                                    studyTimeZone: plan.studyTimeZone, publishedRounds: [round])
+        XCTAssertNil(published.refreshedBook(after: receipt, at: plan.readAt))
+        receipt.studyDay = 20240229
+        XCTAssertNil(plan.refreshedBook(after: receipt, at: plan.readAt))
+        receipt.studyDay = today
+        receipt.bookID = 8
+        XCTAssertNil(plan.refreshedBook(after: receipt, at: plan.readAt))
+    }
+
     func testPublishedRoundsOwnTheOrderWhenQuotaIsSpentAndNoReviewsAreDue() async throws {
         func published(_ id: String, type: Int64, topics: [Int64], day: Int64) -> PlanValue {
             let words: [PlanValue] = topics.map {

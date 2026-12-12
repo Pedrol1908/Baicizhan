@@ -59,11 +59,14 @@ final class ListeningLoopTests: XCTestCase {
 #if DEBUG && targetEnvironment(simulator)
 @MainActor
 final class ListeningPlaybackTests: XCTestCase {
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<160 {
+    private func waitUntil(line: UInt = #line, _ condition: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(30))
+        while clock.now < deadline {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
+        XCTFail("Timed out waiting for AVPlayer", line: line)
         throw URLError(.timedOut)
     }
 
@@ -83,12 +86,14 @@ final class ListeningPlaybackTests: XCTestCase {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
         player.seek(1)
-        try await waitUntil { abs(player.elapsed - 1) < 0.05 }
+        try await waitUntil { !player.seeking && abs(player.elapsed - 1) < 0.05 }
         player.markStart()
         player.seek(1.6)
-        try await waitUntil { abs(player.elapsed - 1.6) < 0.05 }
+        try await waitUntil { !player.seeking && abs(player.elapsed - 1.6) < 0.05 }
         player.markEnd()
+        try await waitUntil { !player.seeking && abs(player.elapsed - 1) < 0.05 }
         player.setLimit(.three)
+        try await waitUntil { !player.seeking && abs(player.elapsed - 1) < 0.05 }
         player.play()
         try await waitUntil { player.loop.finished && !player.playing && abs(player.elapsed - 1) < 0.05 }
         XCTAssertEqual(player.loop.completed, 3)

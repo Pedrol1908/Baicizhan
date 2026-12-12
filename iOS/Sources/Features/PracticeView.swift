@@ -64,6 +64,7 @@ struct PracticeView: View {
     @Environment(\.studyAppearance) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var answerMarkWidth: CGFloat = 22
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
@@ -284,6 +285,12 @@ struct PracticeView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(feedback.correct ? theme.accent : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
+                        if prompt.kind == .spelling, !feedback.correct,
+                           let correction = word.spellingCorrection(feedback.response) {
+                            Text(correction).font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("practice.correction")
+                        }
                     }
                 }
                 if round.feedback?.correct == true && round.needsCorrection == true {
@@ -741,11 +748,9 @@ struct PracticeView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     highlightedSentence(sentence, word: word.text)
                         .font(.body)
-                    if store.state.autoPronounce, let url = word.sentenceAudioURL {
-                        Button("播放例句", systemImage: "waveform") {
-                            WordSpeech.shared.say(sentence, audioURL: url)
-                        }
-                        .buttonStyle(.glass)
+                    if store.state.autoPronounce {
+                        SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                            .buttonStyle(.glass)
                     }
                     if let translation = word.exampleTranslation {
                         Text(translation).font(.subheadline).foregroundStyle(.secondary)
@@ -772,6 +777,17 @@ struct PracticeView: View {
                 LabeledContent("答错过的词", value: "\(receipt.missedWords) 词")
                 if let best = receipt.maxCombo {
                     LabeledContent("最长连续独立答对", value: "\(best) 题")
+                }
+                if account.planIsCurrent, let plan = account.plan,
+                   let book = plan.refreshedBook(after: receipt, at: .now) {
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 20))
+                    layout {
+                        PlanMeter(title: "今日新学", groups: book.learning)
+                        PlanMeter(title: "今日复习", groups: book.review)
+                    }
+                    .padding(16)
+                    .background { PlanCardFill(corner: 18) }
                 }
                 if !cards.missed.isEmpty {
                     RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.autoPronounce)

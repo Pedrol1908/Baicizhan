@@ -249,7 +249,7 @@ struct OfficialBookDetail: View {
     }
 }
 
-private struct WordCard: View {
+struct WordCard: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let word: VocabularyWord
@@ -282,6 +282,10 @@ private struct WordCard: View {
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                        if pronunciationEnabled {
+                            SentenceSpeechButton(sentence: example, audio: word.sentenceAudioURL)
+                                .buttonStyle(.glass)
+                        }
                     }
                     if let record {
                         VStack(spacing: 8) {

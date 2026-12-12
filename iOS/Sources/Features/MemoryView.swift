@@ -149,18 +149,24 @@ struct ReviewCalendarCard: View {
                 Text("预计 \(schedule.upcoming.reduce(0) { $0 + $1.topics.count }) 词")
                     .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 2 : 4)) {
+            let compact = typeSize <= .large
+            let columns = compact ? 7 : (typeSize.isAccessibilitySize ? 2 : 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: columns), spacing: 12) {
                 ForEach(schedule.upcoming) { day in
                     NavigationLink {
                         MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
                     } label: {
-                        VStack(spacing: 4) {
-                            Text(day.label).font(.caption)
-                            Text("\(day.topics.count) 词").font(.subheadline.weight(.medium))
+                        VStack(spacing: 6) {
+                            Text(compact ? "\(day.id / 100 % 100)/\(day.id % 100)" : day.label)
+                                .font(.caption2).foregroundStyle(.secondary)
+                            Text("\(day.topics.count)")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(day.topics.isEmpty ? Color.secondary : Color.accentColor)
+                                .frame(minWidth: 32, minHeight: 32)
+                                .background(Color.accentColor.opacity(day.topics.isEmpty ? 0.04 : 0.10), in: Capsule())
                         }
                         .monospacedDigit()
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                        .frame(maxWidth: .infinity, minHeight: 54)
                         .contentShape(.rect)
                     }
                     .accessibilityLabel("\(day.label)，预计 \(day.topics.count) 个词")
@@ -448,10 +454,9 @@ struct WordMemoryDetail: View {
                 if let translation = word.exampleTranslation, !translation.isEmpty {
                     Text(translation).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if pronounce, let audio = word.sentenceAudioURL {
-                    Button("播放例句", systemImage: "waveform") {
-                        WordSpeech.shared.say(sentence, audioURL: audio)
-                    }.buttonStyle(.borderless)
+                if pronounce {
+                    SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                        .buttonStyle(.borderless)
                 }
             }
             .padding(.vertical, 6)

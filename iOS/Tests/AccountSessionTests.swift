@@ -16,6 +16,10 @@ private actor StudyAccountFixture: StudyAccountClient {
     private var updates: [Int32: PlanValue] = [:]
     private var slow = false
     private var expire = false
+    enum MediaFailure: Equatable, Sendable { case timeout, limited, unavailable, missing, expired, cancelled }
+    private var mediaFailure: MediaFailure?
+    private(set) var mediaReads = 0
+    func simulateMediaFailure(_ value: MediaFailure) { mediaFailure = value }
     private(set) var reads = 0
     private(set) var starts = 0
     private(set) var finishes = 0
@@ -44,7 +48,8 @@ private actor StudyAccountFixture: StudyAccountClient {
                                               4: .list(active.map { [$0] } ?? [])])
             return .fields([4: .list([.fields([1: info(current), 2: progress, 3: .number(6)])])])
         case .plans:
-            let entry: PlanValue = .fields([1: .number(Int64(current)), 2: .number(2 + learningDone), 4: .number(1)])
+            let daily: Int64 = mediaFailure == nil ? 1 : 8
+            let entry: PlanValue = .fields([1: .number(Int64(current)), 2: .number(2 + learningDone), 4: .number(daily)])
             return .fields([3: .list([entry])])
         case .booksInfo: return .fields([1: .list([info(7), info(8)])])
         case .sync:
@@ -62,7 +67,19 @@ private actor StudyAccountFixture: StudyAccountClient {
                 .fields([1: .fields([1: .number(Int64(key.topicID))]),
                          2: .binary(Data("word\(key.topicID)".utf8)), 3: .binary(Data("释义\(key.topicID)".utf8))])
             })
-        case .topicResource: return .fields([:])
+        case .topicResource:
+            mediaReads += 1
+            if mediaReads == 1, let mediaFailure {
+                switch mediaFailure {
+                case .timeout: throw URLError(.timedOut)
+                case .limited: throw PlanError.rateLimited
+                case .unavailable: throw PlanError.server(503)
+                case .missing: throw PlanError.server(404)
+                case .expired: throw PlanError.expired
+                case .cancelled: throw CancellationError()
+                }
+            }
+            return .fields([:])
         case .ownedBooks: return .list([])
         default: throw PlanError.invalidData
         }
@@ -159,6 +176,9 @@ final class AccountSessionTests: XCTestCase {
                 XCTAssertEqual(account.plan?.book?.review, PlanGroups(done: mode == .review ? 1 : 0, total: 1))
                 XCTAssertEqual(account.bookProgress?.first?.learned, 3)
                 let confirmed = try XCTUnwrap(store.state.receipts.last)
+                let summary = try XCTUnwrap(account.plan?.refreshedBook(after: confirmed, at: .now))
+                XCTAssertEqual(summary.learning, PlanGroups(done: 1, total: 1))
+                XCTAssertEqual(summary.review, PlanGroups(done: mode == .review ? 1 : 0, total: 1))
                 let next = account.plan?.continuation(after: confirmed, at: .now)
                 if mode == .learning { XCTAssertEqual(next, .review) } else { XCTAssertNil(next) }
             }
@@ -174,6 +194,52 @@ final class AccountSessionTests: XCTestCase {
             XCTAssertEqual(extra.map(\.key.topicID), [3])
             let afterExtra = await client.starts
             XCTAssertEqual(afterExtra, 2)
+        }
+    }
+
+    func testMediaOutageKeepsOfficialWordsInOrderAndDoesNotRetryEveryWord() async throws {
+        for failure in [StudyAccountFixture.MediaFailure.timeout, .limited, .unavailable, .missing] {
+            try await withAccount { account, client in
+                await client.simulateMediaFailure(failure)
+                await account.refresh()
+                let plan = try XCTUnwrap(account.plan)
+                let store = try XCTUnwrap(account.profileStore)
+                let id = try await account.prepareGroup(.learning, expected: plan, store: store)
+                XCTAssertNotNil(id)
+                let round = try XCTUnwrap(store.state.round)
+                let topics = try XCTUnwrap(round.topics)
+                XCTAssertEqual(topics, [1, 4, 5, 6, 7, 8, 9, 10])
+                let loaded = round.wordIDs.compactMap { store.state.word(withID: $0, in: round.id)?.topicID }
+                XCTAssertEqual(loaded, topics)
+                let reads = await client.mediaReads
+                XCTAssertEqual(reads, failure == .missing ? 8 : 1)
+                XCTAssertTrue(account.signedIn)
+                XCTAssertFalse(account.busy)
+            }
+        }
+    }
+
+    func testMediaExpiryAndCancellationDoNotOpenAnIncompleteRound() async throws {
+        for failure in [StudyAccountFixture.MediaFailure.expired, .cancelled] {
+            try await withAccount { account, client in
+                await client.simulateMediaFailure(failure)
+                await account.refresh()
+                let plan = try XCTUnwrap(account.plan)
+                let store = try XCTUnwrap(account.profileStore)
+                do {
+                    _ = try await account.prepareGroup(.learning, expected: plan, store: store)
+                    XCTFail("Unexpectedly opened an interrupted group")
+                } catch PlanError.expired {
+                    XCTAssertEqual(failure, .expired)
+                } catch is CancellationError {
+                    XCTAssertEqual(failure, .cancelled)
+                }
+                let reads = await client.mediaReads
+                XCTAssertEqual(reads, 1)
+                XCTAssertNil(store.state.round)
+                XCTAssertEqual(account.signedIn, failure != .expired)
+                XCTAssertFalse(account.busy)
+            }
         }
     }
 

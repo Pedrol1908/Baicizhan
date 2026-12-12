@@ -82,6 +82,18 @@ extension AccountPlan {
         }
     }
 
+    /// Display both counters from one post-settlement snapshot. A pending group,
+    /// a prior read, or another day or book must not be presented as this result.
+    func refreshedBook(after receipt: StudyReceipt, at time: Date) -> AccountBook? {
+        guard receipt.synced == true, let round = receipt.nativeRound, bookId > 0,
+              receipt.bookID == bookId, round.bookID == bookId, receipt.mode == round.mode,
+              receipt.studyDay == round.day, Int(round.day) == selection.today,
+              receipt.topics == round.topics, isCurrent(at: time), readAt >= receipt.date,
+              !publishedRounds.contains(where: { $0.id == round.id && $0.mode == round.mode })
+        else { return nil }
+        return book
+    }
+
     /// Only offer review after the last new group has been acknowledged. A pending
     /// receipt or a still-published group must never silently skip forward.
     func continuation(after receipt: StudyReceipt, at time: Date) -> StudyMode? {

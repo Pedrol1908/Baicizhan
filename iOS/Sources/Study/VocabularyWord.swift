@@ -44,15 +44,44 @@ struct VocabularyWord: Identifiable, Hashable, Codable, Sendable {
 
     /// iOS smart punctuation can replace an apostrophe or a hyphen while typing.
     /// Keep accents, internal spaces and word identity unchanged.
+    private static func spellingKey(_ value: String) -> String {
+        normalized(value)
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "‑", with: "-")
+            .replacingOccurrences(of: "‐", with: "-")
+    }
+
     func acceptsSpelling(_ input: String) -> Bool {
-        func canonical(_ value: String) -> String {
-            Self.normalized(value)
-                .replacingOccurrences(of: "’", with: "'")
-                .replacingOccurrences(of: "‘", with: "'")
-                .replacingOccurrences(of: "‑", with: "-")
-                .replacingOccurrences(of: "‐", with: "-")
+        Self.spellingKey(input) == Self.spellingKey(text)
+    }
+
+    /// Explain a single edit only when the remaining prefix and suffix agree.
+    /// Never use an approximate match to score an answer.
+    func spellingCorrection(_ input: String) -> String? {
+        guard input.utf8.count <= 512, text.utf8.count <= 512 else { return nil }
+        let typed = Array(Self.spellingKey(input))
+        let target = Array(Self.spellingKey(text))
+        guard !typed.isEmpty, !target.isEmpty, typed != target else { return nil }
+        var start = 0
+        while start < min(typed.count, target.count), typed[start] == target[start] { start += 1 }
+        var end = 0
+        while end < min(typed.count, target.count) - start,
+              typed[typed.count - end - 1] == target[target.count - end - 1] { end += 1 }
+        let extra = typed[start..<(typed.count - end)]
+        let missing = target[start..<(target.count - end)]
+        let position = start + 1
+        func quoted(_ part: ArraySlice<Character>) -> String {
+            part.first?.isWhitespace == true ? "空格" : "「\(String(part))」"
         }
-        return canonical(input) == canonical(text)
+        switch (extra.count, missing.count) {
+        case (0, 1): return "第 \(position) 位漏了\(quoted(missing))"
+        case (1, 0): return "第 \(position) 位多了\(quoted(extra))"
+        case (1, 1): return "第 \(position) 位应把\(quoted(extra))换成\(quoted(missing))"
+        case (2, 2) where extra.reversed().elementsEqual(missing):
+            return "第 \(position) 位和第 \(position + 1) 位顺序反了"
+        default: return "从第 \(position) 位开始核对拼写"
+        }
     }
 
     var bookTopic: BookTopic? {

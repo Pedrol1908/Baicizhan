@@ -8,6 +8,15 @@ enum StudyMeaning {
         return table
     }()
 
+    static let referenceWords: [VocabularyWord] = counts.keys.sorted().compactMap { headword in
+        guard let scores = counts[headword], !scores.isEmpty else { return nil }
+        let glosses = scores.keys.sorted { a, b in
+            let left = scores[a] ?? 0, right = scores[b] ?? 0
+            return left == right ? a < b : left > right
+        }
+        return VocabularyWord(text: headword, meaning: glosses.prefix(4).joined(separator: "；"))
+    }
+
     static func compact(_ raw: String, word: String = "") -> String {
         let scores = counts[VocabularyWord.normalized(word)] ?? [:]
         let separators = CharacterSet(charactersIn: ";；,，、\n\r。")

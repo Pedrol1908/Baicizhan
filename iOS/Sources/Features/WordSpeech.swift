@@ -1,4 +1,21 @@
 import AVFoundation
+import SwiftUI
+
+struct SentenceSpeechButton: View {
+    let sentence: String
+    let audio: String?
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        if !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Button(audio == nil ? "朗读例句" : "播放例句", systemImage: "waveform") {
+                guard phase == .active else { return }
+                WordSpeech.shared.say(sentence, audioURL: audio)
+            }
+            .accessibilityIdentifier("word.sentenceAudio")
+        }
+    }
+}
 
 @MainActor
 final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {

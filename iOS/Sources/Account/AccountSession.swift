@@ -235,13 +235,36 @@ final class AccountSession {
         guard selectedKeys.allSatisfy({ metaByTopic[$0.topicID] != nil }) else { throw PlanError.invalidData }
 
         var result: [VocabularyWord] = []
+        var mediaUnavailable = false
         for key in selectedKeys {
             try Task.checkCancellation()
             guard profileStore === owner else { throw PlanError.changed }
-            let resource: OfficialWordResource?
-            do { resource = try await service.resource(for: key) }
-            catch PlanError.expired { throw PlanError.expired }
-            catch { resource = nil }
+            var resource: OfficialWordResource?
+            if !mediaUnavailable {
+                do {
+                    resource = try await service.resource(for: key)
+                } catch let problem as PlanError {
+                    switch problem {
+                    case .expired, .changed, .denied:
+                        throw problem
+                    case .rateLimited, .server(429):
+                        mediaUnavailable = true
+                    case .server(let code) where (500...599).contains(code):
+                        mediaUnavailable = true
+                    default:
+                        break // A missing or malformed card need not hide other cards.
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let failure as URLError {
+                    if failure.code == .cancelled { throw CancellationError() }
+                    // The full group already has official text. Avoid one timeout
+                    // per optional resource when the connection has dropped.
+                    mediaUnavailable = true
+                } catch {
+                    try Task.checkCancellation()
+                }
+            }
             guard let item = metaByTopic[key.topicID] else { throw PlanError.invalidData }
             result.append(item.wordCard(resource: resource))
         }
