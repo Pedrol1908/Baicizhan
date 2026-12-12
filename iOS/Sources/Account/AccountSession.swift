@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class AccountSession {
-    private let client: AccountClient
+    private let client: any StudyAccountClient
     private let profiles: AccountProfiles
     private(set) var profileStore: StudyStore?
     @ObservationIgnored private var rounds: NativeRoundService?
@@ -23,7 +23,7 @@ final class AccountSession {
     private(set) var syncReport: String?
     @ObservationIgnored private var planTask: Task<Void, Never>?
 
-    init(client: AccountClient = AccountClient(), profiles: AccountProfiles = AccountProfiles()) {
+    init(client: any StudyAccountClient = AccountClient(), profiles: AccountProfiles = AccountProfiles()) {
         self.client = client
         self.profiles = profiles
         signedIn = false
@@ -161,8 +161,11 @@ final class AccountSession {
     }
 
     func memoryHistory(book: Int32) async throws -> [MemoryPoint] {
-        guard signedIn, plan?.bookId == book else { throw PlanError.changed }
-        return try await client.memoryHistory(book: book)
+        guard let owner = profileStore, plan?.bookId == book else { throw PlanError.changed }
+        let points = try await client.memoryHistory(book: book)
+        try Task.checkCancellation()
+        guard profileStore === owner, plan?.bookId == book else { throw PlanError.changed }
+        return points
     }
 
     func memoryWords(book: Int32, topics: [Int32]) async throws -> [OfficialWordMeta] {
@@ -181,6 +184,26 @@ final class AccountSession {
         guard profileStore === owner, plan?.bookId == book else { throw PlanError.changed }
         if metadata.count != selected.count { roadmapCache[book] = nil }
         return metadata
+    }
+
+    func memoryCard(book: Int32, topic: Int32, known: OfficialWordMeta?) async throws -> VocabularyWord {
+        guard let owner = profileStore, plan?.bookId == book, plan?.topics.contains(topic) == true else {
+            throw PlanError.changed
+        }
+        var item = known
+        if item?.key.topicID != topic || roadmapCache[book] == nil {
+            item = try await memoryWords(book: book, topics: [topic]).first
+        }
+        guard let meta = item, meta.key.topicID == topic,
+              let key = roadmapCache[book]?.first(where: { $0.topicID == topic }) else {
+            throw PlanError.invalidData
+        }
+        let resource = try await OfficialLibraryService(read: client.read).resource(for: key)
+        try Task.checkCancellation()
+        guard profileStore === owner, plan?.bookId == book, plan?.topics.contains(topic) == true else {
+            throw PlanError.changed
+        }
+        return meta.wordCard(resource: resource)
     }
 
     var listening: ExamAudioService { ExamAudioService(read: client.read) }
@@ -217,20 +240,8 @@ final class AccountSession {
             do { resource = try await service.resource(for: key) }
             catch PlanError.expired { throw PlanError.expired }
             catch { resource = nil }
-            let item = metaByTopic[key.topicID]
-            let word = resource?.word ?? item?.word ?? ""
-            guard !word.isEmpty else { throw PlanError.invalidData }
-            let meaning = (resource?.meaning.isEmpty == false ? resource?.meaning : item?.meaning) ?? ""
-            result.append(VocabularyWord(
-                text: word, meaning: meaning,
-                example: resource?.sentence, topicID: key.topicID,
-                phoneticUS: resource?.phoneticUS, phoneticUK: resource?.phoneticUK,
-                audioUS: resource?.audioUS ?? resolvedMediaURL(item?.accentUSAAudio),
-                audioUK: resource?.audioUK,
-                exampleTranslation: resource?.sentenceTranslation,
-                imageURL: resource?.imageURL,
-                sentenceAudioURL: resource?.sentenceAudioURL
-            ))
+            guard let item = metaByTopic[key.topicID] else { throw PlanError.invalidData }
+            result.append(item.wordCard(resource: resource))
         }
         return result
     }
@@ -240,12 +251,6 @@ final class AccountSession {
         guard signedIn else { throw PlanError.expired }
         let service = OfficialLibraryService(read: client.read)
         return try await service.words(for: book)
-    }
-
-    private func resolvedMediaURL(_ value: String?) -> String? {
-        guard let value, !value.isEmpty else { return nil }
-        if value.hasPrefix("http://") || value.hasPrefix("https://") { return value }
-        return "https://7n.bczcdn.com" + (value.hasPrefix("/") ? value : "/" + value)
     }
 
     /// Switches the account's current book through UserStudyApiService.select_book.

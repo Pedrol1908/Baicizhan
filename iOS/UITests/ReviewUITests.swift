@@ -80,6 +80,31 @@ final class ReviewUITests: XCTestCase {
         advanceFrom("结算本组")
         XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
         capture(app, name: "review-result")
+        let open = app.buttons["recall.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        let reveal = app.buttons["recall.reveal"]
+        XCTAssertTrue(reveal.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["recall.meaning"].exists)
+        reveal.tap()
+        let again = app.buttons["recall.again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        capture(app, name: "recall-card")
+        if !again.isHittable { app.swipeUp() }
+        again.tap()
+        let repeatMarked = app.buttons["recall.repeat"]
+        XCTAssertTrue(repeatMarked.waitForExistence(timeout: 5))
+        repeatMarked.tap()
+        XCTAssertTrue(reveal.waitForExistence(timeout: 5))
+        reveal.tap()
+        let gotIt = app.buttons["recall.gotIt"]
+        XCTAssertTrue(gotIt.waitForExistence(timeout: 5))
+        if !gotIt.isHittable { app.swipeUp() }
+        gotIt.tap()
+        XCTAssertTrue(app.staticTexts["recall.finished"].waitForExistence(timeout: 5))
+        XCTAssertFalse(repeatMarked.exists)
+        app.buttons["recall.close"].tap()
+        XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -106,6 +131,7 @@ final class ReviewUITests: XCTestCase {
             advance.tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["recall.open"].exists)
     }
 
     @MainActor

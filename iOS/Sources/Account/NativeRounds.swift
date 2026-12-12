@@ -248,8 +248,6 @@ protocol NativeRoundTransport {
     func write(_ write: PlanWrite) async throws -> PlanValue
 }
 
-extension AccountClient: NativeRoundTransport {}
-
 private struct RoundSnapshot {
     let active: NativeRound?
     let version: Int64

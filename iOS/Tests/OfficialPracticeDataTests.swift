@@ -24,6 +24,45 @@ final class OfficialPracticeDataTests: XCTestCase {
         XCTAssertEqual(calendar.upcoming.map(\.topics), [[3], [12], [], [], [], [], [5]])
     }
 
+    func testMemoryScopesOnlyUseExplicitCurrentBookCounters() throws {
+        func record(_ id: Int64, correct: Int64?, attempts: Int64?, last: Int64 = 20261209,
+                    removed: Bool = false, interval: Int64 = 7, stage: Int64 = 50_000) throws -> AccountTopicRecord {
+            var row: [Int: PlanValue] = [1: .number(id), 2: .number(stage), 3: .boolean(removed),
+                                         4: .number(interval), 5: .number(20261212), 6: .number(last)]
+            if let correct { row[8] = .number(correct) }
+            if let attempts { row[9] = .number(attempts) }
+            return try AccountTopicRecord(row: .fields(row))
+        }
+        let rows = try [
+            record(1, correct: 0, attempts: 2, last: 20261210), record(2, correct: 2, attempts: 2),
+            record(3, correct: nil, attempts: 4), record(4, correct: 0, attempts: nil),
+            record(5, correct: 3, attempts: 1, interval: 100), record(6, correct: 0, attempts: 4, removed: true),
+            record(7, correct: 1, attempts: 2, stage: 0), record(8, correct: -1, attempts: 2),
+            record(99, correct: 1, attempts: 2)
+        ]
+        let selection = DayTopics(roadmap: [9, 1, 2, 3, 4, 5, 6, 7, 8, 1], records: rows, today: 20261210)
+        XCTAssertEqual(MemoryScope.all.topics(in: selection), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+        XCTAssertEqual(MemoryScope.studied.topics(in: selection), [1])
+        XCTAssertEqual(MemoryScope.reinforce.topics(in: selection), [1])
+        XCTAssertEqual(MemoryScope.familiar.topics(in: selection), [5])
+        XCTAssertEqual(MemoryScope.removed.topics(in: selection), [6])
+    }
+
+    func testMemoryPagesClampAndMediaLinksUseHTTPS() {
+        let topics: [Int32] = Array(1...21)
+        XCTAssertEqual(MemoryPage(topics: topics, page: -1).topics, Array(1...10))
+        XCTAssertEqual(MemoryPage(topics: topics, page: 1).topics, Array(11...20))
+        XCTAssertEqual(MemoryPage(topics: topics, page: .max).topics, [21])
+        XCTAssertEqual(MemoryPage(topics: [], page: .max).index, 0)
+        XCTAssertTrue(MemoryPage(topics: [], page: 0).topics.isEmpty)
+        XCTAssertEqual(OfficialLibraryService.mediaURL("/a.mp3"), "https://7n.bczcdn.com/a.mp3")
+        XCTAssertEqual(OfficialLibraryService.mediaURL("//example.org/a.mp3"), "https://example.org/a.mp3")
+        XCTAssertEqual(OfficialLibraryService.mediaURL(" http://example.org/a.mp3 "), "https://example.org/a.mp3")
+        XCTAssertNil(OfficialLibraryService.mediaURL("file:///tmp/file.mp3"))
+        XCTAssertNil(OfficialLibraryService.mediaURL("https://username:password@example.org/a.mp3"))
+        XCTAssertNil(OfficialLibraryService.mediaURL(" "))
+    }
+
     func testListeningLoopValidatesMarkersAndRewindsAtTheEnd() {
         var loop = ListeningLoop()
         loop.markEnd(at: 9, duration: 12)

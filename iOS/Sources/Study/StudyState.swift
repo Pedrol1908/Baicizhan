@@ -15,6 +15,8 @@ struct StudyReceipt: Identifiable, Codable, Sendable {
     let correctAnswers: Int
     let missedWords: Int
     var wordIDs: [UUID]?
+    /// Older receipts only know the number. Never infer individual errors from hint counts.
+    var missedWordIDs: [UUID]? = nil
     /// Present when this round came from the account's server topic sequence.
     var topics: [Int32]? = nil
     var bookID: Int32? = nil
@@ -226,7 +228,8 @@ struct StudyState: Codable, Sendable {
         let receipt = StudyReceipt(
             id: session.id, mode: session.mode, date: now, wordCount: session.wordIDs.count,
             attempts: session.attempts, correctAnswers: session.correctAnswers, missedWords: session.missedWords.count,
-            wordIDs: session.wordIDs, topics: session.topics, bookID: session.bookID, studyDay: session.studyDay,
+            wordIDs: session.wordIDs, missedWordIDs: session.wordIDs.filter { session.missedWords.contains($0) },
+            topics: session.topics, bookID: session.bookID, studyDay: session.studyDay,
             nativeRound: session.nativeRound, answers: session.answers, combo: session.combo, maxCombo: session.maxCombo
         )
         receipts.append(receipt)

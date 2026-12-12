@@ -27,6 +27,18 @@ struct OfficialWordMeta: Equatable, Sendable {
     let word: String
     let meaning: String
     let accentUSAAudio: String?
+
+    func wordCard(resource: OfficialWordResource? = nil) -> VocabularyWord {
+        let card = resource?.topicID == key.topicID ? resource : nil
+        let definition = card?.meaning.isEmpty == false ? card?.meaning : nil
+        return VocabularyWord(
+            text: card?.word ?? word, meaning: definition ?? meaning, example: card?.sentence,
+            topicID: key.topicID, phoneticUS: card?.phoneticUS, phoneticUK: card?.phoneticUK,
+            audioUS: card?.audioUS ?? OfficialLibraryService.mediaURL(accentUSAAudio),
+            audioUK: card?.audioUK, exampleTranslation: card?.sentenceTranslation,
+            imageURL: card?.imageURL, sentenceAudioURL: card?.sentenceAudioURL
+        )
+    }
 }
 
 /// The fields the official word card uses. All values come from
@@ -210,9 +222,9 @@ struct OfficialLibraryService {
             meaning: meaning.isEmpty ? (basic?.optionalField(8)?.textValue ?? "") : meaning,
             phoneticUS: basic?.optionalField(3)?.textValue,
             phoneticUK: basic?.optionalField(4)?.textValue,
-            audioUS: mediaURL(audioUS), audioUK: mediaURL(basic?.optionalField(6)?.textValue),
-            imageURL: mediaURL(image), sentence: sentenceText,
-            sentenceTranslation: sentenceTranslation, sentenceAudioURL: mediaURL(sentenceAudio)
+            audioUS: Self.mediaURL(audioUS), audioUK: Self.mediaURL(basic?.optionalField(6)?.textValue),
+            imageURL: Self.mediaURL(image), sentence: sentenceText,
+            sentenceTranslation: sentenceTranslation, sentenceAudioURL: Self.mediaURL(sentenceAudio)
         )
     }
 
@@ -220,11 +232,7 @@ struct OfficialLibraryService {
         let topics = try await roadmap(bookID: book.id)
         let metadata = try await wordMeta(topics)
         guard metadata.count == topics.count else { throw PlanError.invalidData }
-        return metadata.map { item in
-            VocabularyWord(text: item.word, meaning: item.meaning,
-                           example: nil, topicID: item.key.topicID,
-                           audioUS: mediaURL(item.accentUSAAudio))
-        }
+        return metadata.map { $0.wordCard() }
     }
 
     private func firstNonEmpty(_ values: String?...) -> String? {
@@ -234,9 +242,12 @@ struct OfficialLibraryService {
         return nil
     }
 
-    private func mediaURL(_ value: String?) -> String? {
-        guard let value, !value.isEmpty else { return nil }
-        if value.hasPrefix("http://") || value.hasPrefix("https://") { return value }
-        return "https://7n.bczcdn.com" + (value.hasPrefix("/") ? value : "/" + value)
+    static func mediaURL(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if value.hasPrefix("//") || URLComponents(string: value)?.scheme != nil {
+            return ExamAudioService.mediaURL(value)?.absoluteString
+        }
+        let path = value.hasPrefix("/") ? value : "/" + value
+        return ExamAudioService.mediaURL("https://7n.bczcdn.com" + path)?.absoluteString
     }
 }

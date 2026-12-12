@@ -8,6 +8,16 @@ private final class StopRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
+protocol StudyAccountClient: NativeRoundTransport {
+    var hasSession: Bool { get }
+    func signOut()
+    func sendCode(to phone: String) async throws
+    func signIn(phone: String, code: String) async throws
+    func memoryHistory(book: Int32) async throws -> [MemoryPoint]
+}
+
+extension AccountClient: StudyAccountClient {}
+
 /// A fresh sign-in on this device. Foundation manages cookies issued to this app.
 /// The client never imports sessions from Safari, the official app or the desktop.
 final class AccountClient {

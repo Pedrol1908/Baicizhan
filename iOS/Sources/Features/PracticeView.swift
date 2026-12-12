@@ -730,7 +730,8 @@ struct PracticeView: View {
     }
 
     private func result(_ receipt: StudyReceipt) -> some View {
-        ScrollView {
+        let cards = ReceiptCards(receipt: receipt, state: store.state)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Label("\(receipt.mode.title)完成", systemImage: "checkmark.seal.fill")
                     .font(.title.weight(.semibold))
@@ -741,11 +742,20 @@ struct PracticeView: View {
                 if let best = receipt.maxCombo {
                     LabeledContent("最长连续独立答对", value: "\(best) 题")
                 }
-                if let ids = receipt.wordIDs {
+                if !cards.missed.isEmpty {
+                    RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.autoPronounce)
+                }
+                if !cards.words.isEmpty {
                     Divider()
-                    ForEach(ids, id: \.self) { id in
-                        if let word = store.state.word(withID: id, in: receipt.id) {
-                            LabeledContent(word.text, value: word.studyMeaning)
+                    ForEach(cards.words) { word in
+                        LabeledContent {
+                            Text(word.studyMeaning)
+                        } label: {
+                            if cards.missedIDs.contains(word.id) {
+                                Label(word.text, systemImage: "arrow.counterclockwise.circle")
+                                    .foregroundStyle(theme.accent)
+                                    .accessibilityLabel("\(word.text)，答错过")
+                            } else { Text(word.text) }
                         }
                     }
                 }

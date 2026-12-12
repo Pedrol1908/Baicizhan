@@ -1,5 +1,60 @@
 import Foundation
 
+/// Filters use only counters and dates reported for the current book. A gap between
+/// attempts and correct answers may include assisted answers, so it is not an error count.
+enum MemoryScope: String, CaseIterable, Identifiable {
+    case all = "全部"
+    case studied = "今日学过"
+    case reinforce = "待巩固"
+    case familiar = "已熟识"
+    case removed = "已斩"
+
+    var id: Self { self }
+
+    var description: String {
+        switch self {
+        case .all: "有学习记录的词排在前面。"
+        case .studied: "上次学习日期为今天的新学和复习词。"
+        case .reinforce: "账号记录中作答次数多于答对次数的词，可能包含借助提示的作答。"
+        case .familiar: "记忆半衰期达到 100 天的未斩词。"
+        case .removed: "账号在这本词书中标记为已斩的词。"
+        }
+    }
+
+    func topics(in selection: DayTopics) -> [Int32] {
+        let records = selection.records
+        if self == .all {
+            return selection.roadmap.filter { records[$0] != nil } + selection.roadmap.filter { records[$0] == nil }
+        }
+        return selection.roadmap.filter { topic in
+            guard let record = records[topic] else { return false }
+            if self == .removed { return record.removed }
+            guard !record.removed, record.stage > 0 else { return false }
+            switch self {
+            case .studied: return record.lastStudyDay == selection.today
+            case .reinforce:
+                guard let attempts = record.attempts, let correct = record.correct else { return false }
+                return attempts > correct
+            case .familiar: return record.interval >= 100
+            case .all, .removed: return false
+            }
+        }
+    }
+}
+
+struct MemoryPage: Equatable {
+    let count: Int
+    let index: Int
+    let topics: [Int32]
+
+    init(topics: [Int32], page: Int) {
+        let size = 10
+        count = max(1, (topics.count + size - 1) / size)
+        index = min(max(0, page), count - 1)
+        self.topics = Array(topics.dropFirst(index * size).prefix(size))
+    }
+}
+
 struct MemoryPoint: Identifiable, Decodable {
     let time: Int64
     let range010: Int?

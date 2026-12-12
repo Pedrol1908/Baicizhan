@@ -47,19 +47,15 @@ struct ProgressHistoryView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(store.state.receipts.reversed()) { receipt in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(receipt.mode.title) · \(receipt.wordCount) 词")
-                                Text(receipt.date, format: .dateTime.month().day().hour().minute())
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                        if receipt.wordIDs?.isEmpty == false {
+                            NavigationLink {
+                                ReceiptDetailView(store: store, receipt: receipt)
+                            } label: {
+                                receiptRow(receipt)
                             }
-                            Spacer()
-                            Text(receipt.accuracy, format: .percent.precision(.fractionLength(0)))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
+                        } else {
+                            receiptRow(receipt)
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
                 Section("同步状态") {
@@ -71,6 +67,80 @@ struct ProgressHistoryView: View {
             .refreshable { await account.refreshBooks() }
             .navigationTitle("进度")
         }
+    }
+
+    private func receiptRow(_ receipt: StudyReceipt) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(receipt.mode.title) · \(receipt.wordCount) 词")
+                Text(receipt.date, format: .dateTime.month().day().hour().minute())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if receipt.missedWords > 0 {
+                    Text("答错过 \(receipt.missedWords) 词")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Text(receipt.accuracy, format: .percent.precision(.fractionLength(0)))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ReceiptDetailView: View {
+    let store: StudyStore
+    let receipt: StudyReceipt
+
+    var body: some View {
+        let cards = ReceiptCards(receipt: receipt, state: store.state)
+        List {
+            Section {
+                LabeledContent("本组作答", value: "\(receipt.correctAnswers) / \(receipt.attempts) 题答对")
+                LabeledContent("答错过的词", value: "\(receipt.missedWords) 词")
+                if receipt.nativeRound != nil {
+                    LabeledContent("账号同步", value: receipt.synced == true ? "已确认" : "待核对")
+                }
+            } header: {
+                Text(receipt.date, format: .dateTime.year().month().day().hour().minute())
+            } footer: {
+                Text("本机保存的这次练习，包含订正与回练。")
+            }
+            if !cards.missed.isEmpty {
+                Section {
+                    RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.autoPronounce)
+                }
+            }
+            if !cards.words.isEmpty {
+                Section {
+                    RecallButton(title: "回看全组", words: cards.words, pronunciation: store.state.autoPronounce)
+                }
+            }
+            Section("本组单词") {
+                if !cards.hasMissList && receipt.missedWords > 0 {
+                    Text("旧记录只保存了错词数量。").font(.footnote).foregroundStyle(.secondary)
+                }
+                if cards.words.count < receipt.wordCount {
+                    Text("部分历史词卡已不可用。").font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(cards.words) { word in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(word.text).font(.headline)
+                            if cards.missedIDs.contains(word.id) {
+                                Label("答错过", systemImage: "arrow.counterclockwise.circle")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text(word.meaning).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle(receipt.mode.title + "记录")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

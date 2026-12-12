@@ -51,7 +51,9 @@ struct RootView: View {
     #if DEBUG && targetEnvironment(simulator)
     init(store: StudyStore) {
         self.store = store
-        if reviewUIFixture != nil {
+        if ProcessInfo.processInfo.environment["VOCABULARY_UI_TEST_ACCOUNT"] == "read-only" {
+            _account = State(initialValue: SimulatorStudyAccount.makeSession())
+        } else if reviewUIFixture != nil {
             _account = State(initialValue: AccountSession(client: AccountClient(configuration: .ephemeral)))
         }
     }

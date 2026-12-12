@@ -34,6 +34,7 @@ jobs:
             echo "An iPhone simulator is required for these tests."
             exit 1
           fi
+          xcrun simctl bootstatus "$UDID" -b
           xcodebuild test \
             -project VocabularyPractice.xcodeproj \
             -scheme VocabularyPractice \
@@ -55,6 +56,7 @@ jobs:
           fi
 
       - name: Export practice screen previews
+        if: always() && hashFiles('iOS/PracticeTests.xcresult/Info.plist') != ''
         run: |
           xcrun xcresulttool export attachments --path PracticeTests.xcresult --output-path test-attachments
           python3 - <<'PY'
@@ -70,7 +72,7 @@ jobs:
                   filename = obj.get("exportedFileName")
                   if filename:
                       for value in obj.values():
-                          match = re.search(r"preview-(dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          match = re.search(r"preview-(memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
                           if match:
                               shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
                               break
@@ -81,6 +83,7 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('iOS/practice-previews/*.png') != ''
         with:
           name: VocabularyPractice-screen-previews
           path: iOS/practice-previews/*.png

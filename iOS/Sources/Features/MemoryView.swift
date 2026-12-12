@@ -49,6 +49,7 @@ struct MemoryHomeCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("memory.history")
         .task(id: account.booksReadAt ?? plan.readAt) {
             do {
                 let history = try await account.memoryHistory(book: plan.bookId)
@@ -105,11 +106,17 @@ struct ReviewCalendarCard: View {
                     Image(systemName: "chevron.right").font(.caption)
                 }
             }
+            .accessibilityIdentifier("memory.due")
             if schedule.overdueCount > 0 {
                 Text("含 \(schedule.overdueCount) 个逾期词").font(.caption).foregroundStyle(.secondary)
             }
             Divider()
-            Text("未来 7 天复习日历").font(.headline)
+            HStack {
+                Text("未来 7 天复习日历").font(.headline)
+                Spacer()
+                Text("预计 \(schedule.upcoming.reduce(0) { $0 + $1.topics.count }) 词")
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 2 : 4)) {
                 ForEach(schedule.upcoming) { day in
                     NavigationLink {
@@ -124,6 +131,7 @@ struct ReviewCalendarCard: View {
                         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
                     }
                     .accessibilityLabel("\(day.label)，预计 \(day.topics.count) 个词")
+                    .accessibilityIdentifier("memory.day.\(day.id)")
                 }
             }
             Text("账号记录读取于 \(plan.readAt.formatted(date: .omitted, time: .standard))")
@@ -140,13 +148,14 @@ struct MemoryWordsView: View {
     let bookID: Int32
     var filter: MemoryWordFilter = .all
     var startReview: ((AccountPlan) -> Void)?
+    @State private var scope: MemoryScope = .all
     @State private var page = 0
+    @State private var loading = false
     @State private var names: [Int32: OfficialWordMeta] = [:]
     @State private var error: String?
     @State private var retry = 0
     @Environment(\.practicePresented) private var practicePresented
     @Environment(\.scenePhase) private var phase
-    private let pageSize = 10
 
     var body: some View {
         Group {
@@ -176,64 +185,116 @@ struct MemoryWordsView: View {
         let records = plan.selection.records
         let topics: [Int32]
         switch filter {
-        case .all:
-            topics = plan.topics.filter { records[$0] != nil } + plan.topics.filter { records[$0] == nil }
-        case .due:
-            topics = ReviewCalendar(plan: plan, at: .now).today.topics
+        case .all: topics = scope.topics(in: plan.selection)
+        case .due: topics = plan.selection.due
         case .day(let date):
-            let schedule = ReviewCalendar(plan: plan, at: .now)
-            topics = date == schedule.today.id ? schedule.today.topics.filter { records[$0]?.nextReviewDay == date }
-                : schedule.upcoming.first { $0.id == date }?.topics ?? []
+            topics = date == plan.selection.today
+                ? plan.selection.due.filter { records[$0]?.nextReviewDay == date }
+                : plan.selection.scheduled[date] ?? []
         }
-        let pageCount = max(1, (topics.count + pageSize - 1) / pageSize)
-        let current = min(page, pageCount - 1)
-        let slice = Array(topics.dropFirst(current * pageSize).prefix(pageSize))
+        let current = MemoryPage(topics: topics, page: page)
+        let cards = current.topics.compactMap { names[$0]?.wordCard() }
         return List {
             Section {
-                Text(plan.book?.title ?? "当前词书").font(.headline)
+                HStack {
+                    Text(plan.book?.title ?? "当前词书").font(.headline)
+                    Spacer()
+                    Text("\(topics.count) 词").monospacedDigit()
+                        .accessibilityIdentifier("memory.count")
+                }
+                if case .all = filter {
+                    Picker("筛选", selection: $scope) {
+                        ForEach(MemoryScope.allCases) { option in Text(option.rawValue).tag(option) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("memory.scope")
+                    .onChange(of: scope) { _, _ in page = 0 }
+                    Text(scope.description).font(.footnote).foregroundStyle(.secondary)
+                }
+                if !account.planIsCurrent {
+                    Button("暂时无法更新，点此重试") { Task { await account.refresh() } }
+                        .disabled(account.busy)
+                }
+            } footer: {
                 Text("账号记录读取于 \(plan.readAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             if case .due = filter, let startReview, !topics.isEmpty, let store = account.profileStore {
-                Button("进入官方复习组") { startReview(plan) }
-                    .disabled(account.busy || account.nextPracticeGroup(.review, in: store, at: .now) == nil)
+                Section {
+                    Button("进入官方复习组") { startReview(plan) }
+                        .accessibilityIdentifier("memory.startReview")
+                        .disabled(account.busy || account.nextPracticeGroup(.review, in: store, at: .now) == nil)
+                }
+            }
+            if !cards.isEmpty, cards.count == current.topics.count, !loading {
+                Section {
+                    RecallButton(title: current.count > 1 ? "回看本页" : "翻卡回看", words: cards,
+                                 pronunciation: account.profileStore?.state.autoPronounce == true)
+                }
             }
             Section("逐词记录") {
                 if topics.isEmpty {
-                    if case .all = filter { Text("官方词书暂无单词") }
-                    else { Text("这一天暂无待复习的词").foregroundStyle(.secondary) }
+                    if case .all = filter {
+                        Text(scope == .all ? "官方词书暂无单词" : "暂无符合条件的单词").foregroundStyle(.secondary)
+                    } else { Text("这一天暂无待复习的词").foregroundStyle(.secondary) }
                 }
-                if let error {
-                    Button(error + " · 重试") { retry += 1 }
+                if loading { ProgressView("正在读取词条…") }
+                if let error { Button(error + " · 重试") { retry += 1 } }
+                ForEach(current.topics, id: \.self) { topic in
+                    wordLink(topic: topic, record: records[topic], today: plan.selection.today)
                 }
-                ForEach(slice, id: \.self) { (topic: Int32) in
-                    wordLink(topic: topic, record: records[topic], today: plan.studyDayNumber(at: .now))
-                }
-            }
-            if pageCount > 1 {
-                HStack {
-                    Button("上一页") { page = current - 1 }.disabled(current == 0)
-                    Spacer()
-                    Text("\(current + 1) / \(pageCount)").monospacedDigit()
-                    Spacer()
-                    Button("下一页") { page = current + 1 }.disabled(current + 1 >= pageCount)
-                }.buttonStyle(.borderless)
             }
         }
-        .task(id: WordPageKey(topics: slice, retry: retry)) {
+        .safeAreaInset(edge: .bottom) {
+            if current.count > 1 { pageControls(current) }
+        }
+        .task(id: WordPageKey(topics: current.topics, retry: retry)) {
+            if page >= current.count { page = current.index }
             error = nil
+            guard !current.topics.isEmpty else { names = [:]; loading = false; return }
+            loading = true
             do {
-                guard !slice.isEmpty else { names = [:]; return }
-                let metadata = try await account.memoryWords(book: bookID, topics: slice)
+                let metadata = try await account.memoryWords(book: bookID, topics: current.topics)
                 try Task.checkCancellation()
                 names = Dictionary(metadata.map { ($0.key.topicID, $0) }, uniquingKeysWith: { first, _ in first })
-                if !slice.allSatisfy({ names[$0] != nil }) { error = "部分词条名称暂缺" }
+                if !current.topics.allSatisfy({ names[$0] != nil }) { error = "部分词条名称暂缺" }
             } catch {
                 guard !Task.isCancelled else { return }
+                names = [:]
                 self.error = "官方词条名称读取失败"
             }
+            loading = false
         }
         .refreshable { await account.refresh(); retry += 1 }
+    }
+
+    private func pageControls(_ current: MemoryPage) -> some View {
+        HStack(spacing: 12) {
+            Button("上一页", systemImage: "chevron.left") { page = current.index - 1 }
+                .disabled(current.index == 0).accessibilityIdentifier("memory.previous")
+            Spacer()
+            Menu {
+                ForEach(0..<((current.count + 19) / 20), id: \.self) { section in
+                    let lower = section * 20
+                    let upper = min(lower + 20, current.count)
+                    Menu("第 \(lower + 1)–\(upper) 页") {
+                        ForEach(lower..<upper, id: \.self) { index in
+                            Button("第 \(index + 1) 页") { page = index }
+                        }
+                    }
+                }
+            } label: {
+                Text("\(current.index + 1) / \(current.count)").monospacedDigit()
+            }
+            .accessibilityLabel("跳至指定页，当前第 \(current.index + 1) 页，共 \(current.count) 页")
+            Spacer()
+            Button("下一页", systemImage: "chevron.right") { page = current.index + 1 }
+                .disabled(current.index + 1 >= current.count).accessibilityIdentifier("memory.next")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.glass)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     private func wordLink(topic: Int32, record: AccountTopicRecord?, today: Int) -> some View {
@@ -252,6 +313,7 @@ struct MemoryWordsView: View {
                 }
             }
         }
+        .accessibilityIdentifier("memory.word.\(topic)")
     }
 
     private struct WordPageKey: Equatable { let topics: [Int32]; let retry: Int }
@@ -262,33 +324,100 @@ private struct WordMemoryDetail: View {
     let bookID: Int32
     let meta: OfficialWordMeta?
     let topic: Int32
-    private var record: AccountTopicRecord? {
-        guard let plan = account.plan, plan.bookId == bookID else { return nil }
-        return plan.selection.records[topic]
-    }
+    @State private var card: VocabularyWord?
+    @State private var failed = false
+    @State private var retry = 0
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        List {
-            if let meta {
-                Section { Text(meta.word).font(.title.bold()); Text(meta.meaning) }
-            }
-            Section("百词斩账号记录") {
-                if let record {
-                    LabeledContent("学习日期", value: day(record.lastStudyDay))
-                    LabeledContent("下次复习", value: day(record.nextReviewDay))
-                    LabeledContent("记忆半衰期", value: "\(record.interval) 天")
-                    if let attempts = record.attempts { LabeledContent("作答次数", value: String(attempts)) }
-                    if let correct = record.correct { LabeledContent("答对次数", value: String(correct)) }
-                    if let reviews = record.reviews { LabeledContent("复习次数", value: String(reviews)) }
-                    LabeledContent("已斩", value: record.removed ? "是" : "否")
-                } else {
-                    Text("此词暂无官方学习记录").foregroundStyle(.secondary)
+        Group {
+            if let plan = account.plan, plan.bookId == bookID, plan.topics.contains(topic) {
+                List {
+                    Section {
+                        if let word = card ?? meta?.wordCard() {
+                            cardContent(word)
+                        }
+                        if failed {
+                            Button("重新读取完整词卡") { retry += 1 }
+                        } else if card == nil {
+                            ProgressView("读取完整词卡…")
+                        }
+                    }
+                    Section("百词斩账号记录") {
+                        if let record = plan.selection.records[topic] {
+                            recordContent(record)
+                        } else {
+                            Text("此词暂无官方学习记录").foregroundStyle(.secondary)
+                        }
+                    }
                 }
+                .task(id: retry) {
+                    failed = false
+                    do {
+                        let result = try await account.memoryCard(book: bookID, topic: topic, known: meta)
+                        try Task.checkCancellation()
+                        card = result
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        failed = true
+                    }
+                }
+                .refreshable { await account.refresh(); retry += 1 }
+            } else {
+                ContentUnavailableView("当前词书已变更", systemImage: "books.vertical")
             }
         }
-        .refreshable { await account.refresh() }
-        .navigationTitle(meta?.word ?? "词条 \(String(topic))")
+        .navigationTitle("单词详情")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { WordSpeech.shared.stop() }
+        .onChange(of: phase) { _, next in if next != .active { WordSpeech.shared.stop() } }
+    }
+
+    @ViewBuilder
+    private func cardContent(_ word: VocabularyWord) -> some View {
+        let pronounce = account.profileStore?.state.autoPronounce == true
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(word.text).font(.title.bold()).accessibilityIdentifier("memory.headword")
+                Spacer()
+                if pronounce {
+                    Button("播放单词", systemImage: "speaker.wave.2.fill") {
+                        WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.glass)
+                }
+            }
+            if let phonetic = word.phoneticUS ?? word.phoneticUK, !phonetic.isEmpty {
+                Text(phonetic).foregroundStyle(.secondary)
+            }
+            Text(word.meaning)
+        }
+        .padding(.vertical, 6)
+        if let sentence = word.example, !sentence.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(sentence).accessibilityIdentifier("memory.sentence")
+                if let translation = word.exampleTranslation, !translation.isEmpty {
+                    Text(translation).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if pronounce, let audio = word.sentenceAudioURL {
+                    Button("播放例句", systemImage: "waveform") {
+                        WordSpeech.shared.say(sentence, audioURL: audio)
+                    }.buttonStyle(.borderless)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    @ViewBuilder
+    private func recordContent(_ record: AccountTopicRecord) -> some View {
+        LabeledContent("学习日期", value: day(record.lastStudyDay))
+        LabeledContent("下次复习", value: day(record.nextReviewDay))
+        if record.interval >= 0 { LabeledContent("记忆半衰期", value: "\(record.interval) 天") }
+        if let attempts = record.attempts { LabeledContent("作答次数", value: String(attempts)) }
+        if let correct = record.correct { LabeledContent("答对次数", value: String(correct)) }
+        if let reviews = record.reviews { LabeledContent("复习次数", value: String(reviews)) }
+        LabeledContent("已斩", value: record.removed ? "是" : "否")
     }
 
     private func day(_ value: Int) -> String {
