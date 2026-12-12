@@ -31,7 +31,7 @@ extension StudyReceipt {
 
 extension AccountPlan {
     private func publishedGroup(_ mode: StudyMode, at time: Date) -> AccountStudyGroup? {
-        guard studyDay(at: time) == studyDay(at: readAt),
+        guard isCurrent(at: time),
               let round = publishedRounds.first(where: { $0.mode == mode && $0.bookID == bookId }) else { return nil }
         return AccountStudyGroup(mode: mode, topics: round.topics, bookID: bookId,
                                  studyDay: round.day, nativeRound: round)
@@ -41,10 +41,10 @@ extension AccountPlan {
     /// so words already learned today reduce the remaining quota.
     func nextLearningGroup(at localTime: Date) -> AccountStudyGroup? {
         if let published = publishedGroup(.learning, at: localTime) { return published }
-        guard let book, bookId != 0, studyDay(at: localTime) == studyDay(at: readAt),
+        guard let book, bookId > 0, book.groupSize > 0, isCurrent(at: localTime),
               let learning = book.learning, learning.done < learning.total else { return nil }
         let today = studyDayNumber(at: localTime)
-        let available = DayTopics(roadmap: topics, records: records, today: today)
+        let available = selection
         let count = min(book.groupSize, available.remainingNew(dailyNew: book.dailyNew, completed: learning.done, size: book.groupSize))
         guard count > 0 else { return nil }
         return AccountStudyGroup(mode: .learning, topics: Array(available.unstarted.prefix(count)),
@@ -55,19 +55,11 @@ extension AccountPlan {
     func nextReviewGroup(at localTime: Date) -> AccountStudyGroup? {
         if let published = publishedGroup(.review, at: localTime) { return published }
         guard let book, bookId != 0, book.groupSize > 0, book.review != nil,
-              studyDay(at: localTime) == studyDay(at: readAt) else { return nil }
+              isCurrent(at: localTime) else { return nil }
         let today = studyDayNumber(at: localTime)
-        let dayTopics = DayTopics(roadmap: topics, records: records, today: today)
-        // 官方 d0.c 的三段式：有到期词就只用到期词；没有到期词才用未来候选，不足一组再补长间隔词。
-        var ordered = dayTopics.due
-        if ordered.isEmpty {
-            ordered = dayTopics.future
-            if ordered.count < book.groupSize {
-                ordered += dayTopics.mastered.prefix(book.groupSize - ordered.count)
-            }
-        }
-        guard !ordered.isEmpty else { return nil }
-        return AccountStudyGroup(mode: .review, topics: Array(ordered.prefix(book.groupSize)),
+        // Starting an ordinary server round accepts only due words. Future dates are for browsing.
+        guard !selection.due.isEmpty else { return nil }
+        return AccountStudyGroup(mode: .review, topics: Array(selection.due.prefix(book.groupSize)),
                                  bookID: bookId, studyDay: Int32(today))
     }
 
@@ -77,6 +69,18 @@ extension AccountPlan {
         case .review: return nextReviewGroup(at: localTime)
         case .spelling: return nil
         }
+    }
+
+    /// Only offer review after the last new group has been acknowledged. A pending
+    /// receipt or a still-published group must never silently skip forward.
+    func continuation(after receipt: StudyReceipt, at time: Date) -> StudyMode? {
+        guard receipt.synced == true, receipt.bookID == bookId, receipt.topics != nil,
+              receipt.nativeRound != nil, isCurrent(at: time) else { return nil }
+        if let sameMode = nextGroup(receipt.mode, at: time) {
+            return receipt.blocksOpening(sameMode) ? nil : receipt.mode
+        }
+        guard receipt.mode == .learning, nextReviewGroup(at: time) != nil else { return nil }
+        return .review
     }
 
     /// Words belonging to the given topics. A word imported with a topic id matches exactly;

@@ -47,6 +47,47 @@ final class AccountPlanTests: XCTestCase {
         XCTAssertNil(updated.first { $0.id == 77 })
     }
 
+    func testOfficialMetadataPagesDeduplicateAndRestoreRoadmapOrder() async throws {
+        let book = OfficialBook(id: 1, name: "示例", totalWords: 13, groupCount: 0,
+                                bookFlag: 0, image: nil, desc: nil)
+        let service = OfficialLibraryService { query in
+            switch query {
+            case .roadmapElements:
+                let topics = (1...13).map { PlanValue.number(Int64($0)) }
+                return .fields([1: .list(topics + [.number(3), .number(0), .number(-1)])])
+            case .wordMeta(let keys):
+                XCTAssertLessThanOrEqual(keys.count, 10)
+                let ids = keys.map(\.topicID)
+                XCTAssertEqual(Set(ids).count, ids.count)
+                let rows: [PlanValue] = (Array(ids.reversed()) + [ids[0], 999]).map { id in
+                    .fields([1: .fields([1: .number(Int64(id))]),
+                             2: .binary(Data("word\(id)".utf8)), 3: .binary(Data("释义".utf8))])
+                }
+                return .fields([0: .fields([1: .list(rows)])])
+            default: throw PlanError.invalidData
+            }
+        }
+        let words = try await service.words(for: book)
+        XCTAssertEqual(words.compactMap(\.topicID), (1...13).map { Int32($0) })
+        XCTAssertEqual(words.last?.text, "word13")
+    }
+
+    func testMissingMetadataIsNotASuccessfulBookImport() async throws {
+        let service = OfficialLibraryService { query in
+            if case .roadmapElements = query { return .list([.number(1)]) }
+            return .list([])
+        }
+        do {
+            _ = try await service.words(for: OfficialBook(id: 1, name: "示例", totalWords: 1,
+                                                          groupCount: 0, bookFlag: 0, image: nil, desc: nil))
+            XCTFail("Missing metadata cannot replace the user's word book")
+        } catch { XCTAssertEqual(error as? PlanError, .invalidData) }
+        do {
+            _ = try await OfficialLibraryService { _ in .fields([:]) }.roadmap(bookID: 1)
+            XCTFail("Malformed roadmap")
+        } catch { XCTAssertEqual(error as? PlanError, .invalidData) }
+    }
+
     func testEmptyBookLibraryIsDistinctFromAMissingServerList() async throws {
         let empty = try await OfficialLibraryService { _ in .fields([3: .list([])]) }.bookProgress()
         XCTAssertEqual(empty, [])

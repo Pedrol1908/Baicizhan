@@ -90,17 +90,22 @@ struct OfficialLibraryService {
         reply.firstValue ?? reply
     }
 
-    private func responseList(_ reply: PlanValue) -> [PlanValue] {
-        reply.listValue ?? reply.firstValue?.listValue ?? reply.optionalField(1)?.listValue ?? []
+    private func responseList(_ reply: PlanValue) throws -> [PlanValue] {
+        let root = responseObject(reply)
+        guard let rows = root.listValue ?? root.optionalField(1)?.listValue else {
+            throw PlanError.invalidData
+        }
+        return rows
     }
 
     func books() async throws -> [OfficialBook] {
         let reply = try await read(.booksInfo)
         let rows = try responseObject(reply).field(1).items
-        return rows.compactMap { row in
-            guard let id = row.optionalField(1)?.int32Value,
+        var seen = Set<Int32>()
+        return rows.compactMap { row -> OfficialBook? in
+            guard let id = row.optionalField(1)?.int32Value, id > 0,
                   let name = row.optionalField(2)?.textValue,
-                  !name.isEmpty else { return nil }
+                  !name.isEmpty, seen.insert(id).inserted else { return nil }
             let totalWords = row.optionalField(3)?.int32Value.flatMap { $0 >= 0 ? Int($0) : nil }
             let groupCount = row.optionalField(5)?.integerValue ?? 0
             let bookFlag = row.optionalField(6)?.integerValue ?? 0
@@ -125,13 +130,16 @@ struct OfficialLibraryService {
 
     func roadmap(bookID: Int32) async throws -> [OfficialRoadmapTopic] {
         let reply = try await read(.roadmapElements(bookID))
-        return responseList(reply).compactMap { row in
+        var seen = Set<Int32>()
+        return try responseList(reply).compactMap { row -> OfficialRoadmapTopic? in
             // Some app builds serialize the roadmap as [i32]; newer builds use
             // UserRoadMapElementV2 objects. Accept both.
             if let topic = row.int32Value {
+                guard topic > 0, seen.insert(topic).inserted else { return nil }
                 return OfficialRoadmapTopic(topicID: topic, wordLevelID: 0, tagID: 0)
             }
-            guard let topic = row.optionalField(1)?.int32Value else { return nil }
+            guard let topic = row.optionalField(1)?.int32Value, topic > 0,
+                  seen.insert(topic).inserted else { return nil }
             return OfficialRoadmapTopic(topicID: topic,
                                         wordLevelID: row.optionalField(2)?.int32Value ?? 0,
                                         tagID: row.optionalField(3)?.int32Value ?? 0)
@@ -139,24 +147,33 @@ struct OfficialLibraryService {
     }
 
     func wordMeta(_ keys: [OfficialRoadmapTopic]) async throws -> [OfficialWordMeta] {
-        guard !keys.isEmpty else { return [] }
-        let reply = try await read(.wordMeta(keys.map {
-            PlanTopicKey(topicID: $0.topicID, wordLevelID: $0.wordLevelID, tagID: $0.tagID)
-        }))
-        return responseList(reply).compactMap { row in
-            guard let keyValue = row.optionalField(1),
-                  let topic = keyValue.optionalField(1)?.int32Value,
-                  let word = row.optionalField(2)?.textValue,
-                  let meaning = row.optionalField(3)?.textValue,
-                  !word.isEmpty, !meaning.isEmpty else { return nil }
-            return OfficialWordMeta(
-                key: OfficialRoadmapTopic(topicID: topic,
-                                          wordLevelID: keyValue.optionalField(2)?.int32Value ?? 0,
-                                          tagID: keyValue.optionalField(3)?.int32Value ?? 0),
-                word: word, meaning: meaning,
-                accentUSAAudio: row.optionalField(4)?.textValue
-            )
+        var seen = Set<Int32>()
+        let unique = keys.filter { $0.topicID > 0 && seen.insert($0.topicID).inserted }
+        var output: [OfficialWordMeta] = []
+        for start in stride(from: 0, to: unique.count, by: 10) {
+            try Task.checkCancellation()
+            let page = unique[start..<min(start + 10, unique.count)]
+            let reply = try await read(.wordMeta(page.map {
+                PlanTopicKey(topicID: $0.topicID, wordLevelID: $0.wordLevelID, tagID: $0.tagID)
+            }))
+            let requested = Set(page.map(\.topicID))
+            var byTopic: [Int32: OfficialWordMeta] = [:]
+            for row in try responseList(reply) {
+                guard let key = row.optionalField(1), let topic = key.optionalField(1)?.int32Value,
+                      requested.contains(topic), byTopic[topic] == nil,
+                      let word = row.optionalField(2)?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      let meaning = row.optionalField(3)?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !word.isEmpty, !meaning.isEmpty else { continue }
+                byTopic[topic] = OfficialWordMeta(
+                    key: OfficialRoadmapTopic(topicID: topic,
+                                              wordLevelID: key.optionalField(2)?.int32Value ?? 0,
+                                              tagID: key.optionalField(3)?.int32Value ?? 0),
+                    word: word, meaning: meaning, accentUSAAudio: row.optionalField(4)?.textValue
+                )
+            }
+            output.append(contentsOf: page.compactMap { byTopic[$0.topicID] })
         }
+        return output
     }
 
     /// Reads one complete official word card. The result is best-effort: a
@@ -201,18 +218,12 @@ struct OfficialLibraryService {
 
     func words(for book: OfficialBook) async throws -> [VocabularyWord] {
         let topics = try await roadmap(bookID: book.id)
-        guard !topics.isEmpty else { return [] }
-        var meta: [OfficialWordMeta] = []
-        for start in stride(from: 0, to: topics.count, by: 10) {
-            let end = min(start + 10, topics.count)
-            meta.append(contentsOf: try await wordMeta(Array(topics[start..<end])))
-        }
-        let byTopic = Dictionary(uniqueKeysWithValues: meta.map { ($0.key.topicID, $0) })
-        return topics.compactMap { topic in
-            guard let item = byTopic[topic.topicID] else { return nil }
-            return VocabularyWord(text: item.word, meaning: item.meaning,
-                                  example: nil, topicID: item.key.topicID,
-                                  audioUS: mediaURL(item.accentUSAAudio))
+        let metadata = try await wordMeta(topics)
+        guard metadata.count == topics.count else { throw PlanError.invalidData }
+        return metadata.map { item in
+            VocabularyWord(text: item.word, meaning: item.meaning,
+                           example: nil, topicID: item.key.topicID,
+                           audioUS: mediaURL(item.accentUSAAudio))
         }
     }
 

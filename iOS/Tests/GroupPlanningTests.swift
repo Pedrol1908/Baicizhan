@@ -94,6 +94,58 @@ final class GroupPlanningTests: XCTestCase {
         XCTAssertEqual(partial.nextReviewGroup(at: partial.readAt)?.topics, [2])
     }
 
+    func testCalendarAndNextGroupUseTheSameValidRoadmapRecords() async throws {
+        let rows = [record(1, due: 20240229), record(2, due: 20240230), record(3, due: 0),
+                    record(4, stage: -1), record(5, interval: -1), record(6), record(6, due: 20240302),
+                    record(7, last: Int(today), due: 20240302), record(8, removed: true), record(99)]
+        let plan = try await snapshot(rows, roadmap: [2, 4, 5, 1, 3, 1, 7, 6, 8], size: 1,
+                                      daily: 8, completed: 0, target: 8)
+        let calendar = ReviewCalendar(plan: plan, at: plan.readAt)
+        XCTAssertEqual(plan.topics, [2, 4, 5, 1, 3, 7, 6, 8])
+        XCTAssertEqual(plan.book?.review, PlanGroups(done: 1, total: 2))
+        XCTAssertEqual(plan.nextReviewGroup(at: plan.readAt)?.topics, [1])
+        XCTAssertEqual(calendar.today.topics, [1])
+        XCTAssertEqual(calendar.overdueCount, 1)
+        XCTAssertEqual(calendar.upcoming.first?.topics, [7, 6])
+        XCTAssertEqual(plan.selection.future, [6])
+        XCTAssertTrue(calendar.isCurrent)
+        XCTAssertFalse(ReviewCalendar(plan: plan, at: plan.readAt.addingTimeInterval(86_400)).isCurrent)
+        XCTAssertFalse(DayTopics.validDay(20230229))
+        XCTAssertTrue(DayTopics.validDay(20240229))
+        XCTAssertFalse(DayTopics.validDay(.max))
+    }
+
+    func testCompletedReviewWithFutureWordsDoesNotOfferAnUnopenableOrdinaryGroup() async throws {
+        let plan = try await snapshot([record(1, last: Int(today), due: 20240305),
+                                       record(2, due: 20240302), record(3, interval: 100)],
+                                      roadmap: [1, 2, 3], size: 10, daily: 10, completed: 0, target: 1)
+        XCTAssertEqual(plan.book?.review, PlanGroups(done: 1, total: 1))
+        XCTAssertNil(plan.nextReviewGroup(at: plan.readAt))
+        XCTAssertEqual(plan.selection.future, [2])
+        XCTAssertEqual(plan.selection.mastered, [3])
+    }
+
+    func testLearningContinuationRequiresAcknowledgementAndPrioritizesNewWords() async throws {
+        let plan = try await snapshot([record(1), record(2, stage: 30_000, last: Int(today))],
+                                      roadmap: [1, 2, 3], size: 1, daily: 1, completed: 1, target: 1)
+        let round = NativeRound(id: "done", bookID: 1, mode: .learning, day: today, category: 0,
+                                life: 3, rows: [.init(topic: 2, interval: 0, updatedDay: 0)])
+        var receipt = StudyReceipt(id: UUID(), mode: .learning, date: plan.readAt, wordCount: 1,
+                                   attempts: 3, correctAnswers: 3, missedWords: 0, topics: [2],
+                                   bookID: 1, studyDay: today, nativeRound: round)
+        XCTAssertNil(plan.continuation(after: receipt, at: plan.readAt))
+        receipt.synced = true
+        XCTAssertEqual(plan.continuation(after: receipt, at: plan.readAt), .review)
+        XCTAssertNil(plan.continuation(after: receipt, at: plan.readAt.addingTimeInterval(86_400)))
+        let more = try await snapshot([record(1), record(2, stage: 30_000, last: Int(today))],
+                                      roadmap: [1, 2, 3], size: 1, daily: 2, completed: 1, target: 2)
+        XCTAssertEqual(more.continuation(after: receipt, at: more.readAt), .learning)
+        let noReview = try await snapshot([], roadmap: [], size: 1, daily: 1, completed: 1, target: 1)
+        XCTAssertNil(noReview.continuation(after: receipt, at: noReview.readAt))
+        receipt.bookID = 88
+        XCTAssertNil(plan.continuation(after: receipt, at: plan.readAt))
+    }
+
     func testPublishedRoundsOwnTheOrderWhenQuotaIsSpentAndNoReviewsAreDue() async throws {
         func published(_ id: String, type: Int64, topics: [Int64], day: Int64) -> PlanValue {
             let words: [PlanValue] = topics.map {

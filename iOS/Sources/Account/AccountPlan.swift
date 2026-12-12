@@ -51,13 +51,34 @@ struct AccountTopicRecord: Equatable, Sendable {
 struct AccountPlan: Sendable {
     let book: AccountBook?
     let readAt: Date
-    /// 服务端标识：词书 id、学习记录版本、词书内的 topic 序列与每个 topic 的学习记录。
-    var bookId: Int32 = 0
-    var recordVersion: Int64 = 0
-    var topics: [Int32] = []
-    var records: [AccountTopicRecord] = []
-    var studyTimeZone: TimeZone = .autoupdatingCurrent
-    var publishedRounds: [NativeRound] = []
+    let bookId: Int32
+    let recordVersion: Int64
+    let studyTimeZone: TimeZone
+    let publishedRounds: [NativeRound]
+    let selection: DayTopics
+    var topics: [Int32] { selection.roadmap }
+
+    init(book: AccountBook?, readAt: Date, bookId: Int32 = 0, recordVersion: Int64 = 0,
+         topics: [Int32] = [], records: [AccountTopicRecord] = [], studyTimeZone: TimeZone = .autoupdatingCurrent,
+         publishedRounds: [NativeRound] = []) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = studyTimeZone
+        let today = Self.number(for: book?.studyDay ?? readAt, in: calendar)
+        self.init(book: book, readAt: readAt, bookId: bookId, recordVersion: recordVersion,
+                  studyTimeZone: studyTimeZone, publishedRounds: publishedRounds,
+                  selection: DayTopics(roadmap: topics, records: records, today: today))
+    }
+
+    fileprivate init(book: AccountBook?, readAt: Date, bookId: Int32, recordVersion: Int64,
+                     studyTimeZone: TimeZone, publishedRounds: [NativeRound], selection: DayTopics) {
+        self.book = book
+        self.readAt = readAt
+        self.bookId = bookId
+        self.recordVersion = recordVersion
+        self.studyTimeZone = studyTimeZone
+        self.publishedRounds = publishedRounds
+        self.selection = selection
+    }
 
     private var studyCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -74,7 +95,15 @@ struct AccountPlan: Sendable {
 
     func studyDayNumber(at localTime: Date, calendar: Calendar? = nil) -> Int {
         let calendar = calendar ?? studyCalendar
-        let parts = calendar.dateComponents([.year, .month, .day], from: studyDay(at: localTime, calendar: calendar))
+        return Self.number(for: studyDay(at: localTime, calendar: calendar), in: calendar)
+    }
+
+    func isCurrent(at time: Date) -> Bool {
+        selection.today == studyDayNumber(at: time)
+    }
+
+    fileprivate static func number(for date: Date, in calendar: Calendar) -> Int {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
     }
 }
@@ -88,6 +117,7 @@ struct ReviewCalendar {
         var label: String { "\(id / 100 % 100)月\(id % 100)日" }
     }
 
+    let isCurrent: Bool
     let today: Day
     let overdueCount: Int
     let upcoming: [Day]
@@ -95,78 +125,84 @@ struct ReviewCalendar {
     init(plan: AccountPlan, at time: Date) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = plan.studyTimeZone
-        let start = plan.studyDay(at: time)
-        let todayID = plan.studyDayNumber(at: time)
-        let dates = (1...7).compactMap { offset -> Int? in
+        isCurrent = plan.isCurrent(at: time)
+        let start = plan.studyDay(at: plan.readAt)
+        let selection = plan.selection
+        today = Day(id: selection.today, topics: selection.due)
+        overdueCount = selection.overdueCount
+        upcoming = (1...7).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
-            let parts = calendar.dateComponents([.year, .month, .day], from: date)
-            return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
+            let number = AccountPlan.number(for: date, in: calendar)
+            return Day(id: number, topics: selection.scheduled[number] ?? [])
         }
-        let days = Set(dates)
-        let records = Dictionary(plan.records.map { ($0.topic, $0) }, uniquingKeysWith: { _, latest in latest })
-        var due: [(topic: Int32, date: Int, order: Int)] = []
-        var future: [Int: [Int32]] = [:]
-        var seen = Set<Int32>()
-        for (order, topic) in plan.topics.enumerated() where topic > 0 && seen.insert(topic).inserted {
-            guard let record = records[Int(topic)], !record.removed, record.stage > 0, record.interval < 100 else { continue }
-            let date = record.nextReviewDay
-            if days.contains(date) {
-                future[date, default: []].append(topic)
-            } else if date <= todayID && record.lastStudyDay != todayID && Self.validDay(date, calendar: calendar) {
-                due.append((topic, date, order))
-            }
-        }
-        today = Day(id: todayID, topics: due.sorted { ($0.date, $0.order) < ($1.date, $1.order) }.map(\.topic))
-        overdueCount = due.filter { $0.date < todayID }.count
-        upcoming = dates.map { Day(id: $0, topics: future[$0] ?? []) }
-    }
-
-    private static func validDay(_ value: Int, calendar: Calendar) -> Bool {
-        guard (10_000_000...99_991_231).contains(value) else { return false }
-        let parts = DateComponents(year: value / 10_000, month: value / 100 % 100, day: value % 100)
-        return parts.isValidDate(in: calendar)
     }
 }
 
-/// Derive both the home counts and the next group from the same book and record snapshot.
-struct DayTopics {
-    var unstarted: [Int32] = []
-    var due: [Int32] = []
-    var future: [Int32] = []
-    var mastered: [Int32] = []
-    var reviewedToday = 0
-    var newToday = 0
+/// One immutable index per server snapshot. A word studied today can still be scheduled
+/// for tomorrow. It cannot be offered again in an ordinary group today.
+struct DayTopics: Sendable {
+    let today: Int
+    let roadmap: [Int32]
+    let records: [Int32: AccountTopicRecord]
+    private(set) var unstarted: [Int32] = []
+    private(set) var due: [Int32] = []
+    private(set) var future: [Int32] = []
+    private(set) var mastered: [Int32] = []
+    private(set) var scheduled: [Int: [Int32]] = [:]
+    private(set) var overdueCount = 0
+    private(set) var reviewedToday = 0
+    private(set) var newToday = 0
 
     init(roadmap: [Int32], records: [AccountTopicRecord], today: Int) {
-        var byTopic: [Int: AccountTopicRecord] = [:]
-        for record in records { byTopic[record.topic] = record }
+        self.today = today
+        var seen = Set<Int32>()
+        self.roadmap = roadmap.filter { $0 > 0 && seen.insert($0).inserted }
+        var byTopic: [Int32: AccountTopicRecord] = [:]
+        for record in records {
+            if let id = Int32(exactly: record.topic), seen.contains(id) { byTopic[id] = record }
+        }
+        self.records = byTopic
+
         var dueRows: [(day: Int, position: Int, topic: Int32)] = []
         var futureRows: [(day: Int, position: Int, topic: Int32)] = []
         var masteredRows: [(day: Int, position: Int, topic: Int32)] = []
-        var seen = Set<Int32>()
-        for (index, topic) in roadmap.enumerated() where topic > 0 && seen.insert(topic).inserted {
-            guard let record = byTopic[Int(topic)] else {
+        var validity: [Int: Bool] = [:]
+        for (index, topic) in self.roadmap.enumerated() {
+            guard let record = byTopic[topic] else {
                 unstarted.append(topic)
                 continue
             }
             if record.lastStudyDay == today && record.stage == 50_000 { reviewedToday += 1 }
-            if record.removed { continue }
+            guard !record.removed else { continue }
             if record.stage == 0 {
                 unstarted.append(topic)
-            } else if record.lastStudyDay == today {
-                if (10_000...40_000).contains(record.stage) { newToday += 1 }
-            } else if record.interval >= 100 {
-                // 长间隔「已掌握」词：官方只在没有到期词时用来补足一组，且当天学过的排除。
-                if record.lastStudyDay != today { masteredRows.append((record.nextReviewDay, index, topic)) }
-            } else if record.nextReviewDay <= today {
-                dueRows.append((record.nextReviewDay, index, topic))
-            } else {
-                futureRows.append((record.nextReviewDay, index, topic))
+                continue
+            }
+            let studied = record.lastStudyDay == today
+            if studied && (10_000...40_000).contains(record.stage) { newToday += 1 }
+            let date = record.nextReviewDay
+            guard record.stage > 0, (0...Int(Int32.max)).contains(record.interval) else { continue }
+            if validity[date] == nil { validity[date] = Self.validDay(date) }
+            guard validity[date] == true else { continue }
+            if record.interval >= 100 {
+                if !studied { masteredRows.append((date, index, topic)) }
+            } else if date > today {
+                scheduled[date, default: []].append(topic)
+                if !studied { futureRows.append((date, index, topic)) }
+            } else if !studied {
+                dueRows.append((date, index, topic))
+                if date < today { overdueCount += 1 }
             }
         }
-        due = dueRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
-        future = futureRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
-        mastered = masteredRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map { $0.topic }
+        due = dueRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map(\.topic)
+        future = futureRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map(\.topic)
+        mastered = masteredRows.sorted { ($0.day, $0.position) < ($1.day, $1.position) }.map(\.topic)
+    }
+
+    static func validDay(_ value: Int) -> Bool {
+        guard (10_000_101...99_991_231).contains(value) else { return false }
+        let parts = DateComponents(year: value / 10_000, month: value / 100 % 100, day: value % 100)
+        return parts.isValidDate(in: Calendar(identifier: .gregorian))
     }
 
     func remainingNew(dailyNew: Int, completed: Int, size: Int) -> Int {
@@ -210,17 +246,16 @@ struct AccountPlanReader {
         let size = try info.field(4).integer
         let dailyNew = try plan.field(4).integer
         let clock = try sync.field(5).integer
-        guard (1...Int(Int32.max)).contains(size), dailyNew >= 0, clock > 0, clock < 253_402_300_800_000
+        guard (1...Int(Int32.max)).contains(size), (0...Int(Int32.max)).contains(dailyNew), clock > 0, clock < 253_402_300_800_000
         else { throw PlanError.invalidData }
         let serverDate = Date(timeIntervalSince1970: Double(clock) / 1000)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let parts = calendar.dateComponents([.year, .month, .day], from: serverDate)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else { throw PlanError.invalidData }
+        let day = AccountPlan.number(for: serverDate, in: calendar)
 
         let roadmap = try road.field(1).items.map { try positiveID($0) }
         let topicRecords = try recordsReply.field(1).items.map { try AccountTopicRecord(row: $0) }
-        let dayTopics = DayTopics(roadmap: roadmap, records: topicRecords, today: year * 10_000 + month * 100 + day)
+        let dayTopics = DayTopics(roadmap: roadmap, records: topicRecords, today: day)
         let progress = try entry.field(2)
         let published = try ordinaryRounds(in: progress, bookID: currentID)
         let counts = try groups(progress: progress, topics: dayTopics, dailyNew: dailyNew, size: size,
@@ -229,8 +264,7 @@ struct AccountPlanReader {
                                learning: counts.learning, review: counts.review, studyDay: serverDate)
         return AccountPlan(book: book, readAt: .now, bookId: currentID,
                            recordVersion: Int64(version),
-                           topics: roadmap,
-                           records: topicRecords, studyTimeZone: timeZone, publishedRounds: published)
+                           studyTimeZone: timeZone, publishedRounds: published, selection: dayTopics)
     }
 
     private func positiveID(_ value: PlanValue) throws -> Int32 {

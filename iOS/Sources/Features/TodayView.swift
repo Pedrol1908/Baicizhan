@@ -163,6 +163,9 @@ struct TodayView: View {
             return "等待读取今日计划"
         }
         if let group { return "本组 \(group.topics.count) 词" }
+        if mode == .review && plan.selection.due.isEmpty && plan.publishedRounds.allSatisfy({ $0.mode != .review }) {
+            return plan.selection.reviewedToday > 0 ? "今日到期词已复习完" : "今天没有到期词"
+        }
         if plan.nextGroup(mode, at: day) != nil { return "等待账号计划更新" }
         return "今日无待完成的\(mode.title)组"
     }
@@ -173,15 +176,7 @@ struct TodayView: View {
         Task { @MainActor in
             defer { preparing = nil }
             do {
-                let group = try await account.openGroup(mode, expected: plan, store: store)
-                guard account.canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
-                if let id = store.resume(group: group) {
-                    openRound(id)
-                    return
-                }
-                let words = try await account.loadGroupWords(for: group)
-                guard !Task.isCancelled, account.canPresentPracticeGroup(group, in: store) else { return }
-                if let id = store.begin(group, words: words) { openRound(id) }
+                if let id = try await account.prepareGroup(mode, expected: plan, store: store) { openRound(id) }
             } catch {
                 store.alert = "无法打开本组：\(error.localizedDescription)"
             }
@@ -262,26 +257,5 @@ struct PlanCardFill: View {
                 shape.fill(LinearGradient(colors: [theme.accent.opacity(0.14), .clear],
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
             }
-    }
-}
-
-extension AccountSession {
-    func nextPracticeGroup(_ mode: StudyMode, in store: StudyStore, at date: Date) -> AccountStudyGroup? {
-        guard signedIn, store === profileStore, planIsCurrent, let plan,
-              plan.studyDay(at: date) == plan.studyDay(at: plan.readAt),
-              let group = plan.nextGroup(mode, at: date) else { return nil }
-        return store.state.receipts.contains { $0.blocksOpening(group) } ? nil : group
-    }
-
-    func canPresentPracticeGroup(_ group: AccountStudyGroup, in store: StudyStore) -> Bool {
-        guard signedIn, store === profileStore, planIsCurrent, let plan,
-              let opened = group.nativeRound, plan.bookId == group.bookID,
-              plan.studyDay(at: .now) == plan.studyDay(at: plan.readAt),
-              plan.studyDayNumber(at: .now) == Int(group.studyDay) || plan.publishedRounds.contains(opened)
-        else { return false }
-        return !store.state.receipts.contains {
-            $0.mode == group.mode && $0.bookID == group.bookID && $0.studyDay == group.studyDay &&
-                $0.nativeRound?.id == opened.id
-        }
     }
 }

@@ -11,7 +11,7 @@ final class AccountSession {
     private var refreshedPlan = false
     var planIsCurrent: Bool {
         guard signedIn, refreshedPlan, let plan else { return false }
-        return plan.studyDay(at: .now) == plan.studyDay(at: plan.readAt)
+        return plan.isCurrent(at: .now)
     }
 
     private(set) var signedIn: Bool
@@ -21,7 +21,7 @@ final class AccountSession {
     private(set) var sentTo: String?
     private(set) var resendAfter = Date.distantPast
     private(set) var syncReport: String?
-    @ObservationIgnored private var refreshPending = false
+    @ObservationIgnored private var planTask: Task<Void, Never>?
 
     init(client: AccountClient = AccountClient(), profiles: AccountProfiles = AccountProfiles()) {
         self.client = client
@@ -69,32 +69,37 @@ final class AccountSession {
 
     func refresh() async {
         guard signedIn else { return }
-        if busy {
-            refreshPending = true
+        if let planTask {
+            await planTask.value
             return
         }
+        guard !busy else { return }
         busy = true
-        defer { busy = false }
-        repeat {
-            refreshPending = false
-            message = nil
-            await loadPlan()
-        } while refreshPending && signedIn && message == nil
+        defer { planTask = nil; busy = false }
+        // Navigation cancels the calling view task. Finish this shared account read
+        // even if the originating screen has just been replaced by the word list.
+        let task = Task { await self.loadPlan() }
+        planTask = task
+        await task.value
     }
 
     private func loadPlan() async {
         guard let owner = profileStore else { return }
-        refreshedPlan = false
+        message = nil
         do {
             let snapshot = try await AccountPlanReader(read: client.read).load()
             guard owner === profileStore else { return }
+            if snapshot.bookId != plan?.bookId || snapshot.topics != plan?.topics {
+                roadmapCache.removeAll()
+            }
             plan = snapshot
             refreshedPlan = true
+        } catch {
+            guard owner === profileStore else { return }
+            refreshedPlan = false
+            if (error as? PlanError) == .expired { clearAccount() }
+            show(error)
         }
-        catch PlanError.expired {
-            clearAccount()
-            message = PlanError.expired.localizedDescription
-        } catch { show(error) }
     }
 
     private(set) var officialBooks: [OfficialBook] = []
@@ -171,7 +176,11 @@ final class AccountSession {
             roadmapCache[book] = keys
         }
         let selected = Set(topics)
-        return try await service.wordMeta((keys ?? []).filter { selected.contains($0.topicID) })
+        let metadata = try await service.wordMeta((keys ?? []).filter { selected.contains($0.topicID) })
+        try Task.checkCancellation()
+        guard profileStore === owner, plan?.bookId == book else { throw PlanError.changed }
+        if metadata.count != selected.count { roadmapCache[book] = nil }
+        return metadata
     }
 
     var listening: ExamAudioService { ExamAudioService(read: client.read) }
@@ -179,17 +188,22 @@ final class AccountSession {
     /// Loads the exact group topics and their complete official cards. This is
     /// intentionally group-sized: asking the server for every topic in a
     /// 3000-word book at once is rejected by the word-list RPC.
-    func loadGroupWords(for group: AccountStudyGroup) async throws -> [VocabularyWord] {
-        guard signedIn else { throw PlanError.expired }
+    private func loadGroupWords(for group: AccountStudyGroup) async throws -> [VocabularyWord] {
+        guard let owner = profileStore, plan?.bookId == group.bookID else { throw PlanError.changed }
         let service = OfficialLibraryService(read: client.read)
         var keys = roadmapCache[group.bookID]
         if keys == nil {
             keys = try await service.roadmap(bookID: group.bookID)
+            try Task.checkCancellation()
+            guard profileStore === owner, plan?.bookId == group.bookID else { throw PlanError.changed }
             roadmapCache[group.bookID] = keys
         }
         let byTopic = Dictionary((keys ?? []).map { ($0.topicID, $0) }, uniquingKeysWith: { first, _ in first })
         let selectedKeys = group.topics.compactMap { byTopic[$0] }
-        guard selectedKeys.count == group.topics.count else { throw PlanError.invalidData }
+        guard selectedKeys.count == group.topics.count else {
+            roadmapCache[group.bookID] = nil
+            throw PlanError.invalidData
+        }
 
         let meta = try await service.wordMeta(selectedKeys)
         let metaByTopic = Dictionary(meta.map { ($0.key.topicID, $0) }, uniquingKeysWith: { first, _ in first })
@@ -197,7 +211,12 @@ final class AccountSession {
 
         var result: [VocabularyWord] = []
         for key in selectedKeys {
-            let resource = try? await service.resource(for: key)
+            try Task.checkCancellation()
+            guard profileStore === owner else { throw PlanError.changed }
+            let resource: OfficialWordResource?
+            do { resource = try await service.resource(for: key) }
+            catch PlanError.expired { throw PlanError.expired }
+            catch { resource = nil }
             let item = metaByTopic[key.topicID]
             let word = resource?.word ?? item?.word ?? ""
             guard !word.isEmpty else { throw PlanError.invalidData }
@@ -241,32 +260,48 @@ final class AccountSession {
                 mode: -1, groupCount: 0
             ))
             roadmapCache.removeAll()
+            refreshedPlan = false
             async let books: Void = refreshBooks(afterWrite: true)
             await loadPlan()
             await books
-            return plan?.bookId == book.id
+            return planIsCurrent && plan?.bookId == book.id
         } catch {
             show(error)
             return false
         }
     }
 
-    func openGroup(_ mode: StudyMode, expected: AccountPlan, store: StudyStore) async throws -> AccountStudyGroup {
-        guard signedIn, !busy, profileStore === store, planIsCurrent,
-              let rounds, let current = plan, current.bookId == expected.bookId,
-              current.studyDayNumber(at: .now) == expected.studyDayNumber(at: expected.readAt),
-              let day = Int32(exactly: current.studyDayNumber(at: .now)) else { throw PlanError.changed }
+    /// Keep one gate from the server's opening check through the last card read.
+    /// A periodic refresh cannot replace the plan or invalidate the presentation mid-load.
+    func prepareGroup(_ mode: StudyMode, expected: AccountPlan, store: StudyStore) async throws -> UUID? {
+        let now = Date.now
+        guard !busy, let rounds, let current = plan, current.bookId == expected.bookId,
+              current.selection.today == expected.selection.today, current.recordVersion == expected.recordVersion,
+              let day = Int32(exactly: current.selection.today),
+              let proposed = nextPracticeGroup(mode, in: store, at: now) else { throw PlanError.changed }
         busy = true
         defer { busy = false }
-        let proposed = current.nextGroup(mode, at: .now)
-        let published = proposed?.nativeRound
-        let expectedID = published?.id ?? (proposed == nil ? store.state.activeRound(mode)?.nativeRound?.id : nil)
-        let round = try await rounds.open(bookID: expected.bookId, mode: mode, expectedDay: day,
-                                          proposedTopics: proposed?.topics ?? [], expectedRoundID: expectedID)
-        guard profileStore === store, round.bookID == expected.bookId, round.mode == mode,
-              round.day == day || round == published else { throw PlanError.changed }
-        return AccountStudyGroup(mode: mode, topics: round.topics, bookID: round.bookID,
-                                 studyDay: round.day, nativeRound: round)
+        do {
+            let round = try await rounds.open(bookID: current.bookId, mode: mode, expectedDay: day,
+                                              proposedTopics: proposed.topics, expectedRoundID: proposed.nativeRound?.id)
+            guard profileStore === store, round.bookID == current.bookId, round.mode == mode,
+                  round.day == day || round == proposed.nativeRound else { throw PlanError.changed }
+            let group = AccountStudyGroup(mode: mode, topics: round.topics, bookID: round.bookID,
+                                          studyDay: round.day, nativeRound: round)
+            try Task.checkCancellation()
+            guard canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
+            if store.state.activeRound(for: group) != nil { return store.resume(group: group) }
+            let words = try await loadGroupWords(for: group)
+            try Task.checkCancellation()
+            guard canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
+            return store.begin(group, words: words)
+        } catch {
+            if (error as? PlanError) == .expired, profileStore === store {
+                clearAccount()
+                show(error)
+            }
+            throw error
+        }
     }
 
     func sync(_ receipt: StudyReceipt, store: StudyStore) async -> Bool {
@@ -284,6 +319,7 @@ final class AccountSession {
         do {
             try await rounds.finish(round: round, answers: answers, combo: combo)
             guard profileStore === store else { return false }
+            refreshedPlan = false
             async let books: Void = refreshBooks(afterWrite: true)
             store.markSynced(saved.id, synced: true)
             guard store.state.receipts.first(where: { $0.id == saved.id })?.synced == true else {
@@ -292,6 +328,7 @@ final class AccountSession {
             }
             await loadPlan()
             await books
+            guard profileStore === store else { return false }
             syncReport = refreshedPlan ? "本组已同步，已重新读取今日计划。" : "本组已同步，今日计划待读取。"
             return true
         } catch {
@@ -323,7 +360,9 @@ final class AccountSession {
         catalogRead = false
         catalogUnavailable = false
         progressUnavailable = false
-        refreshPending = false
+        planTask?.cancel()
+        planTask = nil
+        syncReport = nil
         resendAfter = .distantPast
         signedIn = false
         plan = nil
@@ -338,6 +377,26 @@ final class AccountSession {
             if error.code != .cancelled { message = "连接百词斩失败（\(error.errorCode)），请稍后重试。" }
         } else if !(error is CancellationError) {
             message = "暂时无法读取响应，请稍后重试。"
+        }
+    }
+}
+
+extension AccountSession {
+    func nextPracticeGroup(_ mode: StudyMode, in store: StudyStore, at date: Date) -> AccountStudyGroup? {
+        guard signedIn, store === profileStore, planIsCurrent, let plan,
+              plan.isCurrent(at: date),
+              let group = plan.nextGroup(mode, at: date) else { return nil }
+        return store.state.receipts.contains { $0.blocksOpening(group) } ? nil : group
+    }
+
+    private func canPresentPracticeGroup(_ group: AccountStudyGroup, in store: StudyStore) -> Bool {
+        guard signedIn, store === profileStore, planIsCurrent, let plan,
+              let opened = group.nativeRound, plan.bookId == group.bookID,
+              plan.studyDayNumber(at: .now) == Int(group.studyDay) || plan.publishedRounds.contains(opened)
+        else { return false }
+        return !store.state.receipts.contains {
+            $0.mode == group.mode && $0.bookID == group.bookID && $0.studyDay == group.studyDay &&
+                $0.nativeRound?.id == opened.id
         }
     }
 }

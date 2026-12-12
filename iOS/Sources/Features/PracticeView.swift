@@ -112,6 +112,7 @@ struct PracticeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(theme.accent)
+        .interactiveDismissDisabled(nextLoading || submitting)
         .onChange(of: round?.current?.id, initial: true) { _, id in
             displayedPromptID = id
             let draft = round?.pausedDraft.flatMap { $0.promptID == id ? $0 : nil }
@@ -767,23 +768,28 @@ struct PracticeView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                if hasNextGroup(receipt) {
+                if let mode = nextMode(after: receipt) {
                     Button {
-                        Task { await startNext(receipt) }
+                        Task { await startNext(receipt, mode: mode) }
                     } label: {
                         if nextLoading {
                             ProgressView().frame(maxWidth: .infinity)
                         } else {
-                            Text("下一组").frame(maxWidth: .infinity)
+                            Text(mode == receipt.mode ? "下一组" : "进入今日复习").frame(maxWidth: .infinity)
                         }
                     }
                     .buttonStyle(.glassProminent)
-                    .disabled(nextLoading)
+                    .accessibilityIdentifier("practice.result.next")
+                    .disabled(nextLoading || (receipt.topics != nil && account.busy))
+                } else if receipt.synced == true, !account.planIsCurrent, account.signedIn {
+                    Button("重新读取今日计划") { Task { await account.refresh() } }
+                        .disabled(account.busy)
                 }
                 Button { dismiss() } label: {
                     Text("休息一下").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
+                .disabled(nextLoading)
             }
             .padding(24)
             .frame(maxWidth: 460, alignment: .leading)
@@ -793,36 +799,30 @@ struct PracticeView: View {
         }
     }
 
-    private func hasNextGroup(_ receipt: StudyReceipt) -> Bool {
-        if receipt.topics != nil {
-            return receipt.synced == true && receipt.bookID == account.plan?.bookId &&
-                account.nextPracticeGroup(receipt.mode, in: store, at: .now) != nil
+    private func nextMode(after receipt: StudyReceipt) -> StudyMode? {
+        if receipt.topics == nil {
+            return store.state.available(receipt.mode, now: .now).isEmpty ? nil : receipt.mode
         }
-        return !store.state.available(receipt.mode, now: .now).isEmpty
+        let now = Date.now
+        guard let mode = account.plan?.continuation(after: receipt, at: now),
+              account.nextPracticeGroup(mode, in: store, at: now) != nil else { return nil }
+        return mode
     }
 
-    private func startNext(_ receipt: StudyReceipt) async {
-        if receipt.topics != nil {
-            guard !nextLoading, receipt.synced == true, let plan = account.plan, receipt.bookID == plan.bookId,
-                  account.nextPracticeGroup(receipt.mode, in: store, at: .now) != nil else { return }
-            nextLoading = true
-            defer { nextLoading = false }
-            do {
-                let group = try await account.openGroup(receipt.mode, expected: plan, store: store)
-                guard account.canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
-                if let id = store.resume(group: group) {
-                    openRound(id)
-                    return
-                }
-                let words = try await account.loadGroupWords(for: group)
-                guard !Task.isCancelled, account.canPresentPracticeGroup(group, in: store) else { return }
-                if let id = store.begin(group, words: words) { openRound(id) }
-            } catch {
-                store.alert = "载入下一组失败：\(error.localizedDescription)"
-            }
+    private func startNext(_ receipt: StudyReceipt, mode: StudyMode) async {
+        guard !nextLoading, nextMode(after: receipt) == mode else { return }
+        if receipt.topics == nil {
+            if let id = store.begin(mode) { openRound(id) }
             return
         }
-        if let id = store.begin(receipt.mode) { openRound(id) }
+        guard let plan = account.plan else { return }
+        nextLoading = true
+        defer { nextLoading = false }
+        do {
+            if let id = try await account.prepareGroup(mode, expected: plan, store: store) { openRound(id) }
+        } catch {
+            store.alert = "载入下一组失败：\(error.localizedDescription)"
+        }
     }
 
     private func sync(_ receipt: StudyReceipt) async {

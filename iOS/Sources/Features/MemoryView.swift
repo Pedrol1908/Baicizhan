@@ -85,6 +85,15 @@ struct ReviewCalendarCard: View {
 
     var body: some View {
         let schedule = ReviewCalendar(plan: plan, at: now)
+        if !schedule.isCurrent {
+            Button("刷新今日复习安排", systemImage: "arrow.clockwise") { Task { await account.refresh() } }
+                .disabled(account.busy)
+        } else {
+            calendarCard(schedule)
+        }
+    }
+
+    private func calendarCard(_ schedule: ReviewCalendar) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             NavigationLink {
                 MemoryWordsView(account: account, bookID: plan.bookId, filter: .due, startReview: startReview)
@@ -142,7 +151,12 @@ struct MemoryWordsView: View {
     var body: some View {
         Group {
             if let plan = account.plan, plan.bookId == bookID {
-                wordList(plan)
+                if plan.isCurrent(at: .now) {
+                    wordList(plan)
+                } else {
+                    Button("刷新今日学习记录", systemImage: "arrow.clockwise") { Task { await account.refresh() } }
+                        .disabled(account.busy)
+                }
             } else {
                 ContentUnavailableView("当前词书已变更", systemImage: "books.vertical")
             }
@@ -159,16 +173,16 @@ struct MemoryWordsView: View {
     }
 
     private func wordList(_ plan: AccountPlan) -> some View {
-        let records: [Int: AccountTopicRecord] = Dictionary(plan.records.map { ($0.topic, $0) }, uniquingKeysWith: { _, last in last })
+        let records = plan.selection.records
         let topics: [Int32]
         switch filter {
         case .all:
-            topics = plan.topics.filter { records[Int($0)] != nil } + plan.topics.filter { records[Int($0)] == nil }
+            topics = plan.topics.filter { records[$0] != nil } + plan.topics.filter { records[$0] == nil }
         case .due:
             topics = ReviewCalendar(plan: plan, at: .now).today.topics
         case .day(let date):
             let schedule = ReviewCalendar(plan: plan, at: .now)
-            topics = date == schedule.today.id ? schedule.today.topics.filter { records[Int($0)]?.nextReviewDay == date }
+            topics = date == schedule.today.id ? schedule.today.topics.filter { records[$0]?.nextReviewDay == date }
                 : schedule.upcoming.first { $0.id == date }?.topics ?? []
         }
         let pageCount = max(1, (topics.count + pageSize - 1) / pageSize)
@@ -193,7 +207,7 @@ struct MemoryWordsView: View {
                     Button(error + " · 重试") { retry += 1 }
                 }
                 ForEach(slice, id: \.self) { (topic: Int32) in
-                    wordLink(topic: topic, record: records[Int(topic)], today: plan.studyDayNumber(at: .now))
+                    wordLink(topic: topic, record: records[topic], today: plan.studyDayNumber(at: .now))
                 }
             }
             if pageCount > 1 {
@@ -250,7 +264,7 @@ private struct WordMemoryDetail: View {
     let topic: Int32
     private var record: AccountTopicRecord? {
         guard let plan = account.plan, plan.bookId == bookID else { return nil }
-        return plan.records.last { $0.topic == Int(topic) }
+        return plan.selection.records[topic]
     }
 
     var body: some View {
@@ -279,7 +293,7 @@ private struct WordMemoryDetail: View {
 
     private func day(_ value: Int) -> String {
         let digits = String(value)
-        guard digits.count == 8, value > 0 else { return "暂无日期" }
+        guard DayTopics.validDay(value) else { return "暂无日期" }
         return "\(digits.prefix(4))-\(digits.dropFirst(4).prefix(2))-\(digits.suffix(2))"
     }
 }
