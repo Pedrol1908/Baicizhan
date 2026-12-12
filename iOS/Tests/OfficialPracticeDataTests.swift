@@ -115,6 +115,34 @@ final class OfficialPracticeDataTests: XCTestCase {
         XCTAssertEqual(word.reviews, 1)
     }
 
+    func testExamSearchDeduplicationAndDamagedAudioRowsDoNotHideOtherTracks() async throws {
+        func text(_ name: String) -> PlanValue { .binary(Data(name.utf8)) }
+        let paper: PlanValue = .fields([1: .number(11), 2: text("  2026 年 6 月 CET-6 第一套 ")])
+        let service = ExamAudioService { query in
+            switch query {
+            case .exams: return .list([paper, paper])
+            case .examTracks:
+                return .list([
+                    .fields([1: text("https://example.org/second.mp3"), 3: text("Part B"), 6: .number(2)]),
+                    .fields([3: text("Part A"), 6: .number(1)]),
+                    .fields([1: text("//example.org/final.mp3"), 3: text(" "), 4: text("附录")])
+                ])
+            default: throw PlanError.invalidData
+            }
+        }
+        let items = try await service.papers(category: 4)
+        XCTAssertEqual(items.count, 1)
+        let paperItem = try XCTUnwrap(items.first)
+        XCTAssertTrue(paperItem.matches("２０２６ cet-6"))
+        XCTAssertFalse(paperItem.matches("2026 CET-4"))
+        XCTAssertTrue(paperItem.matches(" "))
+        let tracks = try await service.tracks(exam: 11)
+        XCTAssertEqual(tracks.map(\.title), ["Part A", "Part B", "附录"])
+        XCTAssertNil(tracks.first?.url)
+        XCTAssertEqual(tracks[1].url?.lastPathComponent, "second.mp3")
+        XCTAssertEqual(tracks.last?.url?.scheme, "https")
+    }
+
     func testOfficialExamDirectoryFiltersLevelsAndOrdersAudio() async throws {
         func named(_ id: Int64, _ text: String) -> PlanValue {
             .fields([1: .number(id), 2: .binary(Data(text.utf8))])

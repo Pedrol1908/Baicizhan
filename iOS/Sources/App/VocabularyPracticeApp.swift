@@ -2,6 +2,8 @@ import SwiftUI
 
 #if DEBUG && targetEnvironment(simulator)
 private let reviewUIFixture = ProcessInfo.processInfo.environment["VOCABULARY_UI_TEST_PROGRESS"]
+private let listeningUIFixture: URL? = ProcessInfo.processInfo.environment["VOCABULARY_UI_TEST_AUDIO"] == "silent"
+    ? (try? SimulatorAudio.silentTrack()) : nil
 #endif
 
 @main
@@ -60,8 +62,20 @@ struct RootView: View {
     #endif
 
     var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if let url = listeningUIFixture {
+            NavigationStack { ListeningPlayer(url: url, title: "精听片段 · 测试数据", autoplay: false) }
+        } else {
+            tabs
+        }
+        #else
+        tabs
+        #endif
+    }
+
+    private var tabs: some View {
         let selected = account.profileStore ?? store
-        AccountTabs(store: selected, account: account)
+        return AccountTabs(store: selected, account: account)
             .id(ObjectIdentifier(selected))
     }
 }

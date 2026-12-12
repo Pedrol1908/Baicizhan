@@ -126,13 +126,25 @@ struct MemoryPoint: Identifiable, Decodable {
     }
 }
 
-struct ExamListItem: Identifiable {
+protocol ExamSearchItem: Identifiable {
+    var name: String { get }
+}
+
+extension ExamSearchItem {
+    func matches(_ phrase: String) -> Bool {
+        let terms = phrase.split(whereSeparator: { $0.isWhitespace })
+        return terms.allSatisfy { name.range(of: String($0), options: [.caseInsensitive, .widthInsensitive]) != nil }
+    }
+}
+
+struct ExamListItem: ExamSearchItem {
     let id: Int32
     let name: String
 
     init(_ row: PlanValue) throws {
         guard let id = row.optionalField(1)?.int32Value,
-              let name = row.optionalField(2)?.textValue, !name.isEmpty else { throw PlanError.invalidData }
+              let name = row.optionalField(2)?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { throw PlanError.invalidData }
         self.id = id
         self.name = name
     }
@@ -145,7 +157,8 @@ struct ExamListItem: Identifiable {
     }
 }
 
-struct ExamTrack: Identifiable {
+struct ExamTrack: ExamSearchItem {
+    var name: String { title }
     let id: Int
     let title: String
     let url: URL?
@@ -155,21 +168,30 @@ struct ExamAudioService {
     let read: (PlanQuery) async throws -> PlanValue
 
     func categories() async throws -> [ExamListItem] {
-        try await read(.examCategories).items.map(ExamListItem.init).filter(\.isCollegeEnglish)
+        let all = try await read(.examCategories).items.map(ExamListItem.init)
+        var seen = Set<Int32>()
+        return all.filter { $0.isCollegeEnglish && seen.insert($0.id).inserted }
     }
 
     func papers(category: Int32) async throws -> [ExamListItem] {
-        try await read(.exams(category)).items.map(ExamListItem.init)
+        let all = try await read(.exams(category)).items.map(ExamListItem.init)
+        var seen = Set<Int32>()
+        return all.filter { seen.insert($0.id).inserted }
     }
 
     func tracks(exam: Int32) async throws -> [ExamTrack] {
         let rows = try await read(.examTracks(exam)).items
-        return try rows.sorted { try $0.field(6).integer < $1.field(6).integer }.enumerated().map { index, row in
+        let ordered = rows.enumerated().sorted { left, right in
+            let first = left.element.optionalField(6)?.integerValue ?? Int.max
+            let second = right.element.optionalField(6)?.integerValue ?? Int.max
+            return (first, left.offset) < (second, right.offset)
+        }
+        return ordered.enumerated().map { index, entry in
+            let row = entry.element
             let names = [row.optionalField(3)?.textValue, row.optionalField(4)?.textValue]
-            let title = names.compactMap { $0 }.first { !$0.isEmpty } ?? "音轨 \(index + 1)"
-            let raw = try row.field(1).text
-            return ExamTrack(id: index, title: title,
-                             url: Self.mediaURL(raw))
+            let title = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? "音轨 \(index + 1)"
+            return ExamTrack(id: index, title: title, url: row.optionalField(1)?.textValue.flatMap(Self.mediaURL))
         }
     }
 

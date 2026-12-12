@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 /// Each screen fetches its own level of the official audio catalog on entry.
@@ -32,13 +33,14 @@ struct ListeningLibrary: View {
     }
 }
 
-private struct AudioCatalogList<Item: Identifiable, Row: View>: View {
+private struct AudioCatalogList<Item: ExamSearchItem, Row: View>: View {
     let empty: String
     let load: () async throws -> [Item]
     @ViewBuilder let row: (Item) -> Row
     @State private var items: [Item]?
     @State private var error: String?
     @State private var request = 0
+    @State private var search = ""
 
     var body: some View {
         List {
@@ -46,12 +48,19 @@ private struct AudioCatalogList<Item: Identifiable, Row: View>: View {
                 Text(error).foregroundStyle(.secondary)
                 Button("重试") { request += 1 }
             } else if let items {
-                if items.isEmpty { Text(empty).foregroundStyle(.secondary) }
-                ForEach(items, content: row)
+                let matches = items.filter { $0.matches(search) }
+                if items.isEmpty {
+                    Text(empty).foregroundStyle(.secondary)
+                } else if matches.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ForEach(matches, content: row)
+                }
             } else {
                 ProgressView("正在读取百词斩音频目录…")
             }
         }
+        .searchable(text: $search, prompt: "按年份或名称搜索")
         .task(id: request) {
             error = nil
             do {
@@ -68,188 +77,207 @@ private struct AudioCatalogList<Item: Identifiable, Row: View>: View {
     }
 }
 
-struct ListeningLoop: Equatable {
-    private(set) var a: Double?
-    private(set) var b: Double?
-
-    mutating func markStart(at seconds: Double, duration: Double) {
-        guard seconds.isFinite, duration.isFinite, seconds >= 0, seconds < duration else { return }
-        a = seconds
-        b = nil
-    }
-
-    func canEnd(at seconds: Double, duration: Double) -> Bool {
-        guard let a else { return false }
-        return seconds.isFinite && duration.isFinite && seconds > a && seconds <= duration
-    }
-
-    mutating func markEnd(at seconds: Double, duration: Double) {
-        guard canEnd(at: seconds, duration: duration) else { return }
-        b = seconds
-    }
-
-    func position(for seconds: Double) -> Double {
-        guard let a, let b else { return seconds }
-        return seconds < a || seconds >= b ? a : seconds
-    }
-}
-
-private struct ListeningPlayer: View {
+struct ListeningPlayer: View {
     let url: URL
     let title: String
-    @State private var player = AVPlayer()
-    @State private var loop = ListeningLoop()
-    @State private var speed: Float = 1
-    @State private var audioActive = false
-    @State private var sessionError: String?
+    var autoplay = true
+    @State private var playback = ListeningPlayback()
+    @State private var scrubbing = false
+    @State private var scrubTime: Double?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        @Bindable var model = playback
         Form {
             Section {
                 Label(title, systemImage: "headphones").font(.title3.bold())
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    let item = player.currentItem
-                    let elapsed = player.currentTime().seconds
-                    let duration = item?.duration.seconds ?? .nan
-                    if item?.status == .failed || sessionError != nil {
-                        Text(sessionError ?? "官方音频加载失败").foregroundStyle(.secondary)
-                        Button("重新加载") { start() }
-                    } else {
-                        if duration.isFinite && duration > 0 && elapsed.isFinite {
-                            Slider(value: Binding(get: { min(max(0, elapsed), duration) },
-                                                  set: { seek($0) }), in: 0...duration)
-                                .accessibilityLabel("播放位置")
-                            Text("\(clock(elapsed)) / \(clock(duration))").font(.caption.monospacedDigit())
-                            loopControls(elapsed: elapsed, duration: duration)
-                        }
-                        HStack {
-                            Button("后退 10 秒", systemImage: "gobackward.10") { seek(max(0, elapsed - 10)) }
-                            Spacer()
-                            Button(audioActive ? "暂停" : "播放", systemImage: audioActive ? "pause.fill" : "play.fill") {
-                                if audioActive { stop() } else { play() }
+                if let message = playback.error {
+                    Text(message).foregroundStyle(.secondary)
+                    Button("重新加载") { playback.load(url) }
+                } else {
+                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                        let elapsed = playback.elapsed
+                        let duration = playback.duration
+                        VStack(spacing: 14) {
+                            if duration.isFinite, duration > 0, elapsed.isFinite {
+                                scrubber(elapsed: elapsed, duration: duration)
                             }
-                            Spacer()
-                            Button("前进 10 秒", systemImage: "goforward.10") { seek(elapsed + 10) }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .font(.title2)
-                        if audioActive && player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
-                            ProgressView("正在缓冲…")
+                            transportControls
+                            if playback.playing && (!playback.ready || playback.player.timeControlStatus == .waitingToPlayAtSpecifiedRate) {
+                                ProgressView("正在缓冲…")
+                            }
                         }
                     }
                 }
             }
-            Section {
-                Picker("播放速度", selection: $speed) {
-                    ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { rate in
-                        Text("\(Double(rate).formatted())×").tag(rate)
+            if playback.error == nil {
+                Section("播放速度") {
+                    Picker("播放速度", selection: $model.speed) {
+                        ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { rate in
+                            Text("\(Double(rate).formatted())×").tag(rate)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("listening.speed")
+                }
+                Section {
+                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                        let elapsed = playback.elapsed
+                        let duration = playback.duration
+                        if playback.ready, duration.isFinite, duration > 0, elapsed.isFinite {
+                            markerControls(elapsed: elapsed, duration: duration)
+                        } else {
+                            Text("音轨载入后可设置循环。").foregroundStyle(.secondary)
+                        }
+                    }
+                    if playback.loop.segment != nil {
+                        Picker("循环次数", selection: Binding(get: { playback.loop.limit },
+                                                             set: { playback.setLimit($0) })) {
+                            ForEach(ListeningLoop.Limit.allCases) { limit in Text(limit.label).tag(limit) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("listening.limit")
+                        adjustment(.start)
+                        adjustment(.end)
+                    }
+                } header: {
+                    HStack {
+                        Text("A–B 循环")
+                        Spacer()
+                        if playback.loop.a != nil {
+                            Button("清除") { playback.clearLoop() }.accessibilityIdentifier("listening.clear")
+                        }
+                    }
+                } footer: {
+                    if playback.loop.segment != nil {
+                        Text("每次微调 0.5 秒，从新的 A 点重听。进度条只显示这段音频。")
+                    } else {
+                        Text("先设起点 A，播放或拖到句尾后设终点 B。")
                     }
                 }
             }
         }
         .navigationTitle("听力精听")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { start() }
-        .onDisappear { stop(); clearLoop(); player.replaceCurrentItem(with: nil) }
-        .onChange(of: phase) { _, phase in if phase != .active { stop() } }
-        .onChange(of: speed) { _, rate in if audioActive { player.rate = rate } }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
-            guard let ended = note.object as? AVPlayerItem, ended === player.currentItem else { return }
-            if let a = loop.a, let b = loop.b {
-                guard audioActive, player.currentTime().seconds >= b - 0.05 else { return }
-                seek(a)
-            } else {
-                stop()
-                seek(0)
-            }
+        .onAppear { playback.load(url, autoplay: autoplay) }
+        .onDisappear { playback.close() }
+        .onChange(of: phase) { _, phase in if phase != .active { playback.stop() } }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: RunLoop.main)) { note in
+            if let item = note.object as? AVPlayerItem { playback.ended(item) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime).receive(on: RunLoop.main)) { note in
+            if let item = note.object as? AVPlayerItem { playback.failedToPlay(item) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: RunLoop.main)) { note in
             if let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-               type == AVAudioSession.InterruptionType.began.rawValue { stop() }
+               type == AVAudioSession.InterruptionType.began.rawValue { playback.stop() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { note in
+            if let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+               reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { playback.stop() }
         }
     }
 
-    private func loopControls(elapsed: Double, duration: Double) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func scrubber(elapsed: Double, duration: Double) -> some View {
+        let bounds = playback.loop.segment ?? 0...duration
+        let position = min(max(bounds.lowerBound, scrubTime ?? elapsed), bounds.upperBound)
+        return VStack(spacing: 4) {
+            Slider(value: Binding(get: { position }, set: { target in
+                if scrubbing { scrubTime = target } else { playback.seek(target) }
+            }), in: bounds, onEditingChanged: { editing in
+                scrubbing = editing
+                if !editing, let target = scrubTime {
+                    scrubTime = nil
+                    playback.seek(target)
+                }
+            })
+            .accessibilityLabel("播放位置")
+            .accessibilityIdentifier("listening.seek")
             HStack {
-                Text(loop.b == nil ? "A–B 循环" : "正在循环 A–B").font(.subheadline.weight(.medium))
+                Text(ListeningLoop.timeLabel(position))
                 Spacer()
-                if loop.a != nil { Button("清除", action: clearLoop) }
-            }
-            HStack(spacing: 12) {
-                Button(loop.a.map { "A  " + markerTime($0) } ?? "设起点 A") {
-                    player.currentItem?.forwardPlaybackEndTime = .invalid
-                    loop.markStart(at: player.currentTime().seconds, duration: duration)
+                if let segment = playback.loop.segment {
+                    Text("片段 \(ListeningLoop.timeLabel(segment.upperBound - segment.lowerBound, tenths: true))")
+                    Spacer()
                 }
-                .disabled(elapsed >= duration)
-                Button(loop.b.map { "B  " + markerTime($0) } ?? "设终点 B") {
-                    let position = player.currentTime().seconds
-                    guard loop.canEnd(at: position, duration: duration), let a = loop.a else { return }
-                    loop.markEnd(at: position, duration: duration)
-                    player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: position, preferredTimescale: 600)
-                    seek(a)
-                }
-                .disabled(!loop.canEnd(at: elapsed, duration: duration))
+                Text(ListeningLoop.timeLabel(bounds.upperBound))
             }
-            .buttonStyle(.bordered)
-            .monospacedDigit()
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
+    }
+
+    private var transportControls: some View {
+        HStack(spacing: 24) {
+            Button("后退 10 秒", systemImage: "gobackward.10") {
+                playback.seek(playback.elapsed - 10)
+            }
+            .accessibilityIdentifier("listening.backward")
+            .disabled(!playback.ready)
+            Button(playback.playing ? "暂停" : "播放", systemImage: playback.playing ? "pause.fill" : "play.fill") {
+                if playback.playing { playback.stop() } else { playback.play() }
+            }
+            .accessibilityIdentifier("listening.toggle")
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            Button("前进 10 秒", systemImage: "goforward.10") {
+                playback.seek(playback.elapsed + 10)
+            }
+            .accessibilityIdentifier("listening.forward")
+            .disabled(!playback.ready)
+        }
+        .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
+        .controlSize(.large)
+        .font(.title2)
+        .frame(maxWidth: .infinity)
     }
 
-    private func markerTime(_ seconds: Double) -> String {
-        String(format: "%d:%04.1f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60))
-    }
-
-    private func clearLoop() {
-        player.currentItem?.forwardPlaybackEndTime = .invalid
-        loop = ListeningLoop()
-    }
-
-    private func start() {
-        stop()
-        clearLoop()
-        sessionError = nil
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        play()
-    }
-
-    private func play() {
-        do {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try audio.setActive(true)
-            audioActive = true
-            player.playImmediately(atRate: speed)
-        } catch { sessionError = "无法启动音频播放" }
-    }
-
-    private func stop() {
-        player.pause()
-        if audioActive {
-            audioActive = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        }
-    }
-
-    private func seek(_ seconds: Double) {
-        guard seconds.isFinite else { return }
-        let duration = player.currentItem?.duration.seconds ?? .nan
-        let position = duration.isFinite ? min(duration, seconds) : seconds
-        let time = CMTime(seconds: max(0, loop.position(for: position)), preferredTimescale: 600)
-        guard let item = player.currentItem else { return }
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
-            Task { @MainActor in
-                guard finished, audioActive, player.currentItem === item else { return }
-                player.playImmediately(atRate: speed)
+    private func markerControls(elapsed: Double, duration: Double) -> some View {
+        let loop = playback.loop
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 12) {
+            layout {
+                Button {
+                    playback.markStart()
+                } label: {
+                    Text(loop.a.map { "A  " + ListeningLoop.timeLabel($0, tenths: true) } ?? "设起点 A")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityIdentifier("listening.markA")
+                .disabled(scrubbing || elapsed >= duration)
+                Button {
+                    playback.markEnd()
+                } label: {
+                    Text(loop.b.map { "B  " + ListeningLoop.timeLabel($0, tenths: true) } ?? "设终点 B")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityIdentifier("listening.markB")
+                .disabled(scrubbing || !loop.canEnd(at: elapsed, duration: duration))
+            }
+            .buttonStyle(.glass)
+            .monospacedDigit()
+            if loop.segment != nil {
+                let state = loop.finished ? "循环完成" : (playback.playing ? "正在循环" : "已暂停")
+                Text("\(state) · 已听 \(loop.completed) 次").font(.subheadline.monospacedDigit())
+                    .accessibilityIdentifier("listening.count")
             }
         }
     }
 
-    private func clock(_ seconds: Double) -> String {
-        let whole = Int(max(0, seconds))
-        return String(format: "%d:%02d", whole / 60, whole % 60)
+    private func adjustment(_ marker: ListeningLoop.Marker) -> some View {
+        HStack {
+            Text(marker == .start ? "微调起点 A" : "微调终点 B")
+            Spacer()
+            ForEach([-0.5, 0.5], id: \.self) { delta in
+                Button(delta < 0 ? "−0.5" : "+0.5") { playback.adjust(marker, by: delta) }
+                    .accessibilityLabel("\(marker.rawValue) 点\(delta < 0 ? "提前" : "延后")半秒")
+                    .accessibilityIdentifier("listening.\(marker.rawValue).\(delta < 0 ? "earlier" : "later")")
+                    .disabled(playback.loop.adjusting(marker, by: delta, duration: playback.duration) == nil)
+            }
+        }
+        .buttonStyle(.bordered)
+        .monospacedDigit()
     }
 }
