@@ -19,6 +19,8 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         synthesizer.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)),
             name: AVAudioSession.interruptionNotification, object: session)
+        NotificationCenter.default.addObserver(self, selector: #selector(routeChanged(_:)),
+            name: AVAudioSession.routeChangeNotification, object: session)
     }
 
     func say(_ text: String, audioURL: String? = nil) {
@@ -39,7 +41,8 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
                 else { throw URLError(.badServerResponse) }
                 let recording = try AVAudioPlayer(data: data)
                 recording.delegate = self
-                guard recording.prepareToPlay(), activate() else { throw URLError(.cannotDecodeContentData) }
+                // Preparing a player can activate the audio session. Configure ducking first.
+                guard activate(), recording.prepareToPlay() else { throw URLError(.cannotDecodeContentData) }
                 player = recording
                 fallbackText = text
                 guard recording.play() else { throw URLError(.cannotDecodeContentData) }
@@ -88,6 +91,12 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         guard isActive else { return }
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         isActive = false
+    }
+
+    @objc private nonisolated func routeChanged(_ note: Notification) {
+        guard let value = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: value) == .oldDeviceUnavailable else { return }
+        Task { @MainActor in self.stop() }
     }
 
     @objc private nonisolated func interrupted(_ note: Notification) {

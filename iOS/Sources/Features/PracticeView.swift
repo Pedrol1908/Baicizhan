@@ -112,7 +112,7 @@ struct PracticeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(theme.accent)
-        .interactiveDismissDisabled(nextLoading || submitting)
+        .interactiveDismissDisabled(nextLoading)
         .onChange(of: round?.current?.id, initial: true) { _, id in
             displayedPromptID = id
             let draft = round?.pausedDraft.flatMap { $0.promptID == id ? $0 : nil }
@@ -255,7 +255,7 @@ struct PracticeView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if showingBack {
-                    detailCard(word)
+                    detailCard(word, status: round.correctFeedbackTitle)
                 } else {
                     questionCard(prompt: prompt, word: word, feedback: round.feedback)
                     if prompt.kind == .spelling {
@@ -264,7 +264,7 @@ struct PracticeView: View {
                         optionGrid(prompt, word: word, feedback: round.feedback)
                     }
                     if let feedback = round.feedback {
-                        Label(feedback.correct ? "答对了" : "正确答案是 \(prompt.pictures == nil ? prompt.title(for: feedback.expected, word: word) : word.studyMeaning)",
+                        Label(feedback.correct ? round.correctFeedbackTitle : "正确答案是 \(prompt.pictures == nil ? prompt.title(for: feedback.expected, word: word) : word.studyMeaning)",
                               systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(feedback.correct ? theme.accent : Color.orange)
@@ -272,7 +272,7 @@ struct PracticeView: View {
                     }
                 }
                 if round.feedback?.correct == true && round.needsCorrection == true {
-                    Text("已订正。稍后独立答对这题才计入进度。").font(.subheadline).foregroundStyle(.secondary)
+                    Text("稍后独立答对这题才计入进度。").font(.subheadline).foregroundStyle(.secondary)
                 } else if round.feedback?.correct == true && round.feedback?.usedHint == true {
                     Text("本题用过提示，稍后会再练一次。")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -590,6 +590,7 @@ struct PracticeView: View {
         VStack(alignment: .leading, spacing: 12) {
             TextField("输入英文单词", text: $spelling)
                 .font(.title3.monospaced())
+                .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
@@ -598,6 +599,15 @@ struct PracticeView: View {
                 .padding(14)
                 .background(.background, in: RoundedRectangle(cornerRadius: 14))
                 .onSubmit { submitSpelling() }
+                .id(feedback != nil)
+                .task(id: visiblePromptID) {
+                    // An immediate retry reuses the prompt but needs an editable field again.
+                    guard feedback == nil, round?.needsCorrection == true else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, scenePhase == .active,
+                          round?.current?.kind == .spelling, round?.feedback == nil else { return }
+                    spellingFocused = true
+                }
             if feedback == nil {
                 Button("确认拼写") { submitSpelling() }
                     .buttonStyle(.glassProminent)
@@ -698,13 +708,13 @@ struct PracticeView: View {
         return round.missedWords.contains(word.id)
     }
 
-    private func detailCard(_ word: VocabularyWord) -> some View {
+    private func detailCard(_ word: VocabularyWord, status: String) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(word.text)
                     .font(.system(size: 38, weight: .bold))
                 Spacer()
-                Label("答对了", systemImage: "checkmark.circle.fill")
+                Label(status, systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.accent)
             }
@@ -716,6 +726,12 @@ struct PracticeView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     highlightedSentence(sentence, word: word.text)
                         .font(.body)
+                    if store.state.autoPronounce, let url = word.sentenceAudioURL {
+                        Button("播放例句", systemImage: "waveform") {
+                            WordSpeech.shared.say(sentence, audioURL: url)
+                        }
+                        .buttonStyle(.glass)
+                    }
                     if let translation = word.exampleTranslation {
                         Text(translation).font(.subheadline).foregroundStyle(.secondary)
                     }

@@ -50,6 +50,50 @@ final class RecallTests: XCTestCase {
         XCTAssertEqual(restored.missedWords, 1)
     }
 
+    func testTypedRecallsKeepMistakesForAnotherPassAndDictationFollowsTheAudioSwitch() {
+        XCTAssertFalse(RecallStyle.available(pronunciation: false).contains(.dictation))
+        XCTAssertTrue(RecallStyle.available(pronunciation: true).contains(.dictation))
+        var deck = RecallDeck([first, second])
+        deck.submit("notise", for: second.id)
+        XCTAssertNil(deck.typedCorrectly)
+        deck.submit("notise", for: first.id)
+        XCTAssertEqual(deck.typedCorrectly, false)
+        deck.hide()
+        deck.submit("notice", for: first.id)
+        XCTAssertEqual(deck.submitted, "notise")
+        deck.rate(first.id, again: false)
+        XCTAssertEqual(deck.repeatCards, [first])
+        XCTAssertNil(deck.submitted)
+        deck.submit(" ＶＯＹＡＧＥ  ", for: second.id)
+        XCTAssertEqual(deck.typedCorrectly, true)
+        deck.rate(second.id, again: false)
+        deck.restart(onlyMarked: true)
+        XCTAssertEqual(deck.current, first)
+        deck.submit("", for: first.id)
+        XCTAssertEqual(deck.typedCorrectly, false)
+        deck.rate(first.id, again: false)
+        XCTAssertEqual(deck.repeatCards, [first])
+        deck.restart(onlyMarked: true)
+        deck.submit("notice", for: first.id)
+        deck.rate(first.id, again: false)
+        XCTAssertTrue(deck.repeatCards.isEmpty)
+        XCTAssertNil(deck.current)
+    }
+
+    func testSmartKeyboardPunctuationDoesNotWeakenTheSpellingCheck() {
+        let compound = VocabularyWord(text: "well-known", meaning: "知名的")
+        XCTAssertTrue(compound.acceptsSpelling("Well‑Known"))
+        XCTAssertFalse(compound.acceptsSpelling("well known"))
+        XCTAssertFalse(compound.acceptsSpelling("wellknown"))
+        let contraction = VocabularyWord(text: "don't", meaning: "不要")
+        XCTAssertTrue(contraction.acceptsSpelling("DON’T"))
+        XCTAssertFalse(contraction.acceptsSpelling("dont"))
+        XCTAssertFalse(VocabularyWord(text: "résumé", meaning: "简历").acceptsSpelling("resume"))
+        var round = StudyRound(mode: .spelling, words: [contraction], library: [contraction])
+        round.answer("don’t", word: contraction)
+        XCTAssertEqual(round.feedback?.correct, true)
+    }
+
     func testDeckRequiresRevealAndReplaysOnlyMarkedWords() {
         var deck = RecallDeck([first, second, first])
         XCTAssertEqual(deck.cards, [first, second])

@@ -74,6 +74,7 @@ final class StudyTests: XCTestCase {
         state.advance(roundID: id, now: date)
         XCTAssertNotEqual(state.round?.current?.choices, prompt.choices)
         state.answer(word.text, roundID: id)
+        XCTAssertEqual(state.round?.correctFeedbackTitle, "已订正")
         XCTAssertEqual(state.round?.progressCompleted, 0)
         state.advance(roundID: id, now: date)
         for next in list.dropFirst() {
@@ -83,6 +84,7 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(state.round?.current?.isRetry, true)
         XCTAssertEqual(state.round?.progressCompleted, list.count - 1)
         state.answer(word.text, roundID: id)
+        XCTAssertEqual(state.round?.correctFeedbackTitle, "独立答对")
         XCTAssertEqual(state.round?.progressCompleted, list.count)
         XCTAssertEqual(state.round?.progressTotal, originalCount)
     }

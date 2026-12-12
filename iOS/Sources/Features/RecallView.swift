@@ -28,7 +28,9 @@ private struct RecallView: View {
     let title: String
     let pronunciation: Bool
     @State private var deck: RecallDeck
-    @State private var reverse = false
+    @State private var style: RecallStyle = .word
+    @State private var spelling = ""
+    @FocusState private var editing: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.studyAppearance) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -45,15 +47,15 @@ private struct RecallView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     if let word = deck.current {
-                        Picker("回想方向", selection: $reverse) {
-                            Text("看词想义").tag(false)
-                            Text("看义想词").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: reverse) { _, _ in
-                            WordSpeech.shared.stop()
-                            deck.hide()
-                        }
+                        modePicker
+                            .disabled(deck.submitted != nil)
+                            .onChange(of: style) { _, next in
+                                WordSpeech.shared.stop()
+                                editing = false
+                                spelling = ""
+                                deck.hide()
+                                if next == .dictation { pronounce(word) }
+                            }
 
                         VStack(spacing: 8) {
                             HStack {
@@ -65,34 +67,7 @@ private struct RecallView: View {
                             ProgressView(value: Double(deck.index), total: Double(deck.cards.count))
                         }
                         card(word)
-                        if deck.revealed {
-                            let layout = typeSize.isAccessibilitySize
-                                ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-                            layout {
-                                Button {
-                                    rate(word, again: true)
-                                } label: {
-                                    Label("再练一次", systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.glass)
-                                .accessibilityIdentifier("recall.again")
-                                Button {
-                                    rate(word, again: false)
-                                } label: {
-                                    Label("想起来了", systemImage: "checkmark").frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.glassProminent)
-                                .accessibilityIdentifier("recall.gotIt")
-                            }
-                        } else {
-                            Button {
-                                deck.reveal(word.id)
-                            } label: {
-                                Text(reverse ? "显示单词" : "显示释义").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.glassProminent)
-                            .accessibilityIdentifier("recall.reveal")
-                        }
+                        actions(word)
                     } else {
                         summary
                     }
@@ -104,6 +79,7 @@ private struct RecallView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(theme.canvas.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -114,16 +90,122 @@ private struct RecallView: View {
             }
         }
         .tint(theme.accent)
+        .onChange(of: deck.current?.id) { _, _ in
+            if let word = deck.current, style == .dictation { pronounce(word) }
+        }
         .onChange(of: phase) { _, newPhase in if newPhase != .active { WordSpeech.shared.stop() } }
         .onDisappear { WordSpeech.shared.stop() }
     }
 
+    private var modePicker: some View {
+        Picker("回看方式", selection: $style) {
+            ForEach(RecallStyle.available(pronunciation: pronunciation)) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("recall.style")
+    }
+
+    @ViewBuilder
+    private func actions(_ word: VocabularyWord) -> some View {
+        if deck.revealed {
+            if let correct = deck.typedCorrectly {
+                Button {
+                    rate(word, again: !correct)
+                } label: {
+                    Text(correct ? "继续" : "加入再练并继续").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .accessibilityIdentifier("recall.advance")
+            } else {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    Button {
+                        rate(word, again: true)
+                    } label: {
+                        Label("再练一次", systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityIdentifier("recall.again")
+                    Button {
+                        rate(word, again: false)
+                    } label: {
+                        Label("想起来了", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("recall.gotIt")
+                }
+            }
+        } else if style.requiresInput {
+            Button {
+                submit(word)
+            } label: {
+                Text("核对拼写").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .accessibilityIdentifier("recall.check")
+            .disabled(spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("想不起来，查看答案") {
+                editing = false
+                WordSpeech.shared.stop()
+                deck.submit("", for: word.id)
+            }
+            .accessibilityIdentifier("recall.skip")
+        } else {
+            Button {
+                deck.reveal(word.id)
+            } label: {
+                Text(style == .meaning ? "显示单词" : "显示释义").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .accessibilityIdentifier("recall.reveal")
+        }
+    }
+
+    private func submit(_ word: VocabularyWord) {
+        guard !spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        editing = false
+        WordSpeech.shared.stop()
+        deck.submit(spelling, for: word.id)
+    }
+
+    private func pronounce(_ word: VocabularyWord) {
+        guard pronunciation, phase == .active else { return }
+        WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+    }
+
     private func card(_ word: VocabularyWord) -> some View {
         VStack(spacing: 18) {
-            if reverse {
+            if style == .meaning || style == .spelling {
                 Text(word.studyMeaning).font(.title2.bold())
             }
-            if !reverse || deck.revealed {
+            if style.requiresInput && !deck.revealed {
+                if style == .dictation {
+                    Button("重听单词", systemImage: "speaker.wave.2.fill") { pronounce(word) }
+                        .buttonStyle(.glass)
+                        .accessibilityIdentifier("recall.listen")
+                }
+                TextField("输入英文单词", text: $spelling)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($editing)
+                    .onSubmit { submit(word) }
+                    .accessibilityIdentifier("recall.input")
+            }
+            if let correct = deck.typedCorrectly {
+                if correct {
+                    Label("拼写正确", systemImage: "checkmark.circle").foregroundStyle(theme.accent)
+                } else if let answer = deck.submitted, !answer.isEmpty {
+                    Text("你拼成了「\(answer)」").foregroundStyle(.secondary)
+                        .accessibilityIdentifier("recall.wrong")
+                }
+            }
+            if style == .word || deck.revealed {
                 VStack(spacing: 8) {
                     Text(word.text).font(.largeTitle.bold())
                         .accessibilityIdentifier("recall.word")
@@ -132,7 +214,7 @@ private struct RecallView: View {
                     }
                     if pronunciation {
                         Button("播放读音", systemImage: "speaker.wave.2.fill") {
-                            WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+                            pronounce(word)
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.glass)
@@ -140,7 +222,7 @@ private struct RecallView: View {
                 }
             }
             if deck.revealed {
-                if !reverse {
+                if style == .word || style == .dictation {
                     Divider()
                     Text(word.meaning).font(.title3.weight(.medium))
                         .accessibilityIdentifier("recall.meaning")
@@ -161,6 +243,8 @@ private struct RecallView: View {
 
     private func rate(_ word: VocabularyWord, again: Bool) {
         WordSpeech.shared.stop()
+        editing = false
+        spelling = ""
         deck.rate(word.id, again: again)
     }
 
@@ -185,6 +269,7 @@ private struct RecallView: View {
                 Text("全部再看一遍").frame(maxWidth: .infinity)
             }
             .buttonStyle(.glass)
+            .accessibilityIdentifier("recall.restart")
         }
         .padding(.vertical, 24)
     }

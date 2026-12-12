@@ -195,13 +195,13 @@ struct ListeningPlayer: View {
             .accessibilityLabel("播放位置")
             .accessibilityIdentifier("listening.seek")
             HStack {
-                Text(ListeningLoop.timeLabel(position))
+                Text(ListeningLoop.timeLabel(position, tenths: playback.loop.segment != nil))
                 Spacer()
                 if let segment = playback.loop.segment {
                     Text("片段 \(ListeningLoop.timeLabel(segment.upperBound - segment.lowerBound, tenths: true))")
                     Spacer()
                 }
-                Text(ListeningLoop.timeLabel(bounds.upperBound))
+                Text(ListeningLoop.timeLabel(bounds.upperBound, tenths: playback.loop.segment != nil))
             }
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }

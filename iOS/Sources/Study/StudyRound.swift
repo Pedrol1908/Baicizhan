@@ -244,6 +244,12 @@ struct StudyRound: Identifiable, Codable, Sendable {
         prompts.indices.contains(position) ? prompts[position] : nil
     }
 
+    var correctFeedbackTitle: String {
+        if needsCorrection == true { return "已订正" }
+        if feedback?.usedHint == true { return "提示后答对" }
+        return current?.isRetry == true ? "独立答对" : "答对了"
+    }
+
     var progressTotal: Int { prompts.filter { !$0.isRetry }.count }
 
     var progressCompleted: Int {
@@ -283,7 +289,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         if prompt.kind == .spelling {
             submitted = trimmed
             expected = word.text
-            correct = VocabularyWord.normalized(submitted) == word.key
+            correct = word.acceptsSpelling(submitted)
         } else if let pictures = prompt.pictures {
             guard let target = word.topicID, let picked = Int32(trimmed),
                   pictures.contains(where: { $0.id == picked }) else { return }

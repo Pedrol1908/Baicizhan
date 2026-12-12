@@ -123,6 +123,25 @@ final class GroupPlanningTests: XCTestCase {
         XCTAssertNil(plan.nextReviewGroup(at: plan.readAt))
         XCTAssertEqual(plan.selection.future, [2])
         XCTAssertEqual(plan.selection.mastered, [3])
+        XCTAssertEqual(plan.extraRecallTopics(at: plan.readAt), [2, 3])
+        XCTAssertTrue(plan.extraRecallTopics(at: plan.readAt.addingTimeInterval(86_400)).isEmpty)
+    }
+
+    func testExtraRecallPrioritizesUpcomingAndNeverFillsAnOrdinaryDueGroup() async throws {
+        let rows = [record(1, last: Int(today), due: 20240302), record(2, due: 20240303),
+                    record(3, due: 20240302), record(4, due: 20240304, interval: 100),
+                    record(5, due: 20240305, interval: 115), record(6, due: 20240302, removed: true)]
+        let complete = try await snapshot(rows, roadmap: [1, 2, 3, 4, 5, 6], size: 3,
+                                          daily: 3, completed: 0, target: 1)
+        XCTAssertEqual(complete.extraRecallTopics(at: complete.readAt), [3, 2, 4])
+        XCTAssertNil(complete.nextReviewGroup(at: complete.readAt))
+        let partial = try await snapshot(rows + [record(7)], roadmap: [1, 2, 3, 4, 5, 6, 7], size: 3,
+                                         daily: 3, completed: 0, target: 1)
+        XCTAssertEqual(partial.nextReviewGroup(at: partial.readAt)?.topics, [7])
+        XCTAssertTrue(partial.extraRecallTopics(at: partial.readAt).isEmpty)
+        let noReviews = try await snapshot(Array(rows.dropFirst()), roadmap: [2, 3, 4, 5], size: 2,
+                                           daily: 3, completed: 0, target: 1)
+        XCTAssertTrue(noReviews.extraRecallTopics(at: noReviews.readAt).isEmpty)
     }
 
     func testLearningContinuationRequiresAcknowledgementAndPrioritizesNewWords() async throws {

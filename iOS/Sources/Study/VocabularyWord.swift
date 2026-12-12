@@ -42,6 +42,19 @@ struct VocabularyWord: Identifiable, Hashable, Codable, Sendable {
 
     var key: String { Self.normalized(text) }
 
+    /// iOS smart punctuation can replace an apostrophe or a hyphen while typing.
+    /// Keep accents, internal spaces and word identity unchanged.
+    func acceptsSpelling(_ input: String) -> Bool {
+        func canonical(_ value: String) -> String {
+            Self.normalized(value)
+                .replacingOccurrences(of: "’", with: "'")
+                .replacingOccurrences(of: "‘", with: "'")
+                .replacingOccurrences(of: "‑", with: "-")
+                .replacingOccurrences(of: "‐", with: "-")
+        }
+        return canonical(input) == canonical(text)
+    }
+
     var bookTopic: BookTopic? {
         guard let bookID, let topicID else { return nil }
         return BookTopic(book: bookID, topic: topicID)

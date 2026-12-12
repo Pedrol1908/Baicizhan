@@ -63,6 +63,17 @@ extension AccountPlan {
                                  bookID: bookId, studyDay: Int32(today))
     }
 
+    /// Optional read-only recall after today's review. Keep it separate from native
+    /// round creation. A short due group is never padded with these candidates.
+    func extraRecallTopics(at time: Date) -> [Int32] {
+        guard let book, book.groupSize > 0, bookId > 0, isCurrent(at: time),
+              let progress = book.review, progress.total > 0, progress.done >= progress.total,
+              selection.reviewedToday > 0, selection.due.isEmpty,
+              !publishedRounds.contains(where: { $0.bookID == bookId && $0.mode == .review }) else { return [] }
+        let early = Array(selection.future.prefix(book.groupSize))
+        return early + Array(selection.mastered.prefix(book.groupSize - early.count))
+    }
+
     func nextGroup(_ mode: StudyMode, at localTime: Date) -> AccountStudyGroup? {
         switch mode {
         case .learning: return nextLearningGroup(at: localTime)

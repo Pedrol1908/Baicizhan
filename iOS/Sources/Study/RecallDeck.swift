@@ -21,6 +21,20 @@ struct ReceiptCards {
     }
 }
 
+enum RecallStyle: String, CaseIterable, Identifiable {
+    case word = "看词想义"
+    case meaning = "看义想词"
+    case spelling = "拼写"
+    case dictation = "听写"
+
+    var id: Self { self }
+    var requiresInput: Bool { self == .spelling || self == .dictation }
+
+    static func available(pronunciation: Bool) -> [Self] {
+        allCases.filter { pronunciation || $0 != .dictation }
+    }
+}
+
 /// A self-check deck never calls the account service or mutates StudyState.
 struct RecallDeck: Identifiable {
     let id = UUID()
@@ -28,6 +42,12 @@ struct RecallDeck: Identifiable {
     private(set) var cards: [VocabularyWord]
     private(set) var index = 0
     private(set) var revealed = false
+    private(set) var submitted: String?
+
+    var typedCorrectly: Bool? {
+        guard let submitted, let current else { return nil }
+        return !submitted.isEmpty && current.acceptsSpelling(submitted)
+    }
     private(set) var repeatCards: [VocabularyWord] = []
     private(set) var round = 1
 
@@ -41,15 +61,25 @@ struct RecallDeck: Identifiable {
     var current: VocabularyWord? { cards.indices.contains(index) ? cards[index] : nil }
 
     mutating func reveal(_ wordID: UUID) {
-        guard current?.id == wordID else { return }
+        guard !revealed, current?.id == wordID else { return }
         revealed = true
     }
 
-    mutating func hide() { revealed = false }
+    mutating func hide() {
+        guard submitted == nil else { return }
+        revealed = false
+    }
+
+    mutating func submit(_ text: String, for wordID: UUID) {
+        guard !revealed, current?.id == wordID else { return }
+        submitted = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        revealed = true
+    }
 
     mutating func rate(_ wordID: UUID, again: Bool) {
         guard revealed, let word = current, word.id == wordID else { return }
-        if again { repeatCards.append(word) }
+        if again || typedCorrectly == false { repeatCards.append(word) }
+        submitted = nil
         index += 1
         revealed = false
     }
@@ -61,6 +91,7 @@ struct RecallDeck: Identifiable {
         cards = next
         repeatCards = []
         index = 0
+        submitted = nil
         revealed = false
         round += 1
     }

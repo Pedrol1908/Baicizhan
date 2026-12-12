@@ -77,12 +77,13 @@ struct MemoryHomeCard: View {
 }
 
 enum MemoryWordFilter {
-    case all, due, day(Int)
+    case all, due, extra, day(Int)
 
     var title: String {
         switch self {
         case .all: "单词记忆记录"
         case .due: "今日到期词"
+        case .extra: "加量回看"
         case .day(let id): "\(id / 100 % 100)月\(id % 100)日复习"
         }
     }
@@ -125,6 +126,22 @@ struct ReviewCalendarCard: View {
                 .contentShape(.rect)
             }
             .accessibilityIdentifier("memory.due")
+            let extra = plan.extraRecallTopics(at: now)
+            if !extra.isEmpty && account.planIsCurrent {
+                NavigationLink {
+                    MemoryWordsView(account: account, bookID: plan.bookId, filter: .extra)
+                } label: {
+                    HStack {
+                        Label("加量回看", systemImage: "rectangle.stack")
+                        Spacer()
+                        Text("\(extra.count) 词").monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .accessibilityIdentifier("memory.extra")
+            }
             Divider()
             HStack {
                 Text("未来 7 天复习日历").font(.headline)
@@ -203,6 +220,7 @@ struct MemoryWordsView: View {
         switch filter {
         case .all: topics = scope.topics(in: plan.selection)
         case .due: topics = plan.selection.due
+        case .extra: topics = plan.extraRecallTopics(at: .now)
         case .day(let date):
             topics = date == plan.selection.today
                 ? plan.selection.due.filter { records[$0]?.nextReviewDay == date }
@@ -226,6 +244,10 @@ struct MemoryWordsView: View {
                     .accessibilityIdentifier("memory.scope")
                     .onChange(of: scope) { _, _ in page = 0 }
                     Text(scope.description).font(.footnote).foregroundStyle(.secondary)
+                }
+                if case .extra = filter {
+                    Text("按账号记录优先回看即将到期的词，再补充长间隔词。不会增加复习组数或更改日期。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !account.planIsCurrent {
                     Button("暂时无法更新，点此重试") { Task { await account.refresh() } }
@@ -251,6 +273,8 @@ struct MemoryWordsView: View {
                 if topics.isEmpty {
                     if case .all = filter {
                         Text(scope == .all ? "官方词书暂无单词" : "暂无符合条件的单词").foregroundStyle(.secondary)
+                    } else if case .extra = filter {
+                        Text("今日暂无可加量回看的单词。").foregroundStyle(.secondary)
                     } else { Text("这一天暂无待复习的词").foregroundStyle(.secondary) }
                 }
                 if loading { ProgressView("正在读取词条…") }

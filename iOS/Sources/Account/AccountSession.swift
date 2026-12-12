@@ -22,6 +22,7 @@ final class AccountSession {
     private(set) var resendAfter = Date.distantPast
     private(set) var syncReport: String?
     @ObservationIgnored private var planTask: Task<Void, Never>?
+    @ObservationIgnored private var delivery: (id: UUID, task: Task<Bool, Never>)?
 
     init(client: any StudyAccountClient = AccountClient(), profiles: AccountProfiles = AccountProfiles()) {
         self.client = client
@@ -37,6 +38,7 @@ final class AccountSession {
     }
 
     private func bind(_ identity: String) {
+        syncReport = nil
         profileStore = profiles.store(for: identity)
         rounds = NativeRoundService(client: client, journalDirectory: profiles.folder(for: identity))
         signedIn = true
@@ -343,9 +345,11 @@ final class AccountSession {
     }
 
     func sync(_ receipt: StudyReceipt, store: StudyStore) async -> Bool {
-        guard signedIn, profileStore === store, !busy, let rounds,
+        guard signedIn, profileStore === store, let rounds,
               let saved = store.state.receipts.first(where: { $0.id == receipt.id }) else { return false }
+        if let delivery, delivery.id == saved.id { return await delivery.task.value }
         if saved.synced == true { return true }
+        guard !busy else { return false }
         guard let round = saved.nativeRound, let answers = saved.answers, let combo = saved.combo,
               saved.bookID == round.bookID, saved.mode == round.mode,
               saved.topics == round.topics, saved.studyDay == round.day else {
@@ -353,7 +357,20 @@ final class AccountSession {
             return false
         }
         busy = true
-        defer { busy = false }
+        syncReport = nil
+        defer { delivery = nil; busy = false }
+        // The account owns delivery. Dismissing a result sheet must not cancel it
+        // between the journal write and the server's acknowledgement.
+        let task = Task {
+            await self.deliver(saved, round: round, answers: answers, combo: combo, rounds: rounds, store: store)
+        }
+        delivery = (saved.id, task)
+        return await task.value
+    }
+
+    private func deliver(_ saved: StudyReceipt, round: NativeRound, answers: [NativeWordAnswer],
+                         combo: Int, rounds: NativeRoundService, store: StudyStore) async -> Bool {
+        guard profileStore === store else { return false }
         do {
             try await rounds.finish(round: round, answers: answers, combo: combo)
             guard profileStore === store else { return false }
@@ -370,8 +387,13 @@ final class AccountSession {
             syncReport = refreshedPlan ? "本组已同步，已重新读取今日计划。" : "本组已同步，今日计划待读取。"
             return true
         } catch {
-            if (error as? PlanError) == .expired { clearAccount() }
-            syncReport = "本组同步待核对：" + error.localizedDescription
+            guard profileStore === store else { return false }
+            if (error as? PlanError) == .expired {
+                clearAccount()
+                show(error)
+                return false
+            }
+            syncReport = "本组同步待核对。" + error.localizedDescription
             return false
         }
     }
@@ -400,6 +422,7 @@ final class AccountSession {
         progressUnavailable = false
         planTask?.cancel()
         planTask = nil
+        delivery?.task.cancel()
         syncReport = nil
         resendAfter = .distantPast
         signedIn = false

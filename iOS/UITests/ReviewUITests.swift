@@ -26,6 +26,19 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    private func typeAnswer(_ text: String, in field: XCUIElement, app: XCUIApplication) {
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertTrue(field.isEnabled)
+        let keyboard = app.keyboards.firstMatch
+        if !keyboard.exists { field.tap() }
+        if !keyboard.waitForExistence(timeout: 3) {
+            field.tap()
+            _ = keyboard.waitForExistence(timeout: 3)
+        }
+        field.typeText(text)
+    }
+
+    @MainActor
     func testLongReviewChoicesAndCorrectionThroughSettlement() throws {
         continueAfterFailure = false
         let target = Word(text: "notice", meaning: "n. 通知；告示；提醒人们留意某件事的文字。\nv. 察觉；注意到原先没有看见的细节。")
@@ -75,8 +88,7 @@ final class ReviewUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["notice"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "n. 通知")).firstMatch.exists)
         capture(app, name: "review-spelling")
-        field.tap()
-        field.typeText("notice\n")
+        typeAnswer("notice\n", in: field, app: app)
         advanceFrom("结算本组")
         XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
         capture(app, name: "review-result")
@@ -103,6 +115,26 @@ final class ReviewUITests: XCTestCase {
         gotIt.tap()
         XCTAssertTrue(app.staticTexts["recall.finished"].waitForExistence(timeout: 5))
         XCTAssertFalse(repeatMarked.exists)
+        app.buttons["recall.restart"].tap()
+        let modes = app.segmentedControls["recall.style"]
+        XCTAssertTrue(modes.waitForExistence(timeout: 5))
+        modes.buttons["听写"].tap()
+        XCTAssertTrue(app.buttons["recall.listen"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["recall.word"].exists)
+        XCTAssertFalse(app.staticTexts["recall.meaning"].exists)
+        modes.buttons["拼写"].tap()
+        let input = app.textFields["recall.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        typeAnswer("notise\n", in: input, app: app)
+        XCTAssertTrue(app.staticTexts["recall.wrong"].waitForExistence(timeout: 5))
+        capture(app, name: "recall-spelling")
+        let advanceCard = app.buttons["recall.advance"]
+        if !advanceCard.isHittable { app.swipeUp() }
+        advanceCard.tap()
+        XCTAssertTrue(repeatMarked.waitForExistence(timeout: 5))
+        repeatMarked.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["recall.check"].isEnabled)
         app.buttons["recall.close"].tap()
         XCTAssertTrue(app.staticTexts["复习完成"].waitForExistence(timeout: 5))
     }
@@ -154,12 +186,10 @@ final class ReviewUITests: XCTestCase {
             open()
         }
         open()
-        field.tap()
-        field.typeText("not")
+        typeAnswer("not", in: field, app: app)
         reopen()
         XCTAssertEqual(field.value as? String, "not")
-        field.tap()
-        field.typeText("x\n")
+        typeAnswer("x\n", in: field, app: app)
         let advance = app.buttons["practice.advance"]
         XCTAssertTrue(advance.waitForExistence(timeout: 5))
         reopen()
@@ -170,8 +200,7 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(field.isEnabled)
         XCTAssertFalse(app.buttons["确认拼写"].isEnabled)
         XCTAssertNotEqual(field.value as? String, "notx")
-        field.tap()
-        field.typeText("notice\n")
+        typeAnswer("notice\n", in: field, app: app)
         XCTAssertTrue(advance.waitForExistence(timeout: 5))
         advance.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))

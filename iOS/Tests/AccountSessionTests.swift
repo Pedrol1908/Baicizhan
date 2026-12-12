@@ -145,8 +145,13 @@ final class AccountSessionTests: XCTestCase {
                 }
                 let receipt = try XCTUnwrap(store.state.receipts.last)
                 XCTAssertNil(account.plan?.continuation(after: receipt, at: .now))
-                let synced = await account.sync(receipt, store: store)
+                let leavingSheet = Task { await account.sync(receipt, store: store) }
+                let fromHome = Task { await account.sync(receipt, store: store) }
+                leavingSheet.cancel()
+                let synced = await leavingSheet.value
+                let shared = await fromHome.value
                 XCTAssertTrue(synced, account.syncReport ?? "")
+                XCTAssertTrue(shared, account.syncReport ?? "")
                 let duplicate = await account.sync(receipt, store: store)
                 XCTAssertTrue(duplicate)
                 XCTAssertTrue(store.state.pendingSync.isEmpty)
@@ -163,6 +168,12 @@ final class AccountSessionTests: XCTestCase {
             XCTAssertEqual(finishes, 2)
             XCTAssertTrue(try XCTUnwrap(account.plan).selection.due.isEmpty)
             XCTAssertNil(account.nextPracticeGroup(.review, in: store, at: .now))
+            let plan = try XCTUnwrap(account.plan)
+            XCTAssertEqual(plan.extraRecallTopics(at: .now), [3])
+            let extra = try await account.memoryWords(book: plan.bookId, topics: plan.extraRecallTopics(at: .now))
+            XCTAssertEqual(extra.map(\.key.topicID), [3])
+            let afterExtra = await client.starts
+            XCTAssertEqual(afterExtra, 2)
         }
     }
 

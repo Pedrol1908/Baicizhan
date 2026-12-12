@@ -65,9 +65,12 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["library.switch"].exists)
         capture(app, name: "book-preview")
         app.buttons["library.switch"].tap()
-        let cancel = app.buttons["取消"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        let cancel = app.alerts.buttons["暂不切换"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.alerts.buttons["确认切换"].exists)
+        capture(app, name: "book-confirm")
         cancel.tap()
+        XCTAssertTrue(app.buttons["library.switch"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["library.book.7"].tap()
         XCTAssertTrue(app.buttons["library.records"].waitForExistence(timeout: 6))

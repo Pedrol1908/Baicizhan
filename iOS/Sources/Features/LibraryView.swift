@@ -229,7 +229,7 @@ private struct OfficialBookDetail: View {
             await account.refresh()
             await books
         }
-        .confirmationDialog("切换到《\(book.name)》？", isPresented: $confirmSwitch, titleVisibility: .visible) {
+        .alert("切换到《\(book.name)》？", isPresented: $confirmSwitch) {
             Button("确认切换") {
                 guard !switching, !current else { return }
                 switching = true
@@ -241,7 +241,7 @@ private struct OfficialBookDetail: View {
                     }
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button("暂不切换", role: .cancel) {}
         } message: {
             Text("将更新百词斩账号的在学词书。切换请求包含每日新学 \(max(1, account.plan?.book?.dailyNew ?? 10)) 词、复习 30 词。")
         }
