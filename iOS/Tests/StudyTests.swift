@@ -111,6 +111,36 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(round.current?.kind, .spelling)
     }
 
+    func testCorrectionsAndIndependentRetriesAlwaysMoveEveryVisibleAnswer() throws {
+        let words = library()
+        let target = words[0]
+        var round = StudyRound(mode: .review, words: [target], library: words, reviewSpelling: true)
+        XCTAssertEqual(round.stageTitle, "第 1/2 轮")
+        let original = try XCTUnwrap(round.current)
+        let wrong = try XCTUnwrap(original.choices.first { $0 != target.meaning })
+        for turn in 0..<18 {
+            let last = try XCTUnwrap(round.current)
+            round.answer(turn % 3 == 2 ? target.meaning : wrong, word: target)
+            XCTAssertEqual(round.progressCompleted, 0)
+            round.advance()
+            let current = try XCTUnwrap(round.current)
+            XCTAssertEqual(Set(current.choices), Set(original.choices))
+            XCTAssertTrue(zip(last.choices, current.choices).allSatisfy { $0.0 != $0.1 })
+            XCTAssertEqual(round.stageTitle, turn % 3 == 2 ? "回练" : "订正")
+            XCTAssertEqual(round.progressTotal, 2)
+        }
+        round.answer(target.meaning, word: target)
+        round.advance()
+        XCTAssertEqual(round.progressCompleted, 1)
+        XCTAssertEqual(round.stageTitle, "第 2/2 轮")
+        round.answer(target.text, word: target)
+        round.advance()
+        XCTAssertNil(round.stageTitle)
+        XCTAssertTrue(round.isFinished)
+        XCTAssertEqual(round.progressCompleted, 2)
+        XCTAssertNil(StudyRound(mode: .review, words: [target], library: words).stageTitle)
+    }
+
     func testSingleWordReviewHonorsSpellingSettingAndKeepsFourDistinctOptions() throws {
         let word = VocabularyWord(text: "notice", meaning: "注意到")
         let normal = StudyRound(mode: .review, words: [word], library: [word])

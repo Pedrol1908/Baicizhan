@@ -337,6 +337,11 @@ struct MemoryWordsView: View {
         .background(.bar)
     }
 
+    private var isDueList: Bool {
+        if case .due = filter { return true }
+        return false
+    }
+
     private func wordLink(topic: Int32, record: AccountTopicRecord?, today: Int) -> some View {
         let meta: OfficialWordMeta? = names[topic]
         let title: String = meta?.word ?? "词条 " + String(topic)
@@ -347,7 +352,11 @@ struct MemoryWordsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                if case .due = filter, let date = record?.nextReviewDay {
+                if case .all = filter, scope == .reinforce, let correct = record?.correct, let attempts = record?.attempts {
+                    Text("答对 \(correct) / \(attempts) 次")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                if (isDueList || scope == .overdue), let date = record?.nextReviewDay {
                     Text(date < today ? "逾期 · 原定 \(date / 10000)年\(date / 100 % 100)月\(date % 100)日" : "今天到期")
                         .font(.caption).foregroundStyle(.secondary)
                 }

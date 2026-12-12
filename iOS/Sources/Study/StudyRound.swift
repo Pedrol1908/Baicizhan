@@ -113,15 +113,20 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     }
 
     mutating func shuffleChoices() {
-        // A nonzero rotation changes the position of every selectable answer.
-        if choices.count > 1 {
-            let shift = Int.random(in: 1..<choices.count)
-            choices = Array(choices[shift...] + choices[..<shift])
+        // Move every option, including the correct one. Keep a bounded fallback
+        // for short lists or a random generator that keeps returning fixed points.
+        func rearranged<T>(_ values: [T]) -> [T] {
+            guard values.count > 1 else { return values }
+            for _ in 0..<8 {
+                let order = values.indices.shuffled()
+                if order.indices.allSatisfy({ order[$0] != $0 }) {
+                    return order.map { values[$0] }
+                }
+            }
+            return Array(values.dropFirst()) + [values[0]]
         }
-        if let existing = pictures, existing.count > 1 {
-            let shift = Int.random(in: 1..<existing.count)
-            pictures = Array(existing[shift...] + existing[..<shift])
-        }
+        choices = rearranged(choices)
+        if let pictures { self.pictures = rearranged(pictures) }
     }
 
     func title(for choice: String, word: VocabularyWord) -> String {
@@ -244,6 +249,17 @@ struct StudyRound: Identifiable, Codable, Sendable {
         prompts.indices.contains(position) ? prompts[position] : nil
     }
 
+    /// Only label stages that are actually present in this saved group.
+    var stageTitle: String? {
+        guard let current else { return nil }
+        if needsCorrection == true { return feedback?.correct == true ? "已订正" : "订正" }
+        if current.isRetry { return "回练" }
+        guard let stage = current.stage else { return nil }
+        let stages = Set(prompts.compactMap(\.stage)).sorted()
+        guard stages.count > 1, let index = stages.firstIndex(of: stage) else { return nil }
+        return "第 \(index + 1)/\(stages.count) 轮"
+    }
+
     var correctFeedbackTitle: String {
         if needsCorrection == true { return "已订正" }
         if feedback?.usedHint == true { return "提示后答对" }
@@ -345,6 +361,16 @@ struct StudyRound: Identifiable, Codable, Sendable {
             prompts[position].shuffleChoices()
             self.feedback = nil
             return
+        }
+        if needsCorrection == true, let prompt = current,
+           let next = prompts.indices.dropFirst(position + 1).first(where: {
+               let candidate = prompts[$0]
+               return candidate.isRetry && candidate.wordID == prompt.wordID
+                   && candidate.stage == prompt.stage && candidate.kind == prompt.kind
+           }) {
+            // The retry was queued before correction. Shuffle from the layout the
+            // learner actually saw last, even after several failed corrections.
+            prompts[next] = prompt.retry()
         }
         position += 1
         needsCorrection = nil

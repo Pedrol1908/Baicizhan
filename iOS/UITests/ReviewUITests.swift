@@ -73,6 +73,7 @@ final class ReviewUITests: XCTestCase {
             advance.tap()
         }
         advanceFrom("重新作答")
+        XCTAssertEqual(app.staticTexts["practice.stage"].label, "订正")
         correct.tap()
         // Reopen the same saved round on the explanation side.
         app.buttons["返回今天"].tap()
@@ -80,6 +81,7 @@ final class ReviewUITests: XCTestCase {
         advanceFrom("下一题")
         // This is the repeat of the missed word at the end of the meaning pass.
         XCTAssertTrue(correct.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["practice.stage"].label, "回练")
         scroll.swipeUp()
         correct.tap()
         advanceFrom("下一题")
@@ -152,8 +154,10 @@ final class ReviewUITests: XCTestCase {
         start.tap()
         let stages = [("根据释义选择单词", target.text), ("根据例句选择释义", target.meaning),
                       ("听发音，选择单词", target.text)]
-        for (instruction, answer) in stages {
+        for (index, stage) in stages.enumerated() {
+            let (instruction, answer) = stage
             XCTAssertTrue(app.staticTexts[instruction].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.staticTexts["practice.stage"].label, "第 \(index + 1)/3 轮")
             let choice = app.buttons.matching(identifier: "practice.choice")
                 .matching(NSPredicate(format: "label BEGINSWITH %@", answer)).firstMatch
             XCTAssertTrue(choice.waitForExistence(timeout: 5))

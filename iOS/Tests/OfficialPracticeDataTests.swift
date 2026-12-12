@@ -20,6 +20,7 @@ final class OfficialPracticeDataTests: XCTestCase {
         XCTAssertEqual(calendar.today.id, 20261231)
         XCTAssertEqual(calendar.today.topics, [2, 1])
         XCTAssertEqual(calendar.overdueCount, 1)
+        XCTAssertEqual(MemoryScope.overdue.topics(in: plan.selection), [2])
         XCTAssertEqual(calendar.upcoming.map(\.id), Array(20270101...20270107))
         XCTAssertEqual(calendar.upcoming.map(\.topics), [[3], [12], [], [], [], [], [5]])
     }
@@ -46,6 +47,25 @@ final class OfficialPracticeDataTests: XCTestCase {
         XCTAssertEqual(MemoryScope.reinforce.topics(in: selection), [1])
         XCTAssertEqual(MemoryScope.familiar.topics(in: selection), [5])
         XCTAssertEqual(MemoryScope.removed.topics(in: selection), [6])
+    }
+
+    func testReinforcementUsesExactRatesThenSampleSizeWithoutChangingTheReviewQueue() throws {
+        func row(_ id: Int64, _ hits: Int64, _ attempts: Int64) throws -> AccountTopicRecord {
+            try AccountTopicRecord(row: .fields([
+                1: .number(id), 2: .number(50_000), 3: .boolean(false), 4: .number(5),
+                5: .number(20261210), 6: .number(20261207), 8: .number(hits), 9: .number(attempts)
+            ]))
+        }
+        let records = try [
+            row(1, 1, 2), row(2, 0, 4), row(3, 3, 6), row(4, 1, 2), row(5, 1, 4),
+            row(6, 2_147_483_646, 2_147_483_647), row(7, 2_147_483_645, 2_147_483_646),
+            row(8, 1, 0), row(9, 2, 2)
+        ]
+        let route: [Int32] = [4, 1, 2, 3, 5, 6, 7, 8, 9]
+        let snapshot = DayTopics(roadmap: route, records: records, today: 20261210)
+        XCTAssertEqual(MemoryScope.reinforce.topics(in: snapshot), [2, 5, 3, 4, 1, 7, 6])
+        XCTAssertTrue(MemoryScope.overdue.topics(in: snapshot).isEmpty)
+        XCTAssertEqual(snapshot.due, route)
     }
 
     func testMemoryPagesClampAndMediaLinksUseHTTPS() {

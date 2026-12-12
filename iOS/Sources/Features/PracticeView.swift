@@ -193,6 +193,18 @@ struct PracticeView: View {
     }
 
     @ViewBuilder
+    private func stageTitle(_ round: StudyRound) -> some View {
+        if let title = round.stageTitle {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(theme.accent)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("practice.stage")
+        }
+    }
+
+    @ViewBuilder
     private func header(_ round: StudyRound) -> some View {
         let completed = round.progressCompleted
         let percent = Int((Double(completed) / Double(max(1, round.progressTotal))) * 100)
@@ -216,7 +228,8 @@ struct PracticeView: View {
                 }
                 .frame(maxWidth: 110)
                 .accessibilityElement(children: .combine)
-                Spacer()
+                Spacer(minLength: 0)
+                stageTitle(round)
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
         } else {
@@ -235,10 +248,12 @@ struct PracticeView: View {
                     Text("\(round.mode.title) · \(round.wordIDs.count) 词")
                         .font(.headline)
                     Spacer()
-                    Text("当前进度：\(percent)%")
+                    stageTitle(round)
+                    Text("\(percent)%")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .accessibilityLabel("本组进度 \(percent)%")
                 }
                 ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
                     .tint(theme.accent)

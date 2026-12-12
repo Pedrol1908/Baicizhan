@@ -77,6 +77,33 @@ final class MemoryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["library.switch"].exists)
     }
 
+    func testProgressOpensBookDetailsWithoutASwitchAction() {
+        let app = openHome()
+        app.tabBars.buttons["进度"].tap()
+        let other = app.buttons["progress.book.8"]
+        XCTAssertTrue(other.waitForExistence(timeout: 8))
+        capture(app, name: "book-progress")
+        other.tap()
+        XCTAssertTrue(app.buttons["library.preview"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["library.switch"].exists)
+        XCTAssertFalse(app.buttons["library.records"].exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["progress.book.7"].tap()
+        let records = app.buttons["library.records"]
+        XCTAssertTrue(records.waitForExistence(timeout: 6))
+        records.tap()
+        let filter = app.descendants(matching: .any).matching(identifier: "memory.scope").firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 6))
+        filter.tap()
+        let overdue = app.buttons["已逾期"]
+        XCTAssertTrue(overdue.waitForExistence(timeout: 5))
+        overdue.tap()
+        XCTAssertTrue(app.buttons["memory.word.1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["memory.word.2"].exists)
+        XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 6))
+        capture(app, name: "memory-overdue")
+    }
+
     func testMemoryFiltersAndPaging() {
         let app = openHome()
         let history = app.buttons["memory.history"]

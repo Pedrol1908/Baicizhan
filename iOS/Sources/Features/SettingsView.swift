@@ -38,6 +38,14 @@ struct SettingsView: View {
                         set: { store.setReviewSpelling($0) }
                     ))
                 }
+                Section {
+                    NavigationLink {
+                        StudyReminderView()
+                    } label: {
+                        Label("每日学习提醒", systemImage: "bell")
+                    }
+                    .accessibilityIdentifier("settings.reminder")
+                }
                 if account.signedIn {
                     Section("账号") {
                         Button("退出此设备的账号登录") { account.signOut() }

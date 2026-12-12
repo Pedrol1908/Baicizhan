@@ -145,9 +145,10 @@ struct LibraryView: View {
     }
 }
 
-private struct OfficialBookDetail: View {
+struct OfficialBookDetail: View {
     let book: OfficialBook
     let account: AccountSession
+    var allowsSwitch = true
     @State private var confirmSwitch = false
     @State private var switching = false
     @State private var switchError: String?
@@ -181,7 +182,7 @@ private struct OfficialBookDetail: View {
                     }
                     .accessibilityIdentifier("library.records")
                 }
-            } else {
+            } else if allowsSwitch {
                 Section {
                     if switching {
                         ProgressView("正在核对在学词书…")
@@ -231,7 +232,7 @@ private struct OfficialBookDetail: View {
         }
         .alert("切换到《\(book.name)》？", isPresented: $confirmSwitch) {
             Button("确认切换") {
-                guard !switching, !current else { return }
+                guard allowsSwitch, !switching, !current else { return }
                 switching = true
                 switchError = nil
                 Task {

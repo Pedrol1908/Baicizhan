@@ -49,7 +49,9 @@ struct SimulatorStudyAccount: StudyAccountClient {
             let progress: PlanValue = .fields([1: .number(1), 2: .number(0), 4: .list([])])
             return .fields([4: .list([.fields([1: info, 2: progress, 3: .number(6)])])])
         case .plans:
-            return .fields([3: .list([.fields([1: .number(7), 2: .number(11), 4: .number(10)])])])
+            let active: PlanValue = .fields([1: .number(7), 2: .number(11), 4: .number(10)])
+            let other: PlanValue = .fields([1: .number(8), 2: .number(3), 4: .number(10)])
+            return .fields([3: .list([active, other])])
         case .booksInfo:
             let other: PlanValue = .fields([1: .number(8), 2: text("六级词汇 · 测试数据"), 3: .number(12)])
             return .fields([1: .list([info, other])])

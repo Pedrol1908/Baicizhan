@@ -5,6 +5,7 @@ import Foundation
 enum MemoryScope: String, CaseIterable, Identifiable {
     case all = "全部"
     case studied = "今日学过"
+    case overdue = "已逾期"
     case reinforce = "待巩固"
     case familiar = "已熟识"
     case removed = "已斩"
@@ -15,7 +16,8 @@ enum MemoryScope: String, CaseIterable, Identifiable {
         switch self {
         case .all: "有学习记录的词排在前面。"
         case .studied: "上次学习日期为今天的新学和复习词。"
-        case .reinforce: "账号记录中作答次数多于答对次数的词，可能包含借助提示的作答。"
+        case .overdue: "账号中今天之前到期、今天还没复习的词。最早到期的排在前面。"
+        case .reinforce: "按账号记录的答对比例从低到高排列。未计入答对的作答也可能用过提示。"
         case .familiar: "记忆半衰期达到 100 天的未斩词。"
         case .removed: "账号在这本词书中标记为已斩的词。"
         }
@@ -26,17 +28,28 @@ enum MemoryScope: String, CaseIterable, Identifiable {
         if self == .all {
             return selection.roadmap.filter { records[$0] != nil } + selection.roadmap.filter { records[$0] == nil }
         }
+        if self == .overdue { return Array(selection.due.prefix(selection.overdueCount)) }
+        if self == .reinforce {
+            // Compare exact ratios from nonnegative 32-bit counters. Stable ties
+            // retain roadmap order when both the ratio and sample size match.
+            let scores = selection.roadmap.compactMap { topic -> (id: Int32, hits: Int64, total: Int64)? in
+                guard let row = records[topic], !row.removed, row.stage > 0,
+                      let hits = row.correct, let total = row.attempts, hits < total else { return nil }
+                return (topic, Int64(hits), Int64(total))
+            }
+            return scores.sorted { a, b in
+                let left = a.hits * b.total, right = b.hits * a.total
+                return left == right ? a.total > b.total : left < right
+            }.map(\.id)
+        }
         return selection.roadmap.filter { topic in
             guard let record = records[topic] else { return false }
             if self == .removed { return record.removed }
             guard !record.removed, record.stage > 0 else { return false }
             switch self {
             case .studied: return record.lastStudyDay == selection.today
-            case .reinforce:
-                guard let attempts = record.attempts, let correct = record.correct else { return false }
-                return attempts > correct
             case .familiar: return record.interval >= 100
-            case .all, .removed: return false
+            case .all, .removed, .overdue, .reinforce: return false
             }
         }
     }

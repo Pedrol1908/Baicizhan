@@ -11,6 +11,27 @@ extension XCTestCase {
 
 @MainActor
 final class EntryUITests: XCTestCase {
+    func testReminderDefaultsToOffAndDoesNotPromptOnEntry() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let settings = app.tabBars.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let reminder = app.buttons["settings.reminder"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        if !reminder.isHittable { app.swipeUp() }
+        reminder.tap()
+        let enable = app.buttons["reminder.save"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 8))
+        XCTAssertEqual(enable.label, "开启每日提醒")
+        XCTAssertTrue(enable.isEnabled)
+        XCTAssertFalse(app.buttons["reminder.disable"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        capture(app, name: "study-reminder")
+    }
+
     func testLoginFormAndNewLearningEntry() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

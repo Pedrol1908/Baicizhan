@@ -15,11 +15,16 @@ struct ProgressHistoryView: View {
                             }
                             ForEach(entries) { entry in
                                 let book = account.officialBooks.first { $0.id == entry.id }
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(book?.name ?? "词书 #\(entry.id)").font(.headline)
-                                    BookProgressDetail(entry: entry, total: book?.totalWords)
+                                if let book {
+                                    NavigationLink {
+                                        OfficialBookDetail(book: book, account: account, allowsSwitch: false)
+                                    } label: {
+                                        progressRow(entry, book: book)
+                                    }
+                                    .accessibilityIdentifier("progress.book.\(entry.id)")
+                                } else {
+                                    progressRow(entry, book: nil)
                                 }
-                                .padding(.vertical, 3)
                             }
                         } else if account.progressUnavailable {
                             Button("读取账号词书进度失败，点此重试") { Task { await account.refreshBooks() } }
@@ -67,6 +72,14 @@ struct ProgressHistoryView: View {
             .refreshable { await account.refreshBooks() }
             .navigationTitle("进度")
         }
+    }
+
+    private func progressRow(_ entry: AccountBookProgress, book: OfficialBook?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(book?.name ?? "词书 #\(entry.id)").font(.headline)
+            BookProgressDetail(entry: entry, total: book?.totalWords)
+        }
+        .padding(.vertical, 3)
     }
 
     private func receiptRow(_ receipt: StudyReceipt) -> some View {
