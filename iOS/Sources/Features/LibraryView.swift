@@ -10,8 +10,6 @@ struct LibraryView: View {
     @State private var selectedWord: VocabularyWord?
     @State private var importReport: ImportReport?
     @State private var importing = false
-    @State private var loadingBookID: Int32?
-    @State private var officialMessage: String?
 
     private var matches: [VocabularyWord] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,28 +36,27 @@ struct LibraryView: View {
                         if account.progressUnavailable {
                             Button("账号进度读取失败，点此重试") { Task { await account.refreshBooks() } }
                         }
-                        ForEach(account.officialBooks) { book in
-                            Button {
-                                Task { await loadOfficialBook(book) }
+                        let books = OfficialBook.search(account.officialBooks, query: query,
+                                                        current: account.plan?.bookId, shelf: account.bookProgress)
+                        if books.isEmpty { Text("没有匹配的在线词书").foregroundStyle(.secondary) }
+                        ForEach(books) { book in
+                            NavigationLink {
+                                OfficialBookDetail(book: book, account: account)
                             } label: {
                                 HStack {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(book.name).font(.headline).foregroundStyle(.primary)
-                                        BookProgressDetail(entry: account.bookProgress?.first { $0.id == book.id }, total: book.totalWords)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(book.name).font(.headline)
+                                        BookProgressDetail(entry: account.bookProgress?.first { $0.id == book.id },
+                                                           total: book.totalWords)
                                     }
                                     Spacer()
-                                    if loadingBookID == book.id {
-                                        ProgressView()
-                                    } else if account.plan?.bookId == book.id {
-                                        Text("当前").font(.caption).foregroundStyle(StudyTheme.accent)
+                                    if account.plan?.bookId == book.id {
+                                        Text("在学").font(.caption).foregroundStyle(Color.accentColor)
                                     }
                                 }
                             }
-                            .disabled(loadingBookID != nil)
+                            .accessibilityIdentifier("library.book.\(book.id)")
                         }
-                    }
-                    if let officialMessage {
-                        Text(officialMessage).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section("本机词库") {
@@ -92,7 +89,7 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("词库")
-            .searchable(text: $query, prompt: "搜索单词或释义")
+            .searchable(text: $query, prompt: Text(account.signedIn ? "搜索词书、单词或释义" : "搜索单词或释义"))
             .refreshable { await account.refreshBooks() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -129,22 +126,125 @@ struct LibraryView: View {
                 }
             }
             .sheet(item: $selectedWord) { word in
-                WordCard(word: word, record: store.state.progress[word.id], pronunciationEnabled: store.state.autoPronounce)
+                if let key = word.bookTopic, account.plan?.bookId == key.book,
+                   account.plan?.selection.records[key.topic] != nil {
+                    NavigationStack {
+                        WordMemoryDetail(account: account, bookID: key.book, meta: nil, topic: key.topic)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("完成") { selectedWord = nil }
+                                }
+                            }
+                    }
+                } else {
+                    WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
+                             pronunciationEnabled: store.state.autoPronounce)
+                }
             }
         }
     }
+}
 
-    private func loadOfficialBook(_ book: OfficialBook) async {
-        guard loadingBookID == nil else { return }
-        loadingBookID = book.id
-        defer { loadingBookID = nil }
-        if account.plan?.bookId != book.id {
-            guard await account.selectOfficialBook(book) else {
-                officialMessage = "切换词书失败，请稍后重试。"
-                return
+private struct OfficialBookDetail: View {
+    let book: OfficialBook
+    let account: AccountSession
+    @State private var confirmSwitch = false
+    @State private var switching = false
+    @State private var switchError: String?
+    @State private var sample: [VocabularyWord]?
+    @State private var sampleError = false
+    @State private var request = 0
+
+    private var current: Bool { account.plan?.bookId == book.id }
+    private var entry: AccountBookProgress? { account.bookProgress?.first { $0.id == book.id } }
+
+    var body: some View {
+        List {
+            Section {
+                Text(book.name).font(.title2.bold())
+                BookProgressDetail(entry: entry, total: book.totalWords)
+                if let remaining = entry?.remaining(total: book.totalWords) {
+                    LabeledContent("剩余未学", value: "\(remaining) 词")
+                }
+                if let description = book.desc, !description.isEmpty {
+                    Text(description).font(.subheadline).foregroundStyle(.secondary)
+                }
+            } footer: {
+                if let read = account.booksReadAt {
+                    Text("账号进度读取于 \(read.formatted(date: .abbreviated, time: .shortened))")
+                }
+            }
+            if current {
+                Section {
+                    NavigationLink("查看逐词记录") {
+                        MemoryWordsView(account: account, bookID: book.id)
+                    }
+                    .accessibilityIdentifier("library.records")
+                }
+            } else {
+                Section {
+                    if switching {
+                        ProgressView("正在核对在学词书…")
+                    } else if !account.planIsCurrent {
+                        Button("刷新账号计划") { Task { await account.refresh() } }
+                            .disabled(account.busy)
+                    } else {
+                        Button("切换为在学词书") { confirmSwitch = true }
+                            .accessibilityIdentifier("library.switch")
+                            .disabled(account.busy)
+                    }
+                    if let switchError { Text(switchError).font(.footnote).foregroundStyle(.secondary) }
+                } footer: {
+                    Text("查看词书和预览单词不会更改账号计划。")
+                }
+            }
+            Section("词书预览") {
+                if let sample {
+                    if sample.isEmpty { Text("这本词书暂无可预览的词条。").foregroundStyle(.secondary) }
+                    ForEach(sample) { word in
+                        LabeledContent(word.text, value: word.studyMeaning)
+                            .accessibilityIdentifier("library.sample.\(word.topicID ?? 0)")
+                    }
+                } else if request == 0 || sampleError {
+                    Button(sampleError ? "读取失败，点此重试" : "预览前 10 个词") { request += 1 }
+                        .accessibilityIdentifier("library.preview")
+                } else {
+                    ProgressView("读取官方词条…")
+                }
             }
         }
-        officialMessage = "已切换到《\(book.name)》，回到「今天」即可按官方词书学习。"
+        .navigationTitle("词书详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: request) {
+            guard request > 0, sample == nil else { return }
+            sampleError = false
+            do {
+                let result = try await account.previewWords(for: book)
+                try Task.checkCancellation()
+                sample = result
+            } catch { if !Task.isCancelled { sampleError = true } }
+        }
+        .refreshable {
+            async let books: Void = account.refreshBooks()
+            await account.refresh()
+            await books
+        }
+        .confirmationDialog("切换到《\(book.name)》？", isPresented: $confirmSwitch, titleVisibility: .visible) {
+            Button("确认切换") {
+                guard !switching, !current else { return }
+                switching = true
+                switchError = nil
+                Task {
+                    defer { switching = false }
+                    if !(await account.selectOfficialBook(book)) {
+                        switchError = account.message ?? "尚未确认切换结果，请下拉刷新。"
+                    }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将更新百词斩账号的在学词书。切换请求包含每日新学 \(max(1, account.plan?.book?.dailyNew ?? 10)) 词、复习 30 词。")
+        }
     }
 }
 

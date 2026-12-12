@@ -11,7 +11,7 @@ permissions:
 jobs:
   ipa:
     runs-on: macos-26
-    timeout-minutes: 24
+    timeout-minutes: 36
     defaults:
       run:
         working-directory: iOS
@@ -26,7 +26,7 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Run simulator unit tests
+      - name: Boot iPhone simulator
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((d["udid"] for k, ds in devices.items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")), ""))')
@@ -34,7 +34,12 @@ jobs:
             echo "An iPhone simulator is required for these tests."
             exit 1
           fi
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$UDID" -b
+
+      - name: Run unit and interface tests
+        run: |
+          set -o pipefail
           xcodebuild test \
             -project VocabularyPractice.xcodeproj \
             -scheme VocabularyPractice \
@@ -43,7 +48,7 @@ jobs:
             -resultBundlePath PracticeTests.xcresult \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build-test.log | tail -140
+            2>&1 | tee build-test.log | awk '/Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
 
       - name: Publish test log tail
         if: always()
@@ -72,7 +77,7 @@ jobs:
                   filename = obj.get("exportedFileName")
                   if filename:
                       for value in obj.values():
-                          match = re.search(r"preview-(listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          match = re.search(r"preview-(memory-after-tap|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
                           if match:
                               shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
                               break

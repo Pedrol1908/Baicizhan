@@ -50,10 +50,12 @@ struct SimulatorStudyAccount: StudyAccountClient {
             return .fields([4: .list([.fields([1: info, 2: progress, 3: .number(6)])])])
         case .plans:
             return .fields([3: .list([.fields([1: .number(7), 2: .number(11), 4: .number(10)])])])
-        case .booksInfo: return .fields([1: .list([info])])
+        case .booksInfo:
+            let other: PlanValue = .fields([1: .number(8), 2: text("六级词汇 · 测试数据"), 3: .number(12)])
+            return .fields([1: .list([info, other])])
         case .sync(7):
             return .fields([3: .number(3), 5: .number(Int64(today.timeIntervalSince1970 * 1000)), 6: .number(7)])
-        case .roadmap(7), .roadmapElements(7): return .fields([1: .list(ids)])
+        case .roadmap(7), .roadmapElements(7), .roadmapElements(8): return .fields([1: .list(ids)])
         case .records(7):
             let due: [Int64] = [20261209, 20261210, 20261211, 20261211, 20261212, 20261214,
                                 20261215, 20261215, 20261217, 20261208, 20270320]

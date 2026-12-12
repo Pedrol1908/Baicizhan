@@ -47,6 +47,29 @@ final class AccountPlanTests: XCTestCase {
         XCTAssertNil(updated.first { $0.id == 77 })
     }
 
+    func testBookSearchPrioritizesCurrentAndShelfAndPreservesMissingCounts() {
+        func book(_ id: Int32, _ title: String) -> OfficialBook {
+            OfficialBook(id: id, name: title, totalWords: 100, groupCount: 0, bookFlag: 0,
+                         image: nil, desc: nil)
+        }
+        let books = [book(1, "大学英语四级核心词汇"), book(2, "CET-6"), book(3, "英语4级词汇"),
+                     book(4, "高中词汇"), book(5, "大学英语六级阅读")]
+        let shelf = [AccountBookProgress(id: 5, learned: 10), AccountBookProgress(id: 3, learned: 0)]
+        func search(_ query: String) -> [Int32] {
+            OfficialBook.search(books, query: query, current: 2, shelf: shelf).map(\.id)
+        }
+        XCTAssertEqual(search(""), [2, 3, 5, 1, 4])
+        XCTAssertEqual(search("六级"), [2, 5])
+        XCTAssertEqual(search(" ＣＥＴ-４ "), [3, 1])
+        XCTAssertEqual(search("高中"), [4])
+        XCTAssertEqual(search("阅读"), [5])
+        XCTAssertEqual(shelf[1].remaining(total: 100), 100)
+        XCTAssertEqual(shelf[0].remaining(total: 10), 0)
+        XCTAssertNil(shelf[0].remaining(total: 8))
+        XCTAssertNil(shelf[0].remaining(total: nil))
+        XCTAssertNil(AccountBookProgress(id: 7, learned: nil).remaining(total: 100))
+    }
+
     func testOfficialMetadataPagesDeduplicateAndRestoreRoadmapOrder() async throws {
         let book = OfficialBook(id: 1, name: "示例", totalWords: 13, groupCount: 0,
                                 bookFlag: 0, image: nil, desc: nil)

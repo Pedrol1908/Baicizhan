@@ -32,7 +32,18 @@ struct MemoryHomeCard: View {
                                 .symbol(by: .value("阶段", band.id))
                         }
                     }
-                    .chartXAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
+                    .chartXScale(range: .plotDimension(startPadding: 16, endPadding: 16))
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                            AxisGridLine()
+                            AxisValueLabel {
+                                if let date = value.as(Date.self) {
+                                    Text(date, format: .dateTime.month(.twoDigits).day(.twoDigits))
+                                        .fixedSize()
+                                }
+                            }
+                        }
+                    }
                     .frame(height: 130)
                     if let last = points.last {
                         Text("\(last.date.formatted(.dateTime.month().day())) · 已熟识 \(last.range100) 词")
@@ -99,17 +110,21 @@ struct ReviewCalendarCard: View {
             NavigationLink {
                 MemoryWordsView(account: account, bookID: plan.bookId, filter: .due, startReview: startReview)
             } label: {
-                HStack {
-                    Label("今日到期词", systemImage: "calendar.badge.clock").font(.headline)
-                    Spacer()
-                    Text("\(schedule.today.topics.count) 词").monospacedDigit()
-                    Image(systemName: "chevron.right").font(.caption)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label("今日到期词", systemImage: "calendar.badge.clock").font(.headline)
+                        Spacer()
+                        Text("\(schedule.today.topics.count) 词").monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    if schedule.overdueCount > 0 {
+                        Text("含 \(schedule.overdueCount) 个逾期词").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
             }
             .accessibilityIdentifier("memory.due")
-            if schedule.overdueCount > 0 {
-                Text("含 \(schedule.overdueCount) 个逾期词").font(.caption).foregroundStyle(.secondary)
-            }
             Divider()
             HStack {
                 Text("未来 7 天复习日历").font(.headline)
@@ -129,6 +144,7 @@ struct ReviewCalendarCard: View {
                         .monospacedDigit()
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(.rect)
                     }
                     .accessibilityLabel("\(day.label)，预计 \(day.topics.count) 个词")
                     .accessibilityIdentifier("memory.day.\(day.id)")
@@ -319,7 +335,7 @@ struct MemoryWordsView: View {
     private struct WordPageKey: Equatable { let topics: [Int32]; let retry: Int }
 }
 
-private struct WordMemoryDetail: View {
+struct WordMemoryDetail: View {
     let account: AccountSession
     let bookID: Int32
     let meta: OfficialWordMeta?

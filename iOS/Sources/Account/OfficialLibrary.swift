@@ -8,12 +8,43 @@ struct OfficialBook: Identifiable, Equatable, Sendable {
     let bookFlag: Int
     let image: String?
     let desc: String?
+
+    /// Allow the English and Chinese names of the two exams to find the same books.
+    private static func searchKey(_ text: String) -> String {
+        let normalized = text.folding(options: [.caseInsensitive, .widthInsensitive],
+                                      locale: Locale(identifier: "en_US_POSIX"))
+        let compact = normalized.filter { !$0.isWhitespace && !"-–_".contains($0) }
+        return compact.replacingOccurrences(of: "cet4", with: "四级")
+            .replacingOccurrences(of: "cet6", with: "六级")
+            .replacingOccurrences(of: "英语4级", with: "英语四级")
+            .replacingOccurrences(of: "英语6级", with: "英语六级")
+    }
+
+    static func search(_ books: [Self], query: String, current: Int32?, shelf: [AccountBookProgress]?) -> [Self] {
+        let keyword = searchKey(query)
+        let ids = Set((shelf ?? []).map(\.id))
+        var active: [Self] = []
+        var saved: [Self] = []
+        var others: [Self] = []
+        for book in books {
+            if !keyword.isEmpty && !searchKey(book.name).contains(keyword) { continue }
+            if book.id == current { active.append(book) }
+            else if ids.contains(book.id) { saved.append(book) }
+            else { others.append(book) }
+        }
+        return active + saved + others
+    }
 }
 
 /// One entry of UserPlansBundle.library, keyed by SelectBookPlanInfo.book_id.
 struct AccountBookProgress: Identifiable, Equatable, Sendable {
     let id: Int32
     let learned: Int?
+
+    func remaining(total: Int?) -> Int? {
+        guard let total, let learned, learned >= 0, total >= learned else { return nil }
+        return total - learned
+    }
 }
 
 struct OfficialRoadmapTopic: Equatable, Sendable {

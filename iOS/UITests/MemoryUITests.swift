@@ -27,7 +27,12 @@ final class MemoryUITests: XCTestCase {
         capture(app, name: "memory-calendar")
         due.tap()
         let word = app.buttons["memory.word.1"]
-        XCTAssertTrue(word.waitForExistence(timeout: 8))
+        let opened = word.waitForExistence(timeout: 8)
+        if !opened {
+            capture(app, name: "memory-after-tap")
+            print(app.debugDescription.prefix(6000))
+        }
+        XCTAssertTrue(opened)
         XCTAssertTrue(app.buttons["memory.startReview"].exists)
         XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 5))
         capture(app, name: "memory-due")
@@ -44,6 +49,29 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["memory.word.3"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["memory.startReview"].exists)
         XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 5))
+    }
+
+    func testBookPreviewDoesNotSwitchStudyPlan() {
+        let app = openHome()
+        app.tabBars.buttons["词库"].tap()
+        let other = app.buttons["library.book.8"]
+        XCTAssertTrue(other.waitForExistence(timeout: 6))
+        other.tap()
+        let preview = app.buttons["library.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        preview.tap()
+        let sample = app.descendants(matching: .any).matching(identifier: "library.sample.1").firstMatch
+        XCTAssertTrue(sample.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["library.switch"].exists)
+        capture(app, name: "book-preview")
+        app.buttons["library.switch"].tap()
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["library.book.7"].tap()
+        XCTAssertTrue(app.buttons["library.records"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["library.switch"].exists)
     }
 
     func testMemoryFiltersAndPaging() {

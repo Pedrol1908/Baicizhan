@@ -253,9 +253,27 @@ final class AccountSession {
         return try await service.words(for: book)
     }
 
+    /// Preview is deliberately read-only and loads at most one metadata page.
+    func previewWords(for book: OfficialBook) async throws -> [VocabularyWord] {
+        guard let owner = profileStore, signedIn, officialBooks.contains(where: { $0.id == book.id }) else {
+            throw PlanError.changed
+        }
+        let service = OfficialLibraryService(read: client.read)
+        let route = try await service.roadmap(bookID: book.id)
+        try Task.checkCancellation()
+        guard profileStore === owner else { throw PlanError.changed }
+        let page = try await service.wordMeta(Array(route.prefix(10)))
+        try Task.checkCancellation()
+        guard profileStore === owner else { throw PlanError.changed }
+        if !route.isEmpty && page.isEmpty { throw PlanError.invalidData }
+        return page.map { $0.wordCard() }
+    }
+
     /// Switches the account's current book through UserStudyApiService.select_book.
     func selectOfficialBook(_ book: OfficialBook) async -> Bool {
-        guard signedIn, !busy else { return false }
+        guard signedIn, !busy, let owner = profileStore, planIsCurrent,
+              officialBooks.contains(where: { $0.id == book.id }) else { return false }
+        if plan?.bookId == book.id { return true }
         busy = true
         defer { busy = false }
         do {
@@ -264,6 +282,7 @@ final class AccountSession {
                 book: book.id, dailyPlanCount: Int32(daily), reviewPlanCount: 30,
                 mode: -1, groupCount: 0
             ))
+            guard profileStore === owner else { return false }
             roadmapCache.removeAll()
             refreshedPlan = false
             async let books: Void = refreshBooks(afterWrite: true)
@@ -271,7 +290,21 @@ final class AccountSession {
             await books
             return planIsCurrent && plan?.bookId == book.id
         } catch {
-            show(error)
+            guard profileStore === owner else { return false }
+            if (error as? PlanError) == .expired {
+                clearAccount()
+                show(error)
+                return false
+            }
+            // If the reply was lost, first check which book the account is using.
+            refreshedPlan = false
+            await loadPlan()
+            guard profileStore === owner else { return false }
+            if planIsCurrent && plan?.bookId == book.id {
+                await refreshBooks(afterWrite: true)
+                return profileStore === owner
+            }
+            if message == nil { show(error) }
             return false
         }
     }
