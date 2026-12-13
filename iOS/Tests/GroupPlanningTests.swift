@@ -87,6 +87,57 @@ final class GroupPlanningTests: XCTestCase {
         XCTAssertNil(finished.nextReviewGroup(at: finished.readAt))
     }
 
+    func testOverdueBacklogKeepsFullCountThroughTheLastPartialGroup() async throws {
+        // Put today's words first on the roadmap. Dates must still take precedence.
+        let route = Array(1000...1123) + Array(1...999)
+        for finished in [0, 990, 1000, 1120, 1122] {
+            var rows = (1...1122).map { id -> AccountTopicRecord in
+                if id <= finished { return record(id, last: Int(today), due: 20240305) }
+                return record(id, due: id <= 999 ? 20240229 : Int(today))
+            }
+            rows.append(record(1123, due: 20240302))
+            let plan = try await snapshot(rows, roadmap: route, size: 10, daily: 10, completed: 0, target: 1)
+            let calendar = ReviewCalendar(plan: plan, at: plan.readAt)
+            let remaining = (1...1122).dropFirst(finished).map { Int32($0) }
+            XCTAssertEqual(plan.book?.review, PlanGroups(done: (finished + 9) / 10, total: 113))
+            XCTAssertEqual(calendar.today.topics, remaining)
+            XCTAssertEqual(calendar.overdueCount, max(0, 999 - finished))
+            XCTAssertEqual(MemoryScope.overdue.topics(in: plan.selection),
+                           Array(remaining.prefix(calendar.overdueCount)))
+            XCTAssertEqual(calendar.upcoming.first?.topics, [1123])
+            let next = plan.nextReviewGroup(at: plan.readAt)
+            if remaining.isEmpty {
+                XCTAssertNil(next)
+            } else {
+                XCTAssertEqual(next?.topics, Array(remaining.prefix(10)))
+            }
+        }
+    }
+
+    func testOverdueOnlyGroupsOnBothSidesOfOneHundred() async throws {
+        for count in [999, 1000, 1001] {
+            let ids = Array(1...count)
+            let plan = try await snapshot(ids.map { record($0, due: 20240229) }, roadmap: ids,
+                                          size: 10, daily: 10, completed: 0, target: 1)
+            let book = try XCTUnwrap(plan.book)
+            XCTAssertEqual(book.review, PlanGroups(done: 0, total: count > 1000 ? 101 : 100))
+            XCTAssertEqual(plan.selection.overdueCount, count)
+            XCTAssertEqual(plan.nextReviewGroup(at: plan.readAt)?.topics.count, 10)
+        }
+    }
+
+    func testDueWordsRemainAvailableWithoutADisplayCounterOnTheSameDay() async throws {
+        let plan = try await snapshot([record(1, due: 20240229)], roadmap: [1], size: 10,
+                                      daily: 10, completed: 0, target: 1)
+        let book = try XCTUnwrap(plan.book)
+        let noCounter = AccountBook(title: book.title, dailyNew: book.dailyNew, groupSize: book.groupSize,
+                                    learning: nil, review: nil, studyDay: book.studyDay)
+        let single = AccountPlan(book: noCounter, readAt: plan.readAt, bookId: plan.bookId, topics: [1],
+                                 records: [record(1, due: 20240229)], studyTimeZone: plan.studyTimeZone)
+        XCTAssertEqual(single.nextReviewGroup(at: plan.readAt)?.topics, [1])
+        XCTAssertNil(single.nextReviewGroup(at: plan.readAt.addingTimeInterval(86_400)))
+    }
+
     func testRoundedReviewCountStillAllowsActualRemainingDueWords() async throws {
         let partial = try await snapshot([record(1, last: Int(today)), record(2)], roadmap: [1, 2],
                                          size: 10, daily: 10, completed: 0, target: 1)

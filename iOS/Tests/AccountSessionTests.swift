@@ -14,6 +14,16 @@ private actor StudyAccountFixture: StudyAccountClient {
     private var active: PlanValue?
     private var learningDone: Int64 = 0
     private var updates: [Int32: PlanValue] = [:]
+    private var backlog = false
+    func useLargeReviewBacklog() { backlog = true }
+
+    func publishExistingReview(_ topics: [Int32]) {
+        let rows: [PlanValue] = topics.map { id in
+            .fields([1: .number(Int64(id)), 2: .number(2), 3: .number(20261207)])
+        }
+        active = .fields([1: .binary(Data("existing-review".utf8)), 2: .number(0), 3: .number(3),
+                          4: .list(rows), 5: .number(3), 6: .number(20261210)])
+    }
     private var slow = false
     private var expire = false
     enum MediaFailure: Equatable, Sendable { case timeout, limited, unavailable, missing, expired, cancelled }
@@ -30,7 +40,7 @@ private actor StudyAccountFixture: StudyAccountClient {
 
     private func info(_ id: Int32) -> PlanValue {
         let name = id == 7 ? "大学英语四级" : "大学英语六级"
-        return .fields([1: .number(Int64(id)), 2: .binary(Data(name.utf8)), 3: .number(12), 4: .number(10)])
+        return .fields([1: .number(Int64(id)), 2: .binary(Data(name.utf8)), 3: .number(backlog ? 1122 : 12), 4: .number(10)])
     }
 
     private func oldWord(_ id: Int64, due: Int64) -> PlanValue {
@@ -49,7 +59,7 @@ private actor StudyAccountFixture: StudyAccountClient {
             return .fields([4: .list([.fields([1: info(current), 2: progress, 3: .number(6)])])])
         case .plans:
             let daily: Int64 = mediaFailure == nil ? 1 : 8
-            let entry: PlanValue = .fields([1: .number(Int64(current)), 2: .number(2 + learningDone), 4: .number(daily)])
+            let entry: PlanValue = .fields([1: .number(Int64(current)), 2: .number(backlog ? 1122 : 2 + learningDone), 4: .number(daily)])
             return .fields([3: .list([entry])])
         case .booksInfo: return .fields([1: .list([info(7), info(8)])])
         case .sync:
@@ -58,10 +68,15 @@ private actor StudyAccountFixture: StudyAccountClient {
                             6: .number(Int64(current))])
         case .records:
             var rows = [Int32(2): oldWord(2, due: 20261210), Int32(3): oldWord(3, due: 20261212)]
+            if backlog {
+                for id in 1...1122 {
+                    rows[Int32(id)] = oldWord(Int64(id), due: id <= 999 ? 20261209 : 20261210)
+                }
+            }
             for (key, row) in updates { rows[key] = row }
             return .fields([1: .list(Array(rows.values)), 4: .number(version)])
         case .roadmap, .roadmapElements:
-            return .fields([1: .list((1...12).map { .number(Int64($0)) })])
+            return .fields([1: .list((1...(backlog ? 1122 : 12)).map { .number(Int64($0)) })])
         case .wordMeta(let keys):
             return .list(keys.map { key -> PlanValue in
                 .fields([1: .fields([1: .number(Int64(key.topicID))]),
@@ -194,6 +209,64 @@ final class AccountSessionTests: XCTestCase {
             XCTAssertEqual(extra.map(\.key.topicID), [3])
             let afterExtra = await client.starts
             XCTAssertEqual(afterExtra, 2)
+        }
+    }
+
+    func testPublishedReviewWinsOverLocalOrderWithoutStartingAnotherGroup() async throws {
+        try await withAccount { account, client in
+            await client.useLargeReviewBacklog()
+            let published: [Int32] = [35, 2, 18, 14, 79, 9, 65, 4, 111, 33]
+            await client.publishExistingReview(published)
+            await account.refresh()
+            let store = try XCTUnwrap(account.profileStore)
+            let plan = try XCTUnwrap(account.plan)
+            XCTAssertEqual(Array(plan.selection.due.prefix(10)), (1...10).map { Int32($0) })
+            XCTAssertEqual(plan.nextReviewGroup(at: .now)?.topics, published)
+            let opened = try await account.prepareGroup(.review, expected: plan, store: store)
+            let id = try XCTUnwrap(opened)
+            let round = try XCTUnwrap(store.state.round)
+            XCTAssertEqual(round.nativeRound?.id, "existing-review")
+            XCTAssertEqual(round.topics, published)
+            let visible = round.prompts.prefix(10).compactMap { store.state.word(withID: $0.wordID, in: id)?.topicID }
+            XCTAssertEqual(visible, published)
+            let starts = await client.starts
+            let finishes = await client.finishes
+            XCTAssertEqual(starts, 0)
+            XCTAssertEqual(finishes, 0)
+        }
+    }
+
+    func testOpeningAndSettlingAnOverdueGroupAboveOneHundredGroups() async throws {
+        try await withAccount { account, client in
+            await client.useLargeReviewBacklog()
+            await account.refresh()
+            let store = try XCTUnwrap(account.profileStore)
+            let plan = try XCTUnwrap(account.plan)
+            XCTAssertEqual(plan.book?.review, PlanGroups(done: 0, total: 113))
+            XCTAssertEqual(plan.selection.overdueCount, 999)
+            let opened = try await account.prepareGroup(.review, expected: plan, store: store)
+            let id = try XCTUnwrap(opened)
+            XCTAssertEqual(store.state.round?.topics, (1...10).map { Int32($0) })
+            for _ in 0..<20 {
+                guard let prompt = store.state.round?.current else { break }
+                let word = try XCTUnwrap(store.state.word(withID: prompt.wordID, in: id))
+                let english = prompt.kind == .spelling || prompt.kind.selectsEnglish
+                store.answer(english ? word.text : word.meaning, roundID: id)
+                store.advance(roundID: id)
+            }
+            let receipt = try XCTUnwrap(store.state.receipts.last)
+            let synced = await account.sync(receipt, store: store)
+            XCTAssertTrue(synced, account.syncReport ?? "")
+            let after = try XCTUnwrap(account.plan)
+            XCTAssertEqual(after.book?.review, PlanGroups(done: 1, total: 113))
+            XCTAssertEqual(after.selection.due.count, 1112)
+            XCTAssertEqual(after.selection.overdueCount, 989)
+            XCTAssertEqual(account.nextPracticeGroup(.review, in: store, at: .now)?.topics,
+                           (11...20).map { Int32($0) })
+            let starts = await client.starts
+            let finishes = await client.finishes
+            XCTAssertEqual(starts, 1)
+            XCTAssertEqual(finishes, 1)
         }
     }
 

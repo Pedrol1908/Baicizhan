@@ -54,11 +54,11 @@ extension AccountPlan {
     /// Review older due dates first, retaining roadmap order within a date.
     func nextReviewGroup(at localTime: Date) -> AccountStudyGroup? {
         if let published = publishedGroup(.review, at: localTime) { return published }
-        guard let book, bookId != 0, book.groupSize > 0, book.review != nil,
-              isCurrent(at: localTime) else { return nil }
+        // Availability follows the same due list as the calendar, independently
+        // of the rounded group counter displayed on the home screen.
+        guard let book, bookId > 0, book.groupSize > 0,
+              isCurrent(at: localTime), !selection.due.isEmpty else { return nil }
         let today = studyDayNumber(at: localTime)
-        // Starting an ordinary server round accepts only due words. Future dates are for browsing.
-        guard !selection.due.isEmpty else { return nil }
         return AccountStudyGroup(mode: .review, topics: Array(selection.due.prefix(book.groupSize)),
                                  bookID: bookId, studyDay: Int32(today))
     }

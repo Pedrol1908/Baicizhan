@@ -298,13 +298,13 @@ struct AccountPlanReader {
             throw PlanError.invalidData
         }
         let remaining = topics.remainingNew(dailyNew: dailyNew, completed: completed, size: size)
-        // 官方 u.b 的上界：组数必须在 1...100，超出视为无效，不显示数字。
-        func valid(_ groups: Int) -> Bool { (1...100).contains(groups) }
         let learningTotal = max(completed, min(target, completed + rounded(remaining)))
-        let learning = (remaining > 0 || hasOpenLearning || completed > 0) && valid(learningTotal)
+        let learning = (remaining > 0 || hasOpenLearning || completed > 0) && (1...100).contains(learningTotal)
             ? PlanGroups(done: completed, total: learningTotal) : nil
+        // The review backlog includes every eligible overdue word and can exceed
+        // 100 groups. Only the new-word plan has a configured target.
         let reviewWords = topics.reviewedToday + topics.due.count
-        let review = reviewWords > 0 && valid(rounded(reviewWords))
+        let review = reviewWords > 0
             ? PlanGroups(done: rounded(topics.reviewedToday), total: rounded(reviewWords)) : nil
         return (learning, review)
     }

@@ -363,7 +363,7 @@ struct MemoryWordsView: View {
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 if (isDueList || scope == .overdue), let date = record?.nextReviewDay {
-                    Text(date < today ? "逾期 · 原定 \(date / 10000)年\(date / 100 % 100)月\(date % 100)日" : "今天到期")
+                    Text(verbatim: date < today ? "逾期 · 原定 \(date / 10000)年\(date / 100 % 100)月\(date % 100)日" : "今天到期")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

@@ -2,11 +2,15 @@ import XCTest
 
 @MainActor
 final class MemoryUITests: XCTestCase {
-    private func openHome() -> XCUIApplication {
+    private func openHome(largeBacklog: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["VOCABULARY_UI_TEST_ACCOUNT"] = "read-only"
+        if largeBacklog {
+            app.launchEnvironment["VOCABULARY_UI_TEST_BACKLOG"] = "1"
+            app.launchArguments += ["-study.appearance", "sky"]
+        }
         app.launch()
         XCTAssertTrue(app.staticTexts.matching(identifier: "四级词汇 · 测试数据").firstMatch.waitForExistence(timeout: 15))
         return app
@@ -18,6 +22,28 @@ final class MemoryUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(item.isHittable)
+    }
+
+    func testOverdueBacklogEnablesReviewFromHomeAndDueList() {
+        let app = openHome(largeBacklog: true)
+        let review = app.buttons["practice.start.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        let meter = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '113'")).firstMatch
+        XCTAssertTrue(meter.waitForExistence(timeout: 5))
+        capture(app, name: "backlog-home")
+
+        let due = app.buttons["memory.due"]
+        reveal(due, in: app)
+        XCTAssertTrue(due.label.contains("999"), due.label)
+        capture(app, name: "backlog-calendar")
+        due.tap()
+        let start = app.buttons["memory.startReview"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["memory.word.1"].exists)
+        capture(app, name: "backlog-due")
     }
 
     func testDueWordsCalendarAndDetails() {
@@ -33,6 +59,7 @@ final class MemoryUITests: XCTestCase {
             print(app.debugDescription.prefix(6000))
         }
         XCTAssertTrue(opened)
+        XCTAssertTrue(word.label.contains("2026年12月9日"), word.label)
         XCTAssertTrue(app.buttons["memory.startReview"].exists)
         XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 5))
         capture(app, name: "memory-due")

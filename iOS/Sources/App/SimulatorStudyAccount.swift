@@ -4,6 +4,7 @@ import Foundation
 /// Read-only simulator data for navigation tests. No real session, network or delivery.
 struct SimulatorStudyAccount: StudyAccountClient {
     let hasSession = true
+    private let largeBacklog = ProcessInfo.processInfo.environment["VOCABULARY_UI_TEST_BACKLOG"] == "1"
     func signOut() {}
     func sendCode(to phone: String) async throws { throw PlanError.denied }
     func signIn(phone: String, code: String) async throws { throw PlanError.denied }
@@ -42,14 +43,15 @@ struct SimulatorStudyAccount: StudyAccountClient {
     func read(_ query: PlanQuery) async throws -> PlanValue {
         func text(_ string: String) -> PlanValue { .binary(Data(string.utf8)) }
         let words = Self.words
-        let ids: [PlanValue] = (1...words.count).map { .number(Int64($0)) }
-        let info: PlanValue = .fields([1: .number(7), 2: text(Self.title), 3: .number(12), 4: .number(10)])
+        let count = largeBacklog ? 1422 : words.count
+        let info: PlanValue = .fields([1: .number(7), 2: text(Self.title), 3: .number(Int64(count)), 4: .number(10)])
         switch query {
         case .home:
-            let progress: PlanValue = .fields([1: .number(1), 2: .number(0), 4: .list([])])
+            let progress: PlanValue = .fields([1: .number(largeBacklog ? 30 : 1), 2: .number(0), 4: .list([])])
             return .fields([4: .list([.fields([1: info, 2: progress, 3: .number(6)])])])
         case .plans:
-            let active: PlanValue = .fields([1: .number(7), 2: .number(11), 4: .number(10)])
+            let active: PlanValue = .fields([1: .number(7), 2: .number(largeBacklog ? 1122 : 11),
+                                             4: .number(largeBacklog ? 300 : 10)])
             let other: PlanValue = .fields([1: .number(8), 2: .number(3), 4: .number(10)])
             return .fields([3: .list([active, other])])
         case .booksInfo:
@@ -57,8 +59,16 @@ struct SimulatorStudyAccount: StudyAccountClient {
             return .fields([1: .list([info, other])])
         case .sync(7):
             return .fields([3: .number(3), 5: .number(Int64(today.timeIntervalSince1970 * 1000)), 6: .number(7)])
-        case .roadmap(7), .roadmapElements(7), .roadmapElements(8): return .fields([1: .list(ids)])
+        case .roadmap(7), .roadmapElements(7), .roadmapElements(8):
+            return .fields([1: .list((1...count).map { .number(Int64($0)) })])
         case .records(7):
+            if largeBacklog {
+                let rows: [PlanValue] = (1...1122).map { id in
+                    .fields([1: .number(Int64(id)), 2: .number(50_000), 3: .boolean(false), 4: .number(4),
+                             5: .number(id <= 999 ? 20261209 : 20261210), 6: .number(20261205)])
+                }
+                return .fields([1: .list(rows), 4: .number(3)])
+            }
             let due: [Int64] = [20261209, 20261210, 20261211, 20261211, 20261212, 20261214,
                                 20261215, 20261215, 20261217, 20261208, 20270320]
             let rows = due.enumerated().map { index, day -> PlanValue in
