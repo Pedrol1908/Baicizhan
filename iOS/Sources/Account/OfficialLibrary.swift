@@ -53,6 +53,13 @@ struct OfficialRoadmapTopic: Equatable, Sendable {
     let tagID: Int32
 }
 
+/// The V2 card contains references, not complete definitions or a choose flag.
+struct OfficialSimilarWord: Equatable, Sendable {
+    let topicID: Int32
+    let wordLevelID: Int32
+    let word: String
+}
+
 struct OfficialWordMeta: Equatable, Sendable {
     let key: OfficialRoadmapTopic
     let word: String
@@ -86,6 +93,7 @@ struct OfficialWordResource: Equatable, Sendable {
     let sentence: String?
     let sentenceTranslation: String?
     let sentenceAudioURL: String?
+    var similarWords: [OfficialSimilarWord] = []
 }
 
 extension PlanValue {
@@ -221,13 +229,26 @@ struct OfficialLibraryService {
 
     /// Reads one complete official word card. The result is best-effort: a
     /// word-list page still works when media or a sentence is absent.
-    func resource(for key: OfficialRoadmapTopic) async throws -> OfficialWordResource? {
+    func resource(for key: OfficialRoadmapTopic, fallbackWord: String? = nil) async throws -> OfficialWordResource? {
         let reply = try await read(.topicResource(PlanTopicKey(topicID: key.topicID, wordLevelID: key.wordLevelID, tagID: key.tagID)))
         let root = responseObject(reply)
         let dict = root.optionalField(2)
         let basic = dict?.optionalField(1)
-        let word = basic?.optionalField(2)?.textValue ?? ""
+        if let topic = basic?.optionalField(1)?.int32Value, topic > 0, topic != key.topicID { return nil }
+        let rawWord = basic?.optionalField(2)?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let word = rawWord.isEmpty ? (fallbackWord ?? "") : rawWord
         guard !word.isEmpty else { return nil }
+
+        // TopicResourceV2.similar_words is a sibling of dict and media.
+        var seenIDs: Set<Int32> = [key.topicID]
+        var seenWords = Set([VocabularyWord.normalized(word)])
+        let similarWords = (root.optionalField(5)?.listValue ?? []).compactMap { row -> OfficialSimilarWord? in
+            guard let topic = row.optionalField(1)?.int32Value, topic > 0, !seenIDs.contains(topic),
+                  let name = row.optionalField(3)?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty, seenWords.insert(VocabularyWord.normalized(name)).inserted else { return nil }
+            seenIDs.insert(topic)
+            return OfficialSimilarWord(topicID: topic, wordLevelID: row.optionalField(2)?.int32Value ?? 0, word: name)
+        }
 
         let meanings = dict?.optionalField(2)?.listValue ?? []
         let meaning = meanings.compactMap { row -> String? in
@@ -250,12 +271,13 @@ struct OfficialLibraryService {
                                     media?.optionalField(2)?.textValue)
         return OfficialWordResource(
             topicID: key.topicID, word: word,
-            meaning: meaning.isEmpty ? (basic?.optionalField(8)?.textValue ?? "") : meaning,
+            meaning: meaning,
             phoneticUS: basic?.optionalField(3)?.textValue,
             phoneticUK: basic?.optionalField(4)?.textValue,
             audioUS: Self.mediaURL(audioUS), audioUK: Self.mediaURL(basic?.optionalField(6)?.textValue),
             imageURL: Self.mediaURL(image), sentence: sentenceText,
-            sentenceTranslation: sentenceTranslation, sentenceAudioURL: Self.mediaURL(sentenceAudio)
+            sentenceTranslation: sentenceTranslation, sentenceAudioURL: Self.mediaURL(sentenceAudio),
+            similarWords: similarWords
         )
     }
 

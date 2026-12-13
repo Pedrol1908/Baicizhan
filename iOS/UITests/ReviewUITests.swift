@@ -220,6 +220,31 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testLearningAndReviewHaveIndependentDistractorControls() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        let fixture = Fixture(words: [Word(text: "voyage", meaning: "航行")], progress: [:])
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        app.tabBars.buttons["设置"].tap()
+        let learning = app.segmentedControls["settings.distractors.learning"]
+        let review = app.segmentedControls["settings.distractors.review"]
+        XCTAssertTrue(learning.waitForExistence(timeout: 8))
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        XCTAssertTrue(learning.buttons["易混词"].isSelected)
+        XCTAssertTrue(review.buttons["易混词"].isSelected)
+        review.buttons["随机词"].tap()
+        XCTAssertTrue(review.buttons["随机词"].isSelected)
+        XCTAssertTrue(learning.buttons["易混词"].isSelected)
+        capture(app, name: "distractor-settings")
+        learning.buttons["随机词"].tap()
+        review.buttons["易混词"].tap()
+        XCTAssertTrue(learning.buttons["随机词"].isSelected)
+        XCTAssertTrue(review.buttons["易混词"].isSelected)
+    }
+
+    @MainActor
     func testMissingImageFallsBackAndSettingsAllowSilentThreeStageStudy() throws {
         let word = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.",
                         imageURL: "http://127.0.0.1:1/image.jpg")

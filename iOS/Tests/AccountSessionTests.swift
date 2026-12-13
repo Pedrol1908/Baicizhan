@@ -29,6 +29,8 @@ private actor StudyAccountFixture: StudyAccountClient {
     enum MediaFailure: Equatable, Sendable { case timeout, limited, unavailable, missing, expired, cancelled }
     private var mediaFailure: MediaFailure?
     private(set) var mediaReads = 0
+    private var includeSimilarWords = false
+    func addSimilarWords() { includeSimilarWords = true }
     func simulateMediaFailure(_ value: MediaFailure) { mediaFailure = value }
     private(set) var reads = 0
     private(set) var starts = 0
@@ -93,6 +95,12 @@ private actor StudyAccountFixture: StudyAccountClient {
                 case .expired: throw PlanError.expired
                 case .cancelled: throw CancellationError()
                 }
+            }
+            if includeSimilarWords {
+                let refs = [7, 13, 9].map { id -> PlanValue in
+                    .fields([1: .number(Int64(id)), 2: .number(2), 3: .binary(Data("word\(id)".utf8))])
+                }
+                return .fields([5: .list(refs)])
             }
             return .fields([:])
         case .ownedBooks: return .list([])
@@ -267,6 +275,31 @@ final class AccountSessionTests: XCTestCase {
             let finishes = await client.finishes
             XCTAssertEqual(starts, 1)
             XCTAssertEqual(finishes, 1)
+        }
+    }
+
+    func testReviewUsesCardReferencesWithoutAddingCandidatesToProgressOrSubmissions() async throws {
+        try await withAccount { account, client in
+            await client.addSimilarWords()
+            await account.refresh()
+            let plan = try XCTUnwrap(account.plan)
+            let store = try XCTUnwrap(account.profileStore)
+            let opened = try await account.prepareGroup(.review, expected: plan, store: store)
+            let id = try XCTUnwrap(opened)
+            let round = try XCTUnwrap(store.state.round)
+            XCTAssertEqual(round.topics, [2])
+            XCTAssertEqual(store.state.words.compactMap(\.topicID), [2])
+            XCTAssertEqual(round.current?.distractors.compactMap(\.topic), [7, 13, 9])
+            XCTAssertEqual(Set(try XCTUnwrap(round.current).choices), ["释义2", "释义7", "释义13", "释义9"])
+            XCTAssertEqual(store.state.optionCoverage(for: .review, bookID: plan.bookId)?.withSimilar, 1)
+            XCTAssertNil(store.state.optionCoverage(for: .learning, bookID: plan.bookId))
+            store.answer("释义2", roundID: id)
+            let receipt = try XCTUnwrap(store.advance(roundID: id))
+            XCTAssertEqual(receipt.topics, [2])
+            XCTAssertEqual(receipt.answers?.map(\.topic), [2])
+            XCTAssertEqual(store.state.progress.count, 1)
+            let synced = await account.sync(receipt, store: store)
+            XCTAssertTrue(synced)
         }
     }
 

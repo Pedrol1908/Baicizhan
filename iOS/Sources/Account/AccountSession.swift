@@ -213,7 +213,7 @@ final class AccountSession {
     /// Loads the exact group topics and their complete official cards. This is
     /// intentionally group-sized: asking the server for every topic in a
     /// 3000-word book at once is rejected by the word-list RPC.
-    private func loadGroupWords(for group: AccountStudyGroup) async throws -> [VocabularyWord] {
+    private func loadGroupWords(for group: AccountStudyGroup) async throws -> (words: [VocabularyWord], options: StudyOptionPool) {
         guard let owner = profileStore, plan?.bookId == group.bookID else { throw PlanError.changed }
         let service = OfficialLibraryService(read: client.read)
         var keys = roadmapCache[group.bookID]
@@ -235,14 +235,15 @@ final class AccountSession {
         guard selectedKeys.allSatisfy({ metaByTopic[$0.topicID] != nil }) else { throw PlanError.invalidData }
 
         var result: [VocabularyWord] = []
+        var similar: [Int32: [OfficialSimilarWord]] = [:]
         var mediaUnavailable = false
         for key in selectedKeys {
             try Task.checkCancellation()
-            guard profileStore === owner else { throw PlanError.changed }
+            guard profileStore === owner, let item = metaByTopic[key.topicID] else { throw PlanError.changed }
             var resource: OfficialWordResource?
             if !mediaUnavailable {
                 do {
-                    resource = try await service.resource(for: key)
+                    resource = try await service.resource(for: key, fallbackWord: item.word)
                 } catch let problem as PlanError {
                     switch problem {
                     case .expired, .changed, .denied:
@@ -265,10 +266,17 @@ final class AccountSession {
                     try Task.checkCancellation()
                 }
             }
-            guard let item = metaByTopic[key.topicID] else { throw PlanError.invalidData }
+            if let resource, !resource.similarWords.isEmpty { similar[key.topicID] = resource.similarWords }
             result.append(item.wordCard(resource: resource))
         }
-        return result
+        guard profileStore === owner, plan?.bookId == group.bookID else { throw PlanError.changed }
+        let options = try await service.studyOptions(
+            for: result, similar: similar, roadmap: keys ?? [],
+            cached: owner.state.words.filter { $0.bookID == group.bookID },
+            style: owner.state.distractorStyle(for: group.mode), allowFetch: !mediaUnavailable
+        )
+        guard profileStore === owner, plan?.bookId == group.bookID else { throw PlanError.changed }
+        return (result, options)
     }
 
     /// Loads the words of one official book from its roadmap and word-list metadata.
@@ -354,10 +362,10 @@ final class AccountSession {
             try Task.checkCancellation()
             guard canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
             if store.state.activeRound(for: group) != nil { return store.resume(group: group) }
-            let words = try await loadGroupWords(for: group)
+            let materials = try await loadGroupWords(for: group)
             try Task.checkCancellation()
             guard canPresentPracticeGroup(group, in: store) else { throw PlanError.changed }
-            return store.begin(group, words: words)
+            return store.begin(group, words: materials.words, optionPool: materials.options)
         } catch {
             if (error as? PlanError) == .expired, profileStore === store {
                 clearAccount()

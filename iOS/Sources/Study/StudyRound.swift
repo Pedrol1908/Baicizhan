@@ -88,7 +88,8 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     let wordID: UUID
     let kind: QuestionKind
     private(set) var choices: [String]
-    let labels: [String: String]?
+    private(set) var labels: [String: String]?
+    private var optionPlan: [StudyChoice]?
     private(set) var pictures: [PictureChoice]?
     let isRetry: Bool
     let stage: Int?
@@ -105,9 +106,40 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         self.stage = stage
     }
 
+    init(wordID: UUID, kind: QuestionKind, stage: Int, plan: [StudyChoice]) {
+        self.init(wordID: wordID, kind: kind, choices: [], stage: stage)
+        apply(plan)
+    }
+
+    var distractors: [StudyChoice] {
+        guard let optionPlan else { return [] }
+        return Array(optionPlan.dropFirst().prefix(3))
+    }
+
+    private mutating func apply(_ plan: [StudyChoice]) {
+        optionPlan = plan
+        let visible = plan.prefix(4)
+        choices = visible.map(\.value).shuffled()
+        labels = kind.selectsEnglish ? nil : Dictionary(uniqueKeysWithValues: visible.map { ($0.value, $0.title) })
+    }
+
+    /// A delayed retry can land between two already planned prompts. Only repair
+    /// the new boundary. Never rebuild the options of an immediate correction.
+    mutating func avoidOverlap(after previous: StudyPrompt) {
+        guard wordID != previous.wordID, let optionPlan, let answer = optionPlan.first else { return }
+        let used = previous.distractors
+        func overlaps(_ item: StudyChoice) -> Bool { used.contains { $0.conflicts(with: item) } }
+        guard distractors.contains(where: overlaps) else { return }
+        let options = optionPlan.dropFirst()
+        let reordered = options.filter { !overlaps($0) } + options.filter(overlaps)
+        guard Set(reordered.prefix(3).map(\.value)) != Set(distractors.map(\.value)) else { return }
+        apply([answer] + reordered)
+    }
+
     func retry() -> StudyPrompt {
         var next = StudyPrompt(wordID: wordID, kind: kind, choices: choices, pictures: pictures, isRetry: true,
                                stage: stage, labels: labels)
+        next.optionPlan = optionPlan
         next.shuffleChoices()
         return next
     }
@@ -190,7 +222,9 @@ struct StudyRound: Identifiable, Codable, Sendable {
 
     init(mode: StudyMode, words: [VocabularyWord], library: [VocabularyWord], reviewSpelling: Bool = false,
          topics: [Int32]? = nil, bookID: Int32? = nil, studyDay: Int32? = nil,
-         nativeRound: NativeRound? = nil, newWordStyle: NewWordStyle = .context) {
+         nativeRound: NativeRound? = nil, newWordStyle: NewWordStyle = .context,
+         distractorStyle: DistractorStyle = .confusable, optionPool: StudyOptionPool = .init(),
+         previousDistractors: [StudyChoice] = []) {
         id = UUID()
         self.mode = mode
         wordIDs = words.map { $0.id }
@@ -213,33 +247,21 @@ struct StudyRound: Identifiable, Codable, Sendable {
         case .spelling: stages = [.spelling]
         }
         var questions: [StudyPrompt] = []
+        let book = library + optionPool.supplement
+        var previous = previousDistractors
         for (stage, kind) in stages.enumerated() {
             for word in words {
                 if kind == .spelling {
                     questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: [], stage: stage))
                     continue
                 }
-                let answer = kind.selectsEnglish ? word.text : word.meaning
-                let answerTitle = kind.selectsEnglish ? word.text : word.studyMeaning
-                var choices = [answer]
-                var labels = [answer: answerTitle]
-                var seen = Set([VocabularyWord.normalized(answerTitle), ""])
-                // Prefer alternatives from the active library. Both raw answers and displayed
-                // labels must be distinct when different cards share a translation or headword.
-                for pool in [library, StarterDeck.words] {
-                    for candidate in pool.shuffled() where candidate.key != word.key {
-                        let value = kind.selectsEnglish ? candidate.text : candidate.meaning
-                        let title = kind.selectsEnglish ? candidate.text : candidate.studyMeaning
-                        if labels[value] == nil && seen.insert(VocabularyWord.normalized(title)).inserted {
-                            labels[value] = title
-                            choices.append(value)
-                        }
-                        if choices.count == 4 { break }
-                    }
-                    if choices.count == 4 { break }
-                }
-                questions.append(StudyPrompt(wordID: word.id, kind: kind, choices: choices.shuffled(),
-                                             stage: stage, labels: kind.selectsEnglish ? nil : labels))
+                let preferred = word.topicID.flatMap { optionPool.similar[$0] } ?? []
+                let plan = StudyChoice.plan(for: word, english: kind.selectsEnglish,
+                                            preferred: distractorStyle == .confusable ? preferred : [],
+                                            library: book, previous: previous)
+                let prompt = StudyPrompt(wordID: word.id, kind: kind, stage: stage, plan: plan)
+                questions.append(prompt)
+                previous = prompt.distractors
             }
         }
         prompts = questions
@@ -373,6 +395,10 @@ struct StudyRound: Identifiable, Codable, Sendable {
             prompts[next] = prompt.retry()
         }
         position += 1
+        if prompts.indices.contains(position) {
+            let previous = prompts[position - 1]
+            prompts[position].avoidOverlap(after: previous)
+        }
         needsCorrection = nil
         self.feedback = nil
     }

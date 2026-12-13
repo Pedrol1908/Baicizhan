@@ -41,7 +41,7 @@ final class StudyStore {
 
     /// Starts a round from words already fetched from the official word book.
     /// The topic ids are the exact server sequence and are submitted as one group.
-    func begin(_ group: AccountStudyGroup, words: [VocabularyWord]) -> UUID? {
+    func begin(_ group: AccountStudyGroup, words: [VocabularyWord], optionPool: StudyOptionPool = .init()) -> UUID? {
         guard words.count == group.topics.count, !words.isEmpty else {
             alert = "无法从官方词书载入这组单词，请稍后重试。"
             return nil
@@ -50,7 +50,7 @@ final class StudyStore {
             alert = "词条与当前计划的顺序不符，请刷新后重试。"
             return nil
         }
-        return perform { $0.start(group: group, selectedWords: words) } ?? nil
+        return perform { $0.start(group: group, selectedWords: words, optionPool: optionPool) } ?? nil
     }
 
     /// Legacy entry point retained for local fixtures and older saved screens.
@@ -99,6 +99,10 @@ final class StudyStore {
 
     func setReviewSpelling(_ enabled: Bool) {
         perform { $0.reviewSpelling = enabled }
+    }
+
+    func setDistractorStyle(_ style: DistractorStyle, for mode: StudyMode) {
+        perform { $0.setDistractorStyle(style, for: mode) }
     }
 
     func setShowLearningPictures(_ enabled: Bool) {

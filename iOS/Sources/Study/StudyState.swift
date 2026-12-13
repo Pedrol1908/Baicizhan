@@ -41,6 +41,25 @@ struct StudyState: Codable, Sendable {
     private var pausedRounds: [String: StudyRound]?
     var reviewSpelling: Bool?
     var newWordStyle: NewWordStyle?
+    private var learningDistractors: DistractorStyle?
+    private var reviewDistractors: DistractorStyle?
+    private var lastDistractors: [StudyChoice]?
+    private var learningCoverage: OptionCoverage?
+    private var reviewCoverage: OptionCoverage?
+
+    func distractorStyle(for mode: StudyMode) -> DistractorStyle {
+        (mode == .review ? reviewDistractors : learningDistractors) ?? .confusable
+    }
+
+    mutating func setDistractorStyle(_ style: DistractorStyle, for mode: StudyMode) {
+        if mode == .learning { learningDistractors = style }
+        if mode == .review { reviewDistractors = style }
+    }
+
+    func optionCoverage(for mode: StudyMode, bookID: Int32) -> OptionCoverage? {
+        let last = mode == .review ? reviewCoverage : learningCoverage
+        return last?.bookID == bookID ? last : nil
+    }
     private var learningPictures: Bool?
     private var pronunciation: Bool?
     var showLearningPictures: Bool {
@@ -160,11 +179,13 @@ struct StudyState: Codable, Sendable {
         let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
         guard !batch.isEmpty else { return nil }
         let session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true,
-                                 newWordStyle: newWordStyle ?? .context)
+                                 newWordStyle: newWordStyle ?? .context, distractorStyle: distractorStyle(for: mode),
+                                 previousDistractors: receipts.last?.bookID == nil ? lastDistractors ?? [] : [])
         return activate(session)
     }
 
-    mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord]) -> UUID? {
+    mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord],
+                        optionPool: StudyOptionPool = .init()) -> UUID? {
         if let native = group.nativeRound {
             guard native.bookID == group.bookID, native.day == group.studyDay,
                   native.mode == group.mode, native.topics == group.topics else { return nil }
@@ -176,10 +197,18 @@ struct StudyState: Codable, Sendable {
                   word.topicID == topic || (word.topicID == nil && sourceBookID == group.bookID)
               }) else { return nil }
         let cards = register(selectedWords, bookID: group.bookID, topics: group.topics)
-        let session = StudyRound(mode: group.mode, words: cards, library: cards,
+        let library = words.filter { $0.bookID == group.bookID }
+        let coverage = OptionCoverage(bookID: group.bookID,
+                                      withSimilar: group.topics.filter { optionPool.similar[$0]?.isEmpty == false }.count,
+                                      total: group.topics.count)
+        if group.mode == .learning { learningCoverage = coverage }
+        if group.mode == .review { reviewCoverage = coverage }
+        let session = StudyRound(mode: group.mode, words: cards, library: library,
                                   reviewSpelling: reviewSpelling == true,
                                   topics: group.topics, bookID: group.bookID, studyDay: group.studyDay,
-                                  nativeRound: group.nativeRound, newWordStyle: newWordStyle ?? .context)
+                                  nativeRound: group.nativeRound, newWordStyle: newWordStyle ?? .context,
+                                  distractorStyle: distractorStyle(for: group.mode), optionPool: optionPool,
+                                  previousDistractors: receipts.last?.bookID == group.bookID ? lastDistractors ?? [] : [])
         sourceBookID = group.bookID
         return activate(session)
     }
@@ -232,6 +261,7 @@ struct StudyState: Codable, Sendable {
             topics: session.topics, bookID: session.bookID, studyDay: session.studyDay,
             nativeRound: session.nativeRound, answers: session.answers, combo: session.combo, maxCombo: session.maxCombo
         )
+        lastDistractors = session.prompts.last?.distractors
         receipts.append(receipt)
         round = nil
         return receipt

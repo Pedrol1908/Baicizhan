@@ -33,10 +33,18 @@ struct SettingsView: View {
                     Toggle("显示学习配图", isOn: Binding(
                         get: { store.state.showLearningPictures }, set: { store.setShowLearningPictures($0) }
                     )).accessibilityIdentifier("settings.pictures")
+                    distractorPicker(.learning)
+                }
+                Section {
+                    distractorPicker(.review)
                     Toggle("复习时加入完整拼写", isOn: Binding(
                         get: { store.state.reviewSpelling == true },
                         set: { store.setReviewSpelling($0) }
                     ))
+                } header: {
+                    Text("复习设置")
+                } footer: {
+                    Text("选项设置从下一组生效。易混词不足时，从当前词书随机补充。")
                 }
                 Section {
                     NavigationLink {
@@ -54,6 +62,30 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
+        }
+    }
+
+    private func distractorPicker(_ mode: StudyMode) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("干扰词")
+                Spacer()
+                Picker(mode == .review ? "复习干扰词" : "新学干扰词", selection: Binding(
+                    get: { store.state.distractorStyle(for: mode) },
+                    set: { store.setDistractorStyle($0, for: mode) }
+                )) {
+                    Text("易混词").tag(DistractorStyle.confusable)
+                    Text("随机词").tag(DistractorStyle.random)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 195)
+                .accessibilityIdentifier("settings.distractors.\(mode.rawValue)")
+            }
+            if let book = account.plan?.bookId, let coverage = store.state.optionCoverage(for: mode, bookID: book) {
+                Text("最近一组中，\(coverage.withSimilar)/\(coverage.total) 个词有官方易混词")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }
