@@ -230,7 +230,7 @@ struct ShadowPractice: View {
         List {
             if lines.indices.contains(index) {
                 let current = lines[index]
-                Section("跟读第 \(index + 1) / \(lines.count) 句") {
+                Section {
                     Text(current.en).font(.system(.title3, design: .serif)).lineSpacing(5)
                     Text(current.zh).foregroundStyle(.secondary)
                     Button("播放示范", systemImage: "speaker.wave.2") {
@@ -247,7 +247,8 @@ struct ShadowPractice: View {
                         }
                     }
                     if let message = coach.message { Text(message).foregroundStyle(.secondary) }
-                } footer: { Text("仅使用设备上的英语识别，最多录制 45 秒，不保存录音。") }
+                } header: { Text("跟读第 \(index + 1) / \(lines.count) 句") }
+                footer: { Text("仅使用设备上的英语识别，最多录制 45 秒，不保存录音。") }
                 if !coach.text.isEmpty {
                     Section("识别结果") { Text(coach.text) }
                 }
