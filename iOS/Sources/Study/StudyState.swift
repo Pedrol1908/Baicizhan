@@ -44,8 +44,15 @@ struct StudyState: Codable, Sendable {
     private var learningDistractors: DistractorStyle?
     private var reviewDistractors: DistractorStyle?
     private var lastDistractors: [StudyChoice]?
+    private var recentByBook: [Int32: [StudyChoice]]?
     private var learningCoverage: OptionCoverage?
     private var reviewCoverage: OptionCoverage?
+
+    func recentDistractors(bookID: Int32?) -> [StudyChoice] {
+        if let history = recentByBook?[bookID ?? 0] { return history }
+        // Version 0.17.0 stored only the previous question.
+        return receipts.last?.bookID == bookID ? lastDistractors ?? [] : []
+    }
 
     func distractorStyle(for mode: StudyMode) -> DistractorStyle {
         (mode == .review ? reviewDistractors : learningDistractors) ?? .confusable
@@ -180,7 +187,7 @@ struct StudyState: Codable, Sendable {
         guard !batch.isEmpty else { return nil }
         let session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true,
                                  newWordStyle: newWordStyle ?? .context, distractorStyle: distractorStyle(for: mode),
-                                 previousDistractors: receipts.last?.bookID == nil ? lastDistractors ?? [] : [])
+                                 previousDistractors: recentDistractors(bookID: nil))
         return activate(session)
     }
 
@@ -208,7 +215,7 @@ struct StudyState: Codable, Sendable {
                                   topics: group.topics, bookID: group.bookID, studyDay: group.studyDay,
                                   nativeRound: group.nativeRound, newWordStyle: newWordStyle ?? .context,
                                   distractorStyle: distractorStyle(for: group.mode), optionPool: optionPool,
-                                  previousDistractors: receipts.last?.bookID == group.bookID ? lastDistractors ?? [] : [])
+                                  previousDistractors: recentDistractors(bookID: group.bookID))
         sourceBookID = group.bookID
         return activate(session)
     }
@@ -261,7 +268,13 @@ struct StudyState: Codable, Sendable {
             topics: session.topics, bookID: session.bookID, studyDay: session.studyDay,
             nativeRound: session.nativeRound, answers: session.answers, combo: session.combo, maxCombo: session.maxCombo
         )
-        lastDistractors = session.prompts.last?.distractors
+        let shown = session.prompts.flatMap(\.distractors)
+        if !shown.isEmpty {
+            let previous = recentDistractors(bookID: session.bookID)
+            if recentByBook == nil { recentByBook = [:] }
+            recentByBook?[session.bookID ?? 0] = Array((previous + shown).suffix(OptionHistory.carryCount))
+            lastDistractors = nil
+        }
         receipts.append(receipt)
         round = nil
         return receipt

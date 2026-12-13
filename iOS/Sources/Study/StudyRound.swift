@@ -123,15 +123,20 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         labels = kind.selectsEnglish ? nil : Dictionary(uniqueKeysWithValues: visible.map { ($0.value, $0.title) })
     }
 
-    /// A delayed retry can land between two already planned prompts. Only repair
-    /// the new boundary. Never rebuild the options of an immediate correction.
-    mutating func avoidOverlap(after previous: StudyPrompt) {
-        guard wordID != previous.wordID, let optionPlan, let answer = optionPlan.first else { return }
-        let used = previous.distractors
-        func overlaps(_ item: StudyChoice) -> Bool { used.contains { $0.conflicts(with: item) } }
-        guard distractors.contains(where: overlaps) else { return }
-        let options = optionPlan.dropFirst()
-        let reordered = options.filter { !overlaps($0) } + options.filter(overlaps)
+    /// A delayed retry changes the sequence the learner actually sees. Recheck
+    /// its neighbours without touching an immediate correction or a saved answer.
+    mutating func avoidOverlap(after recent: ArraySlice<StudyPrompt>) {
+        guard let previous = recent.last, let optionPlan, let answer = optionPlan.first,
+              !(isRetry && wordID == previous.wordID),
+              isRetry || recent.contains(where: \.isRetry) else { return }
+        var history = OptionHistory()
+        for prompt in recent {
+            history.record(prompt.distractors, target: prompt.wordID, answer: prompt.optionPlan?.first)
+        }
+        let ranked = optionPlan.dropFirst().enumerated().map { offset, choice in
+            (choice, history.rank(choice.keys, target: wordID, source: offset))
+        }
+        let reordered = ranked.sorted { $0.1 < $1.1 }.map { $0.0 }
         guard Set(reordered.prefix(3).map(\.value)) != Set(distractors.map(\.value)) else { return }
         apply([answer] + reordered)
     }
@@ -247,8 +252,8 @@ struct StudyRound: Identifiable, Codable, Sendable {
         case .spelling: stages = [.spelling]
         }
         var questions: [StudyPrompt] = []
-        let book = library + optionPool.supplement
-        var previous = previousDistractors
+        var planner = StudyOptionPlanner(words: words, library: library + optionPool.supplement,
+                                         previous: previousDistractors)
         for (stage, kind) in stages.enumerated() {
             for word in words {
                 if kind == .spelling {
@@ -256,12 +261,10 @@ struct StudyRound: Identifiable, Codable, Sendable {
                     continue
                 }
                 let preferred = word.topicID.flatMap { optionPool.similar[$0] } ?? []
-                let plan = StudyChoice.plan(for: word, english: kind.selectsEnglish,
-                                            preferred: distractorStyle == .confusable ? preferred : [],
-                                            library: book, previous: previous)
+                let plan = planner.plan(for: word, english: kind.selectsEnglish,
+                                        preferred: distractorStyle == .confusable ? preferred : [])
                 let prompt = StudyPrompt(wordID: word.id, kind: kind, stage: stage, plan: plan)
                 questions.append(prompt)
-                previous = prompt.distractors
             }
         }
         prompts = questions
@@ -396,8 +399,8 @@ struct StudyRound: Identifiable, Codable, Sendable {
         }
         position += 1
         if prompts.indices.contains(position) {
-            let previous = prompts[position - 1]
-            prompts[position].avoidOverlap(after: previous)
+            let recent = prompts[..<position].suffix(OptionHistory.window)
+            prompts[position].avoidOverlap(after: recent)
         }
         needsCorrection = nil
         self.feedback = nil

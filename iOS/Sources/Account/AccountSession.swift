@@ -273,7 +273,8 @@ final class AccountSession {
         let options = try await service.studyOptions(
             for: result, similar: similar, roadmap: keys ?? [],
             cached: owner.state.words.filter { $0.bookID == group.bookID },
-            style: owner.state.distractorStyle(for: group.mode), allowFetch: !mediaUnavailable
+            style: owner.state.distractorStyle(for: group.mode), allowFetch: !mediaUnavailable,
+            recentTopics: Set(owner.state.recentDistractors(bookID: group.bookID).compactMap(\.topic))
         )
         guard profileStore === owner, plan?.bookId == group.bookID else { throw PlanError.changed }
         return (result, options)

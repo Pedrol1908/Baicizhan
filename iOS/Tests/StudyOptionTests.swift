@@ -163,4 +163,91 @@ final class StudyOptionTests: XCTestCase {
             XCTAssertEqual(Set(prompt.choices), Set(tiny.map(\.meaning)))
         }
     }
+
+    func testSharedTrioDoesNotAlternateAcrossThirtyQuestionsInEitherMode() throws {
+        let library = (1...50).map(card)
+        let targets = Array(library.prefix(10))
+        let trio = (101...103).map(card)
+        let pool = StudyOptionPool(similar: Dictionary(uniqueKeysWithValues: targets.map { ($0.topicID!, trio) }))
+        for style in [DistractorStyle.confusable, .random] {
+            let session = StudyRound(mode: .learning, words: targets, library: library,
+                                     distractorStyle: style, optionPool: pool)
+            XCTAssertEqual(session.prompts.count, 30)
+            var uses: [Int32: Int] = [:]
+            var byTarget: [UUID: Set<Int32>] = [:]
+            for (offset, prompt) in session.prompts.enumerated() {
+                let topics = Set(prompt.distractors.compactMap(\.topic))
+                XCTAssertEqual(topics.count, 3)
+                if style == .random { XCTAssertTrue(topics.allSatisfy { $0 <= 50 }) }
+                for earlier in session.prompts[..<offset].suffix(5) { assertDifferent(earlier, prompt) }
+                XCTAssertTrue(byTarget[prompt.wordID, default: []].isDisjoint(with: topics))
+                byTarget[prompt.wordID, default: []].formUnion(topics)
+                for id in topics { uses[id, default: 0] += 1 }
+                if offset == 9 { XCTAssertEqual(uses.count, 30) }
+            }
+            XCTAssertGreaterThanOrEqual(uses.count, 48)
+            XCTAssertLessThanOrEqual(uses.values.max() ?? 0, 3)
+        }
+    }
+
+    func testLearningRotatesLongOfficialListAcrossAllThreeStages() throws {
+        let target = card(1)
+        let refs = (41...49).map(card)
+        let round = StudyRound(mode: .learning, words: [target], library: (1...24).map(card),
+                               optionPool: StudyOptionPool(similar: [1: refs]))
+        let selected = round.prompts.flatMap(\.distractors).compactMap(\.topic)
+        XCTAssertEqual(selected.count, 9)
+        XCTAssertEqual(Set(selected), Set(refs.compactMap(\.topicID)))
+    }
+
+    func testWarmCacheStillSamplesNewBookWordsAndSkipsRecentlyShownTopics() async throws {
+        let roadmap = (1...150).map { OfficialRoadmapTopic(topicID: Int32($0), wordLevelID: 7, tagID: 1) }
+        let warm = (1...24).map(card)
+        let recent = Set((25...54).map { Int32($0) })
+        for style in [DistractorStyle.confusable, .random] {
+            var calls = 0
+            let service = OfficialLibraryService { query in
+                guard case .wordMeta(let keys) = query else { throw PlanError.invalidData }
+                calls += 1
+                XCTAssertLessThanOrEqual(keys.count, 10)
+                return .list(keys.map { key in
+                    .fields([1: .fields([1: .number(Int64(key.topicID))]),
+                             2: .binary(Data("term\(key.topicID)".utf8)),
+                             3: .binary(Data("释义\(key.topicID)".utf8))])
+                })
+            }
+            let pool = try await service.studyOptions(for: Array(warm.prefix(10)), similar: [:], roadmap: roadmap,
+                                                      cached: warm, style: style, allowFetch: true, recentTopics: recent)
+            let sampled = Set(pool.supplement.compactMap(\.topicID))
+            XCTAssertEqual(calls, 4)
+            XCTAssertEqual(sampled.count, 40)
+            XCTAssertTrue(sampled.allSatisfy { (55...150).contains(Int($0)) })
+        }
+    }
+
+    func testSpellingAndReopeningTheStoreDoNotErasePreviousGroupRotation() throws {
+        let words = (1...70).map(card)
+        let targets = Array(words.prefix(10))
+        let group = AccountStudyGroup(mode: .review, topics: targets.compactMap(\.topicID),
+                                      bookID: 7, studyDay: 20261213)
+        var state = StudyState(words: [])
+        state.replaceWords(words, bookID: 7)
+        state.reviewSpelling = true
+        let session = try XCTUnwrap(state.start(group: group, selectedWords: targets))
+        let prompts = try XCTUnwrap(state.round).prompts
+        let shown = Set(prompts.flatMap(\.distractors).compactMap(\.topic))
+        XCTAssertEqual(shown.count, 30)
+        for prompt in prompts {
+            let word = try XCTUnwrap(state.word(withID: prompt.wordID, in: session))
+            state.answer(prompt.kind == .spelling ? word.text : word.meaning, roundID: session)
+            state.advance(roundID: session, now: .now)
+        }
+        state = try JSONDecoder().decode(StudyState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(state.recentDistractors(bookID: 7).count, 30)
+        XCTAssertTrue(state.recentDistractors(bookID: 8).isEmpty)
+        let next = AccountStudyGroup(mode: .learning, topics: group.topics, bookID: 7, studyDay: 20261214)
+        XCTAssertNotNil(state.start(group: next, selectedWords: targets))
+        let firstStage = try XCTUnwrap(state.round).prompts.prefix(10)
+        XCTAssertTrue(shown.isDisjoint(with: Set(firstStage.flatMap(\.distractors).compactMap(\.topic))))
+    }
 }

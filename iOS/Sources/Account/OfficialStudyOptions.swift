@@ -1,11 +1,12 @@
 import Foundation
 
 extension OfficialLibraryService {
-    /// Resolve the references on each card in order. Reuse official book metadata
+    /// Resolve references on each card. Reuse official book metadata
     /// and fetch only a bounded number of pages, never one request per option.
     func studyOptions(for words: [VocabularyWord], similar: [Int32: [OfficialSimilarWord]],
                       roadmap: [OfficialRoadmapTopic], cached: [VocabularyWord],
-                      style: DistractorStyle, allowFetch: Bool) async throws -> StudyOptionPool {
+                      style: DistractorStyle, allowFetch: Bool,
+                      recentTopics: Set<Int32> = []) async throws -> StudyOptionPool {
         let route = Dictionary(roadmap.map { ($0.topicID, $0) }, uniquingKeysWith: { first, _ in first })
         var known: [Int32: VocabularyWord] = [:]
         for word in cached + words {
@@ -14,13 +15,22 @@ extension OfficialLibraryService {
 
         var requests: [OfficialRoadmapTopic] = []
         var scheduled = Set(known.keys)
+        let budget = min(40, max(20, 3 * words.count + 10))
         if style == .confusable {
-            // Give each target a first candidate before requesting a second or third.
-            for index in 0..<3 {
-                for word in words {
-                    guard let topic = word.topicID, let refs = similar[topic], refs.indices.contains(index) else { continue }
+            // Rotate longer lists. Resolving only the first three entries made
+            // the same translations reappear every time the word was reviewed.
+            let queues = words.compactMap { word -> [OfficialSimilarWord]? in
+                guard let topic = word.topicID, let refs = similar[topic] else { return nil }
+                let shuffled = refs.shuffled()
+                return shuffled.filter { !recentTopics.contains($0.topicID) } +
+                    shuffled.filter { recentTopics.contains($0.topicID) }
+            }
+            let longest = queues.map(\.count).max() ?? 0
+            for index in 0..<longest {
+                if requests.count >= budget - 10 { break }
+                for refs in queues where refs.indices.contains(index) {
                     let ref = refs[index]
-                    guard requests.count < 30, scheduled.insert(ref.topicID).inserted else { continue }
+                    guard requests.count < budget - 10, scheduled.insert(ref.topicID).inserted else { continue }
                     let entry = route[ref.topicID]
                     let level = ref.wordLevelID > 0 ? ref.wordLevelID : entry?.wordLevelID ?? 0
                     let tag = entry?.wordLevelID == level ? entry?.tagID ?? 0 : 0
@@ -29,11 +39,13 @@ extension OfficialLibraryService {
             }
         }
 
-        // Always leave room for one page from this book when the local pool is small.
-        // The random mode never adds out-of-book similar references to the draw.
-        if known.count < 20 {
-            let more = roadmap.filter { !scheduled.contains($0.topicID) }.shuffled()
-            requests.append(contentsOf: more.prefix(10))
+        // Keep sampling the current roadmap even after the local cache reaches
+        // twenty words. Spend at most four ten-word pages in total per group.
+        let more = roadmap.filter { !scheduled.contains($0.topicID) }.shuffled()
+        let fresh = more.filter { !recentTopics.contains($0.topicID) }
+        requests.append(contentsOf: fresh.prefix(budget - requests.count))
+        if requests.count < budget {
+            requests.append(contentsOf: more.filter { recentTopics.contains($0.topicID) }.prefix(budget - requests.count))
         }
         var pool = StudyOptionPool()
         if allowFetch {

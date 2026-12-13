@@ -30,56 +30,151 @@ struct StudyChoice: Codable, Sendable {
         title = english ? card.text : card.studyMeaning
     }
 
-    private var titleKey: String { VocabularyWord.normalized(StudyPrompt.choiceKey(title)) }
-
-    func conflicts(with other: Self) -> Bool {
-        if let topic, topic == other.topic { return true }
-        return word == other.word || titleKey == other.titleKey ||
-            StudyPrompt.choiceKey(value) == StudyPrompt.choiceKey(other.value)
+    enum Key: Hashable, Sendable {
+        case topic(Int32), word(String), title(String), value(String)
     }
 
-    /// Index zero is the answer. The next three are displayed. A small reserve allows
-    /// a queued retry to change neighbours without refetching the book or the word card.
-    static func plan(for target: VocabularyWord, english: Bool, preferred: [VocabularyWord],
-                     library: [VocabularyWord], previous: [StudyChoice]) -> [Self] {
-        let answer = Self(target, english: english)
-        var result = [answer]
-        var recent: [Self] = []
-        func add(_ choice: Self) {
-            guard !result.contains(where: { $0.conflicts(with: choice) }) else { return }
-            result.append(choice)
+    var keys: Set<Key> {
+        let label = VocabularyWord.normalized(StudyPrompt.choiceKey(title))
+        var keys: Set<Key> = [.word(word), .title(label), .value(StudyPrompt.choiceKey(value))]
+        if let topic { keys.insert(.topic(topic)) }
+        return keys
+    }
+
+    func conflicts(with other: Self) -> Bool {
+        !keys.isDisjoint(with: other.keys)
+    }
+}
+
+/// Track all three stages together. Only the three wrong answers consume the
+/// rotation. A previous distractor must never change which word is tested next.
+struct OptionHistory {
+    static let window = 5
+    static let carryCount = 30
+    private var index = 0
+    private var last: [StudyChoice.Key: Int] = [:]
+    private var counts: [StudyChoice.Key: Int] = [:]
+    private var byTarget: [UUID: Set<StudyChoice.Key>] = [:]
+    private var previousAnswer = Set<StudyChoice.Key>()
+
+    init(previous: [StudyChoice] = []) {
+        for start in stride(from: 0, to: previous.count, by: 3) {
+            record(Array(previous[start...].prefix(3)), target: nil, answer: nil)
         }
-        // Three previous choices can collide on topic, spelling, visible label or raw value.
-        // Keep enough distinct replacements for a later change of order.
-        let limit = 1 + 3 + 3 * 4
-        for pool in [preferred, library.shuffled()] {
-            for card in pool {
-                if result.count == limit { break }
-                guard !card.key.isEmpty, card.key != answer.word else { continue }
-                let choice = Self(card, english: english)
-                guard !choice.titleKey.isEmpty, !choice.conflicts(with: answer) else { continue }
-                if previous.contains(where: { $0.conflicts(with: choice) }) {
-                    recent.append(choice)
-                } else {
-                    add(choice)
-                }
+    }
+
+    mutating func record(_ items: [StudyChoice], target: UUID?, answer: StudyChoice?) {
+        guard !items.isEmpty else { return }
+        index += 1
+        for item in items {
+            for key in item.keys {
+                last[key] = index
+                counts[key, default: 0] += 1
+                if let target { byTarget[target, default: []].insert(key) }
             }
         }
-        for choice in recent where result.count < limit { add(choice) }
-        // Only a book with fewer than four distinct playable entries needs built-in filler.
-        if result.count < 4 {
-            var reused: [Self] = []
+        previousAnswer = answer?.keys ?? []
+    }
+
+    // Smaller is better. Exhaust unused options before recycling a popular trio.
+    // On small books, reuse the least recent words first, preserving adjacency.
+    typealias Rank = (Int, Int, Int, Int, Int)
+    func rank(_ keys: Set<StudyChoice.Key>, target: UUID, source: Int) -> Rank {
+        var mostRecent = 0
+        var frequency = 0
+        for key in keys {
+            mostRecent = max(mostRecent, last[key] ?? 0)
+            frequency = max(frequency, counts[key] ?? 0)
+        }
+        let recent = mostRecent == 0 ? 0 : max(0, Self.window - (index - mostRecent))
+        let sameTarget = byTarget[target]?.isDisjoint(with: keys) == false
+        let wasAnswer = !previousAnswer.isDisjoint(with: keys)
+        return (recent == Self.window ? 1 : 0, max(recent, wasAnswer ? 1 : 0),
+                sameTarget ? 1 : 0, frequency, source)
+    }
+}
+
+/// Construct a single book pool per round. Prepare each display label once,
+/// including the compact translation used on the Chinese buttons.
+struct StudyOptionPlanner {
+    private struct Candidate {
+        let choice: StudyChoice
+        let keys: Set<StudyChoice.Key>
+        init(_ card: VocabularyWord, english: Bool) {
+            choice = StudyChoice(card, english: english)
+            keys = choice.keys
+        }
+    }
+
+    private var history: OptionHistory
+    private let targets: Set<String>
+    private let book: [VocabularyWord]
+    private var bookChoices: [Bool: [Candidate]] = [:]
+
+    init(words: [VocabularyWord], library: [VocabularyWord], previous: [StudyChoice]) {
+        history = OptionHistory(previous: previous)
+        targets = Set(words.map(\.key))
+        book = library.shuffled()
+    }
+
+    private mutating func candidates(english: Bool) -> [Candidate] {
+        if let prepared = bookChoices[english] { return prepared }
+        // Avoid formatting a whole imported dictionary. Scan past empty and
+        // duplicate entries so they never reduce the number of usable options.
+        let limit = max(120, targets.count * 9 + OptionHistory.carryCount)
+        var choices: [Candidate] = []
+        var distinct = Set<StudyChoice.Key>()
+        var count = 0
+        for card in book {
+            let entry = Candidate(card, english: english)
+            guard !entry.choice.word.isEmpty, !entry.keys.contains(.title("")) else { continue }
+            choices.append(entry)
+            if distinct.isDisjoint(with: entry.keys) {
+                distinct.formUnion(entry.keys)
+                count += 1
+                if count >= limit { break }
+            }
+        }
+        bookChoices[english] = choices
+        return choices
+    }
+
+    mutating func plan(for target: VocabularyWord, english: Bool,
+                       preferred: [VocabularyWord]) -> [StudyChoice] {
+        let answer = StudyChoice(target, english: english)
+        let answerKeys = answer.keys
+        var ranked: [(item: Candidate, rank: OptionHistory.Rank)] = []
+        func include(_ item: Candidate, source: Int) {
+            guard !item.choice.word.isEmpty, !item.keys.contains(.title("")),
+                  answerKeys.isDisjoint(with: item.keys) else { return }
+            ranked.append((item, history.rank(item.keys, target: target.id, source: source)))
+        }
+        // Keep the official preference but sample beyond the first three references.
+        let refs = preferred.count > 3 ? preferred.shuffled() : preferred
+        for card in refs { include(Candidate(card, english: english), source: 0) }
+        let available = candidates(english: english)
+        for item in available.shuffled() {
+            include(item, source: targets.contains(item.choice.word) ? 2 : 1)
+        }
+        func select() -> [StudyChoice] {
+            var result = [answer]
+            var used = answerKeys
+            // Keep spare options for a retry inserted mid-round.
+            for entry in ranked.sorted(by: { $0.rank < $1.rank }) where used.isDisjoint(with: entry.item.keys) {
+                used.formUnion(entry.item.keys)
+                result.append(entry.item.choice)
+                if result.count == 1 + 3 * (OptionHistory.window + 1) { break }
+            }
+            return result
+        }
+        var plan = select()
+        if plan.count < 4 {
             for card in StarterDeck.words.shuffled() {
-                let choice = Self(card, english: english)
-                if previous.contains(where: { $0.conflicts(with: choice) }) {
-                    reused.append(choice)
-                } else {
-                    add(choice)
-                }
-                if result.count == limit { break }
+                include(Candidate(card, english: english), source: 3)
             }
-            for choice in reused where result.count < limit { add(choice) }
+            plan = select()
         }
-        return result
+        history.record(Array(plan.dropFirst().prefix(3)), target: target.id, answer: answer)
+        return plan
     }
 }
