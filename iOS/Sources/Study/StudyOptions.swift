@@ -22,12 +22,14 @@ struct StudyChoice: Codable, Sendable {
     let word: String
     let value: String
     let title: String
+    let meaning: String?
 
     init(_ card: VocabularyWord, english: Bool) {
         topic = card.topicID
         word = card.key
         value = english ? card.text : card.meaning
         title = english ? card.text : card.studyMeaning
+        meaning = english && !card.meaning.isEmpty ? card.meaning : nil
     }
 
     enum Key: Hashable, Sendable {

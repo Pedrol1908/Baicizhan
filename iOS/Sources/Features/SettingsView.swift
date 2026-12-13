@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage(RoundActivity.preference) private var showLive = true
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     let store: StudyStore
     let account: AccountSession
@@ -53,6 +54,14 @@ struct SettingsView: View {
                         Label("每日学习提醒", systemImage: "bell")
                     }
                     .accessibilityIdentifier("settings.reminder")
+                }
+                Section {
+                    Toggle("灵动岛与锁屏实时进度", isOn: $showLive)
+                } header: { Text("实时活动") }
+                footer: {
+                    Text(StudySnapshot.location == nil
+                         ? "签名未提供共享容器。锁屏小组件可显示每日单词，剩余组数需要 App Groups。"
+                         : "练习时显示当前组进度。在锁屏添加「每日单词与计划」，可查看最近更新的剩余组数。")
                 }
                 if account.signedIn {
                     Section("账号") {

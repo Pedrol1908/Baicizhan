@@ -76,6 +76,8 @@ struct PracticeView: View {
     @State private var answeringID: UUID?
     @State private var displayedPromptID: UUID?
     @State private var startedAnswerAt: TimeInterval?
+    @State private var live = RoundActivity()
+    @AppStorage(RoundActivity.preference) private var showLive = true
     let store: StudyStore
     let account: AccountSession
     let roundID: UUID
@@ -114,6 +116,9 @@ struct PracticeView: View {
         }
         .tint(theme.accent)
         .interactiveDismissDisabled(nextLoading)
+        .onChange(of: round?.progressCompleted, initial: true) { _, _ in
+            if showLive { live.update(round) }
+        }
         .onChange(of: round?.current?.id, initial: true) { _, id in
             displayedPromptID = id
             let draft = round?.pausedDraft.flatMap { $0.promptID == id ? $0 : nil }
@@ -133,6 +138,7 @@ struct PracticeView: View {
             if phase != .active { WordSpeech.shared.stop() }
         }
         .onDisappear {
+            live.end()
             startTiming(nil)
             WordSpeech.shared.stop()
         }

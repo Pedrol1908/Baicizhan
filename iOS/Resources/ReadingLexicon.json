@@ -1,0 +1,2557 @@
+{
+  "a": {
+    "ipa": "/ˈeɪ/",
+    "zh": "一个",
+    "lemma": "a"
+  },
+  "about": {
+    "ipa": "/əˈbaʊt/",
+    "zh": "关于",
+    "lemma": "about"
+  },
+  "absorb": {
+    "ipa": "/əbˈzɔɹb/",
+    "zh": "吸收",
+    "lemma": "absorb"
+  },
+  "accept": {
+    "ipa": "/ækˈsɛpt/",
+    "zh": "接受",
+    "lemma": "accept"
+  },
+  "across": {
+    "ipa": "/əˈkɹɔs/",
+    "zh": "横跨",
+    "lemma": "across"
+  },
+  "actions": {
+    "ipa": "/ˈækʃənz/",
+    "zh": "行动",
+    "lemma": "action"
+  },
+  "activates": {
+    "ipa": "/ˈæktəˌveɪts/",
+    "zh": "激活",
+    "lemma": "activate"
+  },
+  "adjust": {
+    "ipa": "/əˈdʒəst/",
+    "zh": "调整或适应",
+    "lemma": "adjust"
+  },
+  "affect": {
+    "ipa": "/əˈfɛkt/",
+    "zh": "影响",
+    "lemma": "affect"
+  },
+  "affected": {
+    "ipa": "/əˈfɛktɪd/",
+    "zh": "受到影响",
+    "lemma": "affect"
+  },
+  "affects": {
+    "ipa": "/əˈfɛkts/",
+    "zh": "影响",
+    "lemma": "affect"
+  },
+  "afternoon": {
+    "ipa": "/ˌæftɝˈnun/",
+    "zh": "下午",
+    "lemma": "afternoon"
+  },
+  "agreed": {
+    "ipa": "/əˈɡɹid/",
+    "zh": "同意",
+    "lemma": "agree"
+  },
+  "align": {
+    "ipa": "/əˈɫaɪn/",
+    "zh": "排列成线",
+    "lemma": "align"
+  },
+  "aligned": {
+    "ipa": "/əˈɫaɪnd/",
+    "zh": "排成一线的",
+    "lemma": "align"
+  },
+  "all": {
+    "ipa": "/ˈɔɫ/",
+    "zh": "所有",
+    "lemma": "all"
+  },
+  "already": {
+    "ipa": "/ɔˈɹɛdi/",
+    "zh": "已经",
+    "lemma": "already"
+  },
+  "also": {
+    "ipa": "/ˈɔɫsoʊ/",
+    "zh": "也",
+    "lemma": "also"
+  },
+  "and": {
+    "ipa": "/ˈænd/",
+    "zh": "和",
+    "lemma": "and"
+  },
+  "any": {
+    "ipa": "/ˈɛni/",
+    "zh": "任何",
+    "lemma": "any"
+  },
+  "are": {
+    "ipa": "/ˈɑɹ/",
+    "zh": "是",
+    "lemma": "be"
+  },
+  "areas": {
+    "ipa": "/ˈɛɹiəz/",
+    "zh": "地区",
+    "lemma": "area"
+  },
+  "artificial": {
+    "ipa": "/ˌɑɹtəˈfɪʃəɫ/",
+    "zh": "人工的",
+    "lemma": "artificial"
+  },
+  "as": {
+    "ipa": "/ˈæz/",
+    "zh": "作为",
+    "lemma": "as"
+  },
+  "ask": {
+    "ipa": "/ˈæsk/",
+    "zh": "询问",
+    "lemma": "ask"
+  },
+  "asks": {
+    "ipa": "/ˈæsks/",
+    "zh": "请求",
+    "lemma": "ask"
+  },
+  "at": {
+    "ipa": "/ˈæt/",
+    "zh": "在",
+    "lemma": "at"
+  },
+  "atmosphere": {
+    "ipa": "/ˈætməsˌfɪɹ/",
+    "zh": "大气",
+    "lemma": "atmosphere"
+  },
+  "awake": {
+    "ipa": "/əˈweɪk/",
+    "zh": "清醒的",
+    "lemma": "awake"
+  },
+  "away": {
+    "ipa": "/əˈweɪ/",
+    "zh": "离开或掉",
+    "lemma": "away"
+  },
+  "based": {
+    "ipa": "/ˈbeɪst/",
+    "zh": "以…为基础",
+    "lemma": "based"
+  },
+  "be": {
+    "ipa": "/ˈbi/",
+    "zh": "是",
+    "lemma": "be"
+  },
+  "because": {
+    "ipa": "/bɪˈkɑz/",
+    "zh": "因为",
+    "lemma": "because"
+  },
+  "become": {
+    "ipa": "/bɪˈkəm/",
+    "zh": "成为",
+    "lemma": "become"
+  },
+  "bed": {
+    "ipa": "/ˈbɛd/",
+    "zh": "床",
+    "lemma": "bed"
+  },
+  "been": {
+    "ipa": "/ˈbɪn/",
+    "zh": "已经",
+    "lemma": "be"
+  },
+  "before": {
+    "ipa": "/ˌbiˈfɔɹ/",
+    "zh": "在…之前",
+    "lemma": "before"
+  },
+  "begins": {
+    "ipa": "/bɪˈɡɪnz/",
+    "zh": "开始",
+    "lemma": "begin"
+  },
+  "being": {
+    "ipa": "/ˈbiɪŋ/",
+    "zh": "状态",
+    "lemma": "being"
+  },
+  "below": {
+    "ipa": "/biˈɫoʊ/",
+    "zh": "下方",
+    "lemma": "below"
+  },
+  "benefits": {
+    "ipa": "/ˈbɛnəfɪts/",
+    "zh": "益处",
+    "lemma": "benefit"
+  },
+  "between": {
+    "ipa": "/bitˈwin/",
+    "zh": "在…之间",
+    "lemma": "between"
+  },
+  "biggest": {
+    "ipa": "/ˈbɪɡəst/",
+    "zh": "最大的",
+    "lemma": "big"
+  },
+  "blink": {
+    "ipa": "/ˈbɫɪŋk/",
+    "zh": "眨眼",
+    "lemma": "blink"
+  },
+  "blocks": {
+    "ipa": "/ˈbɫɑks/",
+    "zh": "遮挡",
+    "lemma": "block"
+  },
+  "bodies": {
+    "ipa": "/ˈbɑdiz/",
+    "zh": "水体",
+    "lemma": "body"
+  },
+  "body": {
+    "ipa": "/ˈbɑdi/",
+    "zh": "身体",
+    "lemma": "body"
+  },
+  "bonds": {
+    "ipa": "/ˈbɑndz/",
+    "zh": "纽带",
+    "lemma": "bond"
+  },
+  "both": {
+    "ipa": "/ˈboʊθ/",
+    "zh": "两者都",
+    "lemma": "both"
+  },
+  "brain": {
+    "ipa": "/ˈbɹeɪn/",
+    "zh": "大脑",
+    "lemma": "brain"
+  },
+  "break": {
+    "ipa": "/ˈbɹeɪk/",
+    "zh": "休息",
+    "lemma": "break"
+  },
+  "buildings": {
+    "ipa": "/ˈbɪɫdɪŋz/",
+    "zh": "建筑物",
+    "lemma": "building"
+  },
+  "but": {
+    "ipa": "/ˈbət/",
+    "zh": "但是",
+    "lemma": "but"
+  },
+  "by": {
+    "ipa": "/ˈbaɪ/",
+    "zh": "通过或由",
+    "lemma": "by"
+  },
+  "can": {
+    "ipa": "/ˈkæn/",
+    "zh": "能够",
+    "lemma": "can"
+  },
+  "casting": {
+    "ipa": "/ˈkæstɪŋ/",
+    "zh": "投下",
+    "lemma": "cast"
+  },
+  "causes": {
+    "ipa": "/ˈkɑzəz/",
+    "zh": "引起",
+    "lemma": "cause"
+  },
+  "chance": {
+    "ipa": "/ˈtʃæns/",
+    "zh": "机会",
+    "lemma": "chance"
+  },
+  "change": {
+    "ipa": "/ˈtʃeɪndʒ/",
+    "zh": "变化",
+    "lemma": "change"
+  },
+  "changing": {
+    "ipa": "/ˈtʃeɪndʒɪŋ/",
+    "zh": "正在变化的",
+    "lemma": "change"
+  },
+  "chemicals": {
+    "ipa": "/ˈkɛmɪkəɫz/",
+    "zh": "化学物质",
+    "lemma": "chemical"
+  },
+  "children": {
+    "ipa": "/ˈtʃɪɫdɹən/",
+    "zh": "儿童",
+    "lemma": "child"
+  },
+  "chronic": {
+    "ipa": "/ˈkɹɑnɪk/",
+    "zh": "慢性的",
+    "lemma": "chronic"
+  },
+  "cities": {
+    "ipa": "/ˈsɪtiz/",
+    "zh": "城市",
+    "lemma": "city"
+  },
+  "clear": {
+    "ipa": "/ˈkɫɪɹ/",
+    "zh": "清晰的",
+    "lemma": "clear"
+  },
+  "clients": {
+    "ipa": "/ˈkɫaɪənts/",
+    "zh": "客户",
+    "lemma": "client"
+  },
+  "climate": {
+    "ipa": "/ˈkɫaɪmət/",
+    "zh": "气候",
+    "lemma": "climate"
+  },
+  "climates": {
+    "ipa": "/ˈkɫaɪməts/",
+    "zh": "气候条件",
+    "lemma": "climate"
+  },
+  "clocks": {
+    "ipa": "/ˈkɫɑks/",
+    "zh": "时钟",
+    "lemma": "clock"
+  },
+  "closest": {
+    "ipa": "/ˈkɫoʊsəst/",
+    "zh": "最近的",
+    "lemma": "close"
+  },
+  "colleague": {
+    "ipa": "/ˈkɑɫiɡ/",
+    "zh": "同事",
+    "lemma": "colleague"
+  },
+  "combustion": {
+    "ipa": "/kəmˈbəstʃən/",
+    "zh": "燃烧",
+    "lemma": "combustion"
+  },
+  "come": {
+    "ipa": "/ˈkəm/",
+    "zh": "来",
+    "lemma": "come"
+  },
+  "comfortable": {
+    "ipa": "/ˈkəmfɝtəbəɫ/",
+    "zh": "舒适的",
+    "lemma": "comfortable"
+  },
+  "composted": {
+    "ipa": "/ˈkɑmpoʊstɪd/",
+    "zh": "制成堆肥",
+    "lemma": "compost"
+  },
+  "computer": {
+    "ipa": "/kəmˈpjutɝ/",
+    "zh": "电脑",
+    "lemma": "computer"
+  },
+  "concentrated": {
+    "ipa": "/ˈkɑnsənˌtɹeɪtɪd/",
+    "zh": "密集的",
+    "lemma": "concentrated"
+  },
+  "conditions": {
+    "ipa": "/kənˈdɪʃənz/",
+    "zh": "条件",
+    "lemma": "condition"
+  },
+  "consider": {
+    "ipa": "/kənˈsɪdɝ/",
+    "zh": "考虑",
+    "lemma": "consider"
+  },
+  "consistent": {
+    "ipa": "/kənˈsɪstənt/",
+    "zh": "一致的",
+    "lemma": "consistent"
+  },
+  "consists": {
+    "ipa": "/kənˈsɪsts/",
+    "zh": "由…组成",
+    "lemma": "consist"
+  },
+  "continuous": {
+    "ipa": "/kənˈtɪnjuəs/",
+    "zh": "持续的",
+    "lemma": "continuous"
+  },
+  "cornerstone": {
+    "ipa": "/ˈkɔɹnɝˌstoʊn/",
+    "zh": "基石",
+    "lemma": "cornerstone"
+  },
+  "could": {
+    "ipa": "/ˈkʊd/",
+    "zh": "可能",
+    "lemma": "could"
+  },
+  "cycle": {
+    "ipa": "/ˈsaɪkəɫ/",
+    "zh": "循环",
+    "lemma": "cycle"
+  },
+  "daily": {
+    "ipa": "/ˈdeɪɫi/",
+    "zh": "每日的",
+    "lemma": "daily"
+  },
+  "data": {
+    "ipa": "/ˈdætə/",
+    "zh": "数据",
+    "lemma": "data"
+  },
+  "day": {
+    "ipa": "/ˈdeɪ/",
+    "zh": "一天",
+    "lemma": "day"
+  },
+  "days": {
+    "ipa": "/ˈdeɪz/",
+    "zh": "数天",
+    "lemma": "day"
+  },
+  "deadline": {
+    "ipa": "/ˈdɛdˌɫaɪn/",
+    "zh": "截止日期",
+    "lemma": "deadline"
+  },
+  "decide": {
+    "ipa": "/ˌdɪˈsaɪd/",
+    "zh": "决定",
+    "lemma": "decide"
+  },
+  "decision": {
+    "ipa": "/dɪˈsɪʒən/",
+    "zh": "决策",
+    "lemma": "decision"
+  },
+  "decisions": {
+    "ipa": "/dɪˈsɪʒənz/",
+    "zh": "决定",
+    "lemma": "decision"
+  },
+  "deliver": {
+    "ipa": "/dɪˈɫɪvɝ/",
+    "zh": "交付",
+    "lemma": "deliver"
+  },
+  "depend": {
+    "ipa": "/dɪˈpɛnd/",
+    "zh": "取决于",
+    "lemma": "depend"
+  },
+  "depending": {
+    "ipa": "/dɪˈpɛndɪŋ/",
+    "zh": "视…而定",
+    "lemma": "depend"
+  },
+  "depends": {
+    "ipa": "/dɪˈpɛndz/",
+    "zh": "取决于",
+    "lemma": "depend"
+  },
+  "describes": {
+    "ipa": "/dɪsˈkɹaɪbz/",
+    "zh": "描述",
+    "lemma": "describe"
+  },
+  "desk": {
+    "ipa": "/ˈdɛsk/",
+    "zh": "办公桌",
+    "lemma": "desk"
+  },
+  "development": {
+    "ipa": "/dɪˈvɛɫəpmənt/",
+    "zh": "发展",
+    "lemma": "development"
+  },
+  "different": {
+    "ipa": "/ˈdɪfɝənt/",
+    "zh": "不同的",
+    "lemma": "different"
+  },
+  "discussing": {
+    "ipa": "/dɪˈskəsɪŋ/",
+    "zh": "讨论",
+    "lemma": "discuss"
+  },
+  "disease": {
+    "ipa": "/dɪˈziz/",
+    "zh": "疾病",
+    "lemma": "disease"
+  },
+  "distant": {
+    "ipa": "/ˈdɪstənt/",
+    "zh": "遥远的",
+    "lemma": "distant"
+  },
+  "do": {
+    "ipa": "/ˈdu/",
+    "zh": "做或替代前文动词",
+    "lemma": "do"
+  },
+  "does": {
+    "ipa": "/ˈdəz/",
+    "zh": "助动词",
+    "lemma": "do"
+  },
+  "doesn't": {
+    "ipa": "/ˈdəzən/",
+    "zh": "不",
+    "lemma": "doesn't"
+  },
+  "doing": {
+    "ipa": "/ˈduɪŋ/",
+    "zh": "做",
+    "lemma": "do"
+  },
+  "don't": {
+    "ipa": "/ˈdoʊn/",
+    "zh": "不",
+    "lemma": "don't"
+  },
+  "down": {
+    "ipa": "/ˈdaʊn/",
+    "zh": "向下",
+    "lemma": "down"
+  },
+  "drain": {
+    "ipa": "/ˈdɹeɪn/",
+    "zh": "排水口",
+    "lemma": "drain"
+  },
+  "dry": {
+    "ipa": "/ˈdɹaɪ/",
+    "zh": "干燥的",
+    "lemma": "dry"
+  },
+  "during": {
+    "ipa": "/ˈdɝɪŋ/",
+    "zh": "在…期间",
+    "lemma": "during"
+  },
+  "duties": {
+    "ipa": "/ˈdutiz/",
+    "zh": "职责",
+    "lemma": "duty"
+  },
+  "each": {
+    "ipa": "/ˈitʃ/",
+    "zh": "每个",
+    "lemma": "each"
+  },
+  "earlier": {
+    "ipa": "/ˈɝɫiɝ/",
+    "zh": "更早",
+    "lemma": "early"
+  },
+  "earth": {
+    "ipa": "/ˈɝθ/",
+    "zh": "地球",
+    "lemma": "earth"
+  },
+  "earth's": {
+    "ipa": "/ˈɝθs/",
+    "zh": "地球的",
+    "lemma": "earth"
+  },
+  "easiest": {
+    "ipa": "/ˈiziəst/",
+    "zh": "最容易的",
+    "lemma": "easy"
+  },
+  "easy": {
+    "ipa": "/ˈizi/",
+    "zh": "容易的",
+    "lemma": "easy"
+  },
+  "eaten": {
+    "ipa": "/ˈitən/",
+    "zh": "被吃掉",
+    "lemma": "eat"
+  },
+  "eclipse": {
+    "ipa": "/əˈkɫɪps/",
+    "zh": "日食",
+    "lemma": "eclipse"
+  },
+  "eclipses": {
+    "ipa": "/iˈkɫɪpsɪz/",
+    "zh": "日食",
+    "lemma": "eclipse"
+  },
+  "effects": {
+    "ipa": "/ˈifɛkts/",
+    "zh": "影响",
+    "lemma": "effect"
+  },
+  "either": {
+    "ipa": "/ˈaɪðɝ/",
+    "zh": "两者之一",
+    "lemma": "either"
+  },
+  "emit": {
+    "ipa": "/ɪˈmɪt/",
+    "zh": "释放",
+    "lemma": "emit"
+  },
+  "emotion": {
+    "ipa": "/ˈiˌmoʊʃən/",
+    "zh": "情绪",
+    "lemma": "emotion"
+  },
+  "emotional": {
+    "ipa": "/ˈiˌmoʊʃənəɫ/",
+    "zh": "情感的",
+    "lemma": "emotional"
+  },
+  "ended": {
+    "ipa": "/ˈɛndəd/",
+    "zh": "最终",
+    "lemma": "end"
+  },
+  "english": {
+    "ipa": "/ˈɪŋɡɫɪʃ/",
+    "zh": "英语",
+    "lemma": "english"
+  },
+  "environment": {
+    "ipa": "/ɪnˈvaɪɹənmənt/",
+    "zh": "环境",
+    "lemma": "environment"
+  },
+  "environmental": {
+    "ipa": "/ɪnˌvaɪɹənˈmɛnəɫ/",
+    "zh": "环境的",
+    "lemma": "environmental"
+  },
+  "epa": {
+    "ipa": "/ˌiː piː ˈeɪ/",
+    "zh": "美国环保署",
+    "lemma": "epa"
+  },
+  "essential": {
+    "ipa": "/ɛˈsɛnʃəɫ/",
+    "zh": "必不可少的",
+    "lemma": "essential"
+  },
+  "estimates": {
+    "ipa": "/ˈɛstəˌmeɪts/",
+    "zh": "估计",
+    "lemma": "estimate"
+  },
+  "even": {
+    "ipa": "/ˈivɪn/",
+    "zh": "甚至",
+    "lemma": "even"
+  },
+  "every": {
+    "ipa": "/ˈɛvɝi/",
+    "zh": "每一",
+    "lemma": "every"
+  },
+  "evoke": {
+    "ipa": "/iˈvoʊk/",
+    "zh": "唤起",
+    "lemma": "evoke"
+  },
+  "exact": {
+    "ipa": "/ɪɡˈzækt/",
+    "zh": "完全相同的",
+    "lemma": "exact"
+  },
+  "example": {
+    "ipa": "/ɪɡˈzæmpəɫ/",
+    "zh": "例子",
+    "lemma": "example"
+  },
+  "exciting": {
+    "ipa": "/ɪkˈsaɪtɪŋ/",
+    "zh": "令人兴奋的",
+    "lemma": "exciting"
+  },
+  "existence": {
+    "ipa": "/ɛɡˈzɪstəns/",
+    "zh": "存在",
+    "lemma": "existence"
+  },
+  "explain": {
+    "ipa": "/ɪksˈpɫeɪn/",
+    "zh": "解释",
+    "lemma": "explain"
+  },
+  "exposure": {
+    "ipa": "/ɪkˈspoʊʒɝ/",
+    "zh": "接触或受影响的程度",
+    "lemma": "exposure"
+  },
+  "eye": {
+    "ipa": "/ˈaɪ/",
+    "zh": "眼睛",
+    "lemma": "eye"
+  },
+  "eyes": {
+    "ipa": "/ˈaɪz/",
+    "zh": "双眼",
+    "lemma": "eye"
+  },
+  "facilities": {
+    "ipa": "/fəˈsɪɫətiz/",
+    "zh": "设施",
+    "lemma": "facility"
+  },
+  "feel": {
+    "ipa": "/ˈfiɫ/",
+    "zh": "感觉",
+    "lemma": "feel"
+  },
+  "feeling": {
+    "ipa": "/ˈfiɫɪŋ/",
+    "zh": "感到",
+    "lemma": "feel"
+  },
+  "feelings": {
+    "ipa": "/ˈfiɫɪŋz/",
+    "zh": "感受",
+    "lemma": "feelings"
+  },
+  "fifth": {
+    "ipa": "/ˈfɪfθ/",
+    "zh": "第五",
+    "lemma": "fifth"
+  },
+  "finish": {
+    "ipa": "/ˈfɪnɪʃ/",
+    "zh": "完成",
+    "lemma": "finish"
+  },
+  "first": {
+    "ipa": "/ˈfɝst/",
+    "zh": "首先",
+    "lemma": "first"
+  },
+  "focus": {
+    "ipa": "/ˈfoʊkəs/",
+    "zh": "聚焦",
+    "lemma": "focus"
+  },
+  "food": {
+    "ipa": "/ˈfud/",
+    "zh": "食物",
+    "lemma": "food"
+  },
+  "footprint": {
+    "ipa": "/ˈfʊtˌpɹɪnt/",
+    "zh": "足迹或影响",
+    "lemma": "footprint"
+  },
+  "for": {
+    "ipa": "/ˈfɔɹ/",
+    "zh": "为了",
+    "lemma": "for"
+  },
+  "forests": {
+    "ipa": "/ˈfɔɹəsts/",
+    "zh": "森林",
+    "lemma": "forest"
+  },
+  "form": {
+    "ipa": "/ˈfɔɹm/",
+    "zh": "形成",
+    "lemma": "form"
+  },
+  "forward": {
+    "ipa": "/ˈfɔɹwɝd/",
+    "zh": "向前",
+    "lemma": "forward"
+  },
+  "four": {
+    "ipa": "/ˈfɔɹ/",
+    "zh": "四",
+    "lemma": "four"
+  },
+  "fresh": {
+    "ipa": "/ˈfɹɛʃ/",
+    "zh": "淡水的",
+    "lemma": "fresh"
+  },
+  "friday": {
+    "ipa": "/ˈfɹaɪˌdeɪ/",
+    "zh": "星期五",
+    "lemma": "friday"
+  },
+  "from": {
+    "ipa": "/ˈfɹəm/",
+    "zh": "从",
+    "lemma": "from"
+  },
+  "fruits": {
+    "ipa": "/ˈfɹuts/",
+    "zh": "水果",
+    "lemma": "fruit"
+  },
+  "fully": {
+    "ipa": "/ˈfʊɫi/",
+    "zh": "完全地",
+    "lemma": "fully"
+  },
+  "function": {
+    "ipa": "/ˈfəŋkʃən/",
+    "zh": "功能",
+    "lemma": "function"
+  },
+  "gains": {
+    "ipa": "/ˈɡeɪnz/",
+    "zh": "收益",
+    "lemma": "gain"
+  },
+  "gas": {
+    "ipa": "/ˈɡæs/",
+    "zh": "气体",
+    "lemma": "gas"
+  },
+  "geological": {
+    "ipa": "/ˌdʒiəˈɫɑdʒɪkəɫ/",
+    "zh": "地质的",
+    "lemma": "geological"
+  },
+  "germanic": {
+    "ipa": "/dʒɝˈmænɪk/",
+    "zh": "日耳曼语",
+    "lemma": "germanic"
+  },
+  "get": {
+    "ipa": "/ˈɡɛt/",
+    "zh": "得到",
+    "lemma": "get"
+  },
+  "getting": {
+    "ipa": "/ˈɡɛtɪŋ/",
+    "zh": "获得",
+    "lemma": "get"
+  },
+  "gives": {
+    "ipa": "/ˈɡɪvz/",
+    "zh": "给予",
+    "lemma": "give"
+  },
+  "global": {
+    "ipa": "/ˈɡɫoʊbəɫ/",
+    "zh": "全球的",
+    "lemma": "global"
+  },
+  "goes": {
+    "ipa": "/ˈɡoʊz/",
+    "zh": "变得",
+    "lemma": "go"
+  },
+  "going": {
+    "ipa": "/ˈɡoʊɪn/",
+    "zh": "前往",
+    "lemma": "go"
+  },
+  "good": {
+    "ipa": "/ˈɡʊd/",
+    "zh": "良好的",
+    "lemma": "good"
+  },
+  "greek": {
+    "ipa": "/ˈɡɹik/",
+    "zh": "希腊的",
+    "lemma": "greek"
+  },
+  "greenery": {
+    "ipa": "/ˈɡɹinɝi/",
+    "zh": "绿色植物",
+    "lemma": "greenery"
+  },
+  "ground": {
+    "ipa": "/ˈɡɹaʊnd/",
+    "zh": "地面",
+    "lemma": "ground"
+  },
+  "growth": {
+    "ipa": "/ˈɡɹoʊθ/",
+    "zh": "生长",
+    "lemma": "growth"
+  },
+  "habit": {
+    "ipa": "/ˈhæbət/",
+    "zh": "习惯",
+    "lemma": "habit"
+  },
+  "happens": {
+    "ipa": "/ˈhæpənz/",
+    "zh": "发生",
+    "lemma": "happen"
+  },
+  "has": {
+    "ipa": "/ˈhæz/",
+    "zh": "已经",
+    "lemma": "have"
+  },
+  "have": {
+    "ipa": "/ˈhæv/",
+    "zh": "有或已经",
+    "lemma": "have"
+  },
+  "health": {
+    "ipa": "/ˈhɛɫθ/",
+    "zh": "健康",
+    "lemma": "health"
+  },
+  "healthy": {
+    "ipa": "/ˈhɛɫθi/",
+    "zh": "健康的",
+    "lemma": "healthy"
+  },
+  "heat": {
+    "ipa": "/ˈhit/",
+    "zh": "热量",
+    "lemma": "heat"
+  },
+  "help": {
+    "ipa": "/ˈhɛɫp/",
+    "zh": "帮助",
+    "lemma": "help"
+  },
+  "helps": {
+    "ipa": "/ˈhɛɫps/",
+    "zh": "有助于",
+    "lemma": "help"
+  },
+  "her": {
+    "ipa": "/ˈhɝ/",
+    "zh": "她的",
+    "lemma": "her"
+  },
+  "higher": {
+    "ipa": "/ˈhaɪɝ/",
+    "zh": "更高的",
+    "lemma": "high"
+  },
+  "highly": {
+    "ipa": "/ˈhaɪɫi/",
+    "zh": "高度地",
+    "lemma": "highly"
+  },
+  "home": {
+    "ipa": "/ˈhoʊm/",
+    "zh": "家园",
+    "lemma": "home"
+  },
+  "hormones": {
+    "ipa": "/ˈhɔɹˌmoʊnz/",
+    "zh": "激素",
+    "lemma": "hormone"
+  },
+  "hour": {
+    "ipa": "/ˈaʊɝ/",
+    "zh": "小时",
+    "lemma": "hour"
+  },
+  "hours": {
+    "ipa": "/ˈaʊɝz/",
+    "zh": "数小时",
+    "lemma": "hour"
+  },
+  "households": {
+    "ipa": "/ˈhaʊsˌhoʊɫdz/",
+    "zh": "家庭",
+    "lemma": "household"
+  },
+  "how": {
+    "ipa": "/ˈhaʊ/",
+    "zh": "如何",
+    "lemma": "how"
+  },
+  "human": {
+    "ipa": "/ˈhjumən/",
+    "zh": "人类的",
+    "lemma": "human"
+  },
+  "if": {
+    "ipa": "/ˈɪf/",
+    "zh": "如果",
+    "lemma": "if"
+  },
+  "imaging": {
+    "ipa": "/ˈɪmɪdʒɪŋ/",
+    "zh": "成像",
+    "lemma": "imaging"
+  },
+  "impact": {
+    "ipa": "/ˈɪmpækt/",
+    "zh": "影响",
+    "lemma": "impact"
+  },
+  "impacts": {
+    "ipa": "/ˈɪmpæks/",
+    "zh": "影响",
+    "lemma": "impact"
+  },
+  "in": {
+    "ipa": "/ˈɪn/",
+    "zh": "在…中",
+    "lemma": "in"
+  },
+  "inadequate": {
+    "ipa": "/ˌɪˈnædəˌkweɪt/",
+    "zh": "不足的",
+    "lemma": "inadequate"
+  },
+  "including": {
+    "ipa": "/ˌɪnˈkɫudɪŋ/",
+    "zh": "包括",
+    "lemma": "including"
+  },
+  "increase": {
+    "ipa": "/ˈɪnˌkɹis/",
+    "zh": "增大",
+    "lemma": "increase"
+  },
+  "individual": {
+    "ipa": "/ˌɪndəˈvɪdʒəwəɫ/",
+    "zh": "单独的",
+    "lemma": "individual"
+  },
+  "informed": {
+    "ipa": "/ˌɪnˈfɔɹmd/",
+    "zh": "有依据的",
+    "lemma": "informed"
+  },
+  "infrastructure": {
+    "ipa": "/ˌɪnfɹəˈstɹəktʃɝ/",
+    "zh": "基础设施",
+    "lemma": "infrastructure"
+  },
+  "inhabited": {
+    "ipa": "/ˌɪnˈhæbətəd/",
+    "zh": "有生命居住的",
+    "lemma": "inhabit"
+  },
+  "intelligence": {
+    "ipa": "/ˌɪnˈtɛɫədʒəns/",
+    "zh": "智能",
+    "lemma": "intelligence"
+  },
+  "involved": {
+    "ipa": "/ˌɪnˈvɑɫvd/",
+    "zh": "参与",
+    "lemma": "involve"
+  },
+  "is": {
+    "ipa": "/ˈɪz/",
+    "zh": "是",
+    "lemma": "be"
+  },
+  "islands": {
+    "ipa": "/ˈaɪɫəndz/",
+    "zh": "岛",
+    "lemma": "island"
+  },
+  "it": {
+    "ipa": "/ˈɪt/",
+    "zh": "它",
+    "lemma": "it"
+  },
+  "it's": {
+    "ipa": "/ˈɪts/",
+    "zh": "它是",
+    "lemma": "it's"
+  },
+  "job": {
+    "ipa": "/ˈdʒɑb/",
+    "zh": "工作",
+    "lemma": "job"
+  },
+  "jointly": {
+    "ipa": "/ˈdʒɔɪntɫi/",
+    "zh": "共同地",
+    "lemma": "jointly"
+  },
+  "judgment": {
+    "ipa": "/ˈdʒədʒmənt/",
+    "zh": "判断力",
+    "lemma": "judgment"
+  },
+  "just": {
+    "ipa": "/ˈdʒəst/",
+    "zh": "仅仅",
+    "lemma": "just"
+  },
+  "know": {
+    "ipa": "/ˈnoʊ/",
+    "zh": "知道",
+    "lemma": "know"
+  },
+  "known": {
+    "ipa": "/ˈnoʊn/",
+    "zh": "被称为",
+    "lemma": "known"
+  },
+  "land": {
+    "ipa": "/ˈɫænd/",
+    "zh": "陆地",
+    "lemma": "land"
+  },
+  "landfills": {
+    "ipa": "/ˈɫændˌfɪɫz/",
+    "zh": "填埋场",
+    "lemma": "landfills"
+  },
+  "landsat": {
+    "ipa": "/ˈlændsæt/",
+    "zh": "陆地卫星",
+    "lemma": "landsat"
+  },
+  "landscapes": {
+    "ipa": "/ˈɫænˌskeɪps/",
+    "zh": "景观",
+    "lemma": "landscapes"
+  },
+  "large": {
+    "ipa": "/ˈɫɑɹdʒ/",
+    "zh": "大的",
+    "lemma": "large"
+  },
+  "larger": {
+    "ipa": "/ˈɫɑɹdʒɝ/",
+    "zh": "更大的",
+    "lemma": "large"
+  },
+  "largest": {
+    "ipa": "/ˈɫɑɹdʒəst/",
+    "zh": "最大的",
+    "lemma": "large"
+  },
+  "layer": {
+    "ipa": "/ˈɫeɪɝ/",
+    "zh": "一层",
+    "lemma": "layer"
+  },
+  "leaning": {
+    "ipa": "/ˈɫinɪŋ/",
+    "zh": "倾斜",
+    "lemma": "lean"
+  },
+  "leave": {
+    "ipa": "/ˈɫiv/",
+    "zh": "使处于",
+    "lemma": "leave"
+  },
+  "leaving": {
+    "ipa": "/ˈɫivɪŋ/",
+    "zh": "留出",
+    "lemma": "leave"
+  },
+  "leftovers": {
+    "ipa": "/ˈɫɛfˌtoʊvɝz/",
+    "zh": "剩余饭菜",
+    "lemma": "leftover"
+  },
+  "less": {
+    "ipa": "/ˈɫɛs/",
+    "zh": "较少",
+    "lemma": "less"
+  },
+  "letters": {
+    "ipa": "/ˈɫɛtɝz/",
+    "zh": "字母或信件",
+    "lemma": "letter"
+  },
+  "life": {
+    "ipa": "/ˈɫaɪf/",
+    "zh": "一生",
+    "lemma": "life"
+  },
+  "light": {
+    "ipa": "/ˈɫaɪt/",
+    "zh": "光线",
+    "lemma": "light"
+  },
+  "limit": {
+    "ipa": "/ˈɫɪmət/",
+    "zh": "界限",
+    "lemma": "limit"
+  },
+  "limited": {
+    "ipa": "/ˈɫɪmətəd/",
+    "zh": "有限的",
+    "lemma": "limited"
+  },
+  "line": {
+    "ipa": "/ˈɫaɪn/",
+    "zh": "排列",
+    "lemma": "line"
+  },
+  "liquid": {
+    "ipa": "/ˈɫɪkwəd/",
+    "zh": "液态的",
+    "lemma": "liquid"
+  },
+  "listening": {
+    "ipa": "/ˈɫɪsənɪŋ/",
+    "zh": "聆听",
+    "lemma": "listen"
+  },
+  "living": {
+    "ipa": "/ˈɫɪvɪŋ/",
+    "zh": "有生命的",
+    "lemma": "living"
+  },
+  "long": {
+    "ipa": "/ˈɫɔŋ/",
+    "zh": "长的",
+    "lemma": "long"
+  },
+  "longest": {
+    "ipa": "/ˈɫɔŋɡəst/",
+    "zh": "最长的",
+    "lemma": "long"
+  },
+  "look": {
+    "ipa": "/ˈɫʊk/",
+    "zh": "看或考察",
+    "lemma": "look"
+  },
+  "lose": {
+    "ipa": "/ˈɫuz/",
+    "zh": "失去",
+    "lemma": "lose"
+  },
+  "made": {
+    "ipa": "/ˈmeɪd/",
+    "zh": "制作或作出",
+    "lemma": "make"
+  },
+  "maintain": {
+    "ipa": "/meɪnˈteɪn/",
+    "zh": "维持",
+    "lemma": "maintain"
+  },
+  "make": {
+    "ipa": "/ˈmeɪk/",
+    "zh": "使得",
+    "lemma": "make"
+  },
+  "makers": {
+    "ipa": "/ˈmeɪkɝz/",
+    "zh": "制定者",
+    "lemma": "makers"
+  },
+  "making": {
+    "ipa": "/ˈmeɪkɪŋ/",
+    "zh": "作出或创作",
+    "lemma": "make"
+  },
+  "manage": {
+    "ipa": "/ˈmænədʒ/",
+    "zh": "管理",
+    "lemma": "manage"
+  },
+  "managed": {
+    "ipa": "/ˈmænədʒd/",
+    "zh": "被管理",
+    "lemma": "manage"
+  },
+  "matters": {
+    "ipa": "/ˈmætɝz/",
+    "zh": "要紧",
+    "lemma": "matter"
+  },
+  "may": {
+    "ipa": "/ˈmeɪ/",
+    "zh": "可能",
+    "lemma": "may"
+  },
+  "mean": {
+    "ipa": "/ˈmin/",
+    "zh": "意味着",
+    "lemma": "mean"
+  },
+  "means": {
+    "ipa": "/ˈminz/",
+    "zh": "意思是",
+    "lemma": "mean"
+  },
+  "measures": {
+    "ipa": "/ˈmɛʒɝz/",
+    "zh": "衡量",
+    "lemma": "measure"
+  },
+  "meeting": {
+    "ipa": "/ˈmitɪŋ/",
+    "zh": "会议",
+    "lemma": "meeting"
+  },
+  "memories": {
+    "ipa": "/ˈmɛmɝiz/",
+    "zh": "记忆",
+    "lemma": "memory"
+  },
+  "metal": {
+    "ipa": "/ˈmɛtəɫ/",
+    "zh": "金属",
+    "lemma": "metal"
+  },
+  "miss": {
+    "ipa": "/ˈmɪs/",
+    "zh": "错过",
+    "lemma": "miss"
+  },
+  "missions": {
+    "ipa": "/ˈmɪʃənz/",
+    "zh": "任务",
+    "lemma": "mission"
+  },
+  "moisture": {
+    "ipa": "/ˈmɔɪstʃɝ/",
+    "zh": "水分",
+    "lemma": "moisture"
+  },
+  "money": {
+    "ipa": "/ˈməni/",
+    "zh": "钱",
+    "lemma": "money"
+  },
+  "moon": {
+    "ipa": "/ˈmun/",
+    "zh": "月球",
+    "lemma": "moon"
+  },
+  "more": {
+    "ipa": "/ˈmɔɹ/",
+    "zh": "更多",
+    "lemma": "more"
+  },
+  "most": {
+    "ipa": "/ˈmoʊs/",
+    "zh": "大多数",
+    "lemma": "most"
+  },
+  "move": {
+    "ipa": "/ˈmuv/",
+    "zh": "移动",
+    "lemma": "move"
+  },
+  "movement": {
+    "ipa": "/ˈmuvmənt/",
+    "zh": "运动",
+    "lemma": "movement"
+  },
+  "moves": {
+    "ipa": "/ˈmuvz/",
+    "zh": "移动",
+    "lemma": "move"
+  },
+  "much": {
+    "ipa": "/ˈmətʃ/",
+    "zh": "多少",
+    "lemma": "much"
+  },
+  "music": {
+    "ipa": "/ˈmjuzɪk/",
+    "zh": "音乐",
+    "lemma": "music"
+  },
+  "must": {
+    "ipa": "/ˈməst/",
+    "zh": "必须",
+    "lemma": "must"
+  },
+  "mythology": {
+    "ipa": "/məˈθɑɫəˌdʒi/",
+    "zh": "神话",
+    "lemma": "mythology"
+  },
+  "name": {
+    "ipa": "/ˈneɪm/",
+    "zh": "名称",
+    "lemma": "name"
+  },
+  "nasa": {
+    "ipa": "/ˈnæsə/",
+    "zh": "美国国家航空航天局",
+    "lemma": "nasa"
+  },
+  "natural": {
+    "ipa": "/ˈnætʃɝəɫ/",
+    "zh": "自然的",
+    "lemma": "natural"
+  },
+  "nearby": {
+    "ipa": "/ˈnɪɹˈbaɪ/",
+    "zh": "邻近的",
+    "lemma": "nearby"
+  },
+  "necessarily": {
+    "ipa": "/ˌnɛsəˈsɛɹəɫi/",
+    "zh": "必然地",
+    "lemma": "necessarily"
+  },
+  "needs": {
+    "ipa": "/ˈnidz/",
+    "zh": "需要",
+    "lemma": "need"
+  },
+  "neurotransmitters": {
+    "ipa": "/ˌnʊroʊtrænzˈmɪtərz/",
+    "zh": "神经递质",
+    "lemma": "neurotransmitter"
+  },
+  "new": {
+    "ipa": "/ˈnju/",
+    "zh": "新的",
+    "lemma": "new"
+  },
+  "night": {
+    "ipa": "/ˈnaɪt/",
+    "zh": "夜晚",
+    "lemma": "night"
+  },
+  "nine": {
+    "ipa": "/ˈnaɪn/",
+    "zh": "九",
+    "lemma": "nine"
+  },
+  "northern": {
+    "ipa": "/ˈnɔɹðɝn/",
+    "zh": "北方的",
+    "lemma": "northern"
+  },
+  "not": {
+    "ipa": "/ˈnɑt/",
+    "zh": "不",
+    "lemma": "not"
+  },
+  "numbers": {
+    "ipa": "/ˈnəmbɝz/",
+    "zh": "数字",
+    "lemma": "number"
+  },
+  "object": {
+    "ipa": "/ˈɑbdʒɛkt/",
+    "zh": "物体",
+    "lemma": "object"
+  },
+  "observing": {
+    "ipa": "/əbˈzɝvɪŋ/",
+    "zh": "观测",
+    "lemma": "observe"
+  },
+  "occasionally": {
+    "ipa": "/əˈkeɪʒənəɫi/",
+    "zh": "偶尔",
+    "lemma": "occasionally"
+  },
+  "occur": {
+    "ipa": "/əˈkɝ/",
+    "zh": "发生",
+    "lemma": "occur"
+  },
+  "of": {
+    "ipa": "/ˈəv/",
+    "zh": "的",
+    "lemma": "of"
+  },
+  "often": {
+    "ipa": "/ˈɔfən/",
+    "zh": "经常",
+    "lemma": "often"
+  },
+  "old": {
+    "ipa": "/ˈoʊɫd/",
+    "zh": "古老的",
+    "lemma": "old"
+  },
+  "on": {
+    "ipa": "/ˈɑn/",
+    "zh": "在…上",
+    "lemma": "on"
+  },
+  "once": {
+    "ipa": "/ˈwəns/",
+    "zh": "一次",
+    "lemma": "once"
+  },
+  "one": {
+    "ipa": "/ˈwən/",
+    "zh": "一",
+    "lemma": "one"
+  },
+  "only": {
+    "ipa": "/ˈoʊnɫi/",
+    "zh": "唯一或仅",
+    "lemma": "only"
+  },
+  "or": {
+    "ipa": "/ˈɔɹ/",
+    "zh": "或者",
+    "lemma": "or"
+  },
+  "orbit": {
+    "ipa": "/ˈɔɹbət/",
+    "zh": "沿轨道运行",
+    "lemma": "orbit"
+  },
+  "other": {
+    "ipa": "/ˈəðɝ/",
+    "zh": "其他的",
+    "lemma": "other"
+  },
+  "our": {
+    "ipa": "/ˈaʊɝ/",
+    "zh": "我们的",
+    "lemma": "our"
+  },
+  "out": {
+    "ipa": "/ˈaʊt/",
+    "zh": "向外",
+    "lemma": "out"
+  },
+  "outlying": {
+    "ipa": "/ˈaʊtˌɫaɪɪŋ/",
+    "zh": "外围的",
+    "lemma": "outlying"
+  },
+  "over": {
+    "ipa": "/ˈoʊvɝ/",
+    "zh": "在…期间",
+    "lemma": "over"
+  },
+  "overlook": {
+    "ipa": "/ˈoʊvɝˌɫʊk/",
+    "zh": "忽略",
+    "lemma": "overlook"
+  },
+  "paper": {
+    "ipa": "/ˈpeɪpɝ/",
+    "zh": "纸面或书面安排",
+    "lemma": "paper"
+  },
+  "part": {
+    "ipa": "/ˈpɑɹt/",
+    "zh": "部分",
+    "lemma": "part"
+  },
+  "partially": {
+    "ipa": "/ˈpɑɹʃəɫi/",
+    "zh": "部分地",
+    "lemma": "partially"
+  },
+  "partly": {
+    "ipa": "/ˈpɑɹtɫi/",
+    "zh": "部分地",
+    "lemma": "partly"
+  },
+  "parts": {
+    "ipa": "/ˈpɑɹts/",
+    "zh": "部分",
+    "lemma": "part"
+  },
+  "passes": {
+    "ipa": "/ˈpæsəz/",
+    "zh": "经过",
+    "lemma": "pass"
+  },
+  "people": {
+    "ipa": "/ˈpipəɫ/",
+    "zh": "人们",
+    "lemma": "people"
+  },
+  "percent": {
+    "ipa": "/pɝˈsɛnt/",
+    "zh": "百分之",
+    "lemma": "percent"
+  },
+  "performing": {
+    "ipa": "/pɝˈfɔɹmɪŋ/",
+    "zh": "演奏",
+    "lemma": "perform"
+  },
+  "phone": {
+    "ipa": "/ˈfoʊn/",
+    "zh": "手机",
+    "lemma": "phone"
+  },
+  "physical": {
+    "ipa": "/ˈfɪzɪkəɫ/",
+    "zh": "身体的",
+    "lemma": "physical"
+  },
+  "place": {
+    "ipa": "/ˈpɫeɪs/",
+    "zh": "地方",
+    "lemma": "place"
+  },
+  "places": {
+    "ipa": "/ˈpɫeɪsəz/",
+    "zh": "地点",
+    "lemma": "place"
+  },
+  "plan": {
+    "ipa": "/ˈpɫæn/",
+    "zh": "计划",
+    "lemma": "plan"
+  },
+  "plane": {
+    "ipa": "/ˈpɫeɪn/",
+    "zh": "平面",
+    "lemma": "plane"
+  },
+  "planet": {
+    "ipa": "/ˈpɫænət/",
+    "zh": "行星",
+    "lemma": "planet"
+  },
+  "planet's": {
+    "ipa": "/ˈpɫænəts/",
+    "zh": "行星的",
+    "lemma": "planet"
+  },
+  "planets": {
+    "ipa": "/ˈpɫænəts/",
+    "zh": "行星",
+    "lemma": "planet"
+  },
+  "plays": {
+    "ipa": "/ˈpɫeɪz/",
+    "zh": "发挥",
+    "lemma": "play"
+  },
+  "pockets": {
+    "ipa": "/ˈpɑkəts/",
+    "zh": "局部区域",
+    "lemma": "pocket"
+  },
+  "policy": {
+    "ipa": "/ˈpɑɫəsi/",
+    "zh": "政策",
+    "lemma": "policy"
+  },
+  "powerful": {
+    "ipa": "/ˈpaʊɝfəɫ/",
+    "zh": "强有力的",
+    "lemma": "powerful"
+  },
+  "prepare": {
+    "ipa": "/pɹiˈpɛɹ/",
+    "zh": "准备",
+    "lemma": "prepare"
+  },
+  "preventing": {
+    "ipa": "/pɹiˈvɛnɪŋ/",
+    "zh": "防止",
+    "lemma": "prevent"
+  },
+  "problems": {
+    "ipa": "/ˈpɹɑbɫəmz/",
+    "zh": "问题",
+    "lemma": "problem"
+  },
+  "produce": {
+    "ipa": "/ˈproʊduːs/",
+    "zh": "农产品",
+    "lemma": "produce"
+  },
+  "program": {
+    "ipa": "/ˈpɹoʊˌɡɹæm/",
+    "zh": "计划",
+    "lemma": "program"
+  },
+  "promote": {
+    "ipa": "/pɹəˈmoʊt/",
+    "zh": "促进",
+    "lemma": "promote"
+  },
+  "protect": {
+    "ipa": "/pɹəˈtɛkt/",
+    "zh": "保护",
+    "lemma": "protect"
+  },
+  "provide": {
+    "ipa": "/pɹəˈvaɪd/",
+    "zh": "提供",
+    "lemma": "provide"
+  },
+  "provides": {
+    "ipa": "/pɹəˈvaɪdz/",
+    "zh": "提供",
+    "lemma": "provide"
+  },
+  "psychological": {
+    "ipa": "/ˌsaɪkəˈɫɑdʒɪkəɫ/",
+    "zh": "心理的",
+    "lemma": "psychological"
+  },
+  "quality": {
+    "ipa": "/ˈkwɑɫəti/",
+    "zh": "质量",
+    "lemma": "quality"
+  },
+  "raise": {
+    "ipa": "/ˈɹeɪz/",
+    "zh": "提高",
+    "lemma": "raise"
+  },
+  "re": {
+    "ipa": "/ˈɹeɪ/",
+    "zh": "再次",
+    "lemma": "re"
+  },
+  "reactions": {
+    "ipa": "/ɹiˈækʃənz/",
+    "zh": "反应",
+    "lemma": "reactions"
+  },
+  "read": {
+    "ipa": "/riːd/",
+    "zh": "阅读",
+    "lemma": "read"
+  },
+  "reading": {
+    "ipa": "/ˈɹɛdɪŋ/",
+    "zh": "阅读",
+    "lemma": "read"
+  },
+  "realize": {
+    "ipa": "/ˈɹiəˌɫaɪz/",
+    "zh": "意识到",
+    "lemma": "realize"
+  },
+  "record": {
+    "ipa": "/ˈrɛkərd/",
+    "zh": "记录",
+    "lemma": "record"
+  },
+  "reduce": {
+    "ipa": "/ɹəˈdus/",
+    "zh": "减少",
+    "lemma": "reduce"
+  },
+  "referred": {
+    "ipa": "/ɹəˈfɝd/",
+    "zh": "称为",
+    "lemma": "refer"
+  },
+  "relative": {
+    "ipa": "/ˈɹɛɫətɪv/",
+    "zh": "相对于",
+    "lemma": "relative"
+  },
+  "release": {
+    "ipa": "/ɹiˈɫis/",
+    "zh": "释放",
+    "lemma": "release"
+  },
+  "reliable": {
+    "ipa": "/ɹiˈɫaɪəbəɫ/",
+    "zh": "可靠的",
+    "lemma": "reliable"
+  },
+  "remainder": {
+    "ipa": "/ɹiˈmeɪndɝ/",
+    "zh": "剩余部分",
+    "lemma": "remainder"
+  },
+  "report": {
+    "ipa": "/ɹiˈpɔɹt/",
+    "zh": "报告",
+    "lemma": "report"
+  },
+  "repurposed": {
+    "ipa": "/ˌriːˈpɝpəst/",
+    "zh": "改作他用",
+    "lemma": "repurpose"
+  },
+  "request": {
+    "ipa": "/ɹiˈkwɛst/",
+    "zh": "请求",
+    "lemma": "request"
+  },
+  "requires": {
+    "ipa": "/ɹiˈkwaɪɝz/",
+    "zh": "需要",
+    "lemma": "require"
+  },
+  "resources": {
+    "ipa": "/ˈɹisɔɹsɪz/",
+    "zh": "资源",
+    "lemma": "resource"
+  },
+  "respond": {
+    "ipa": "/ɹiˈspɑnd/",
+    "zh": "回应",
+    "lemma": "respond"
+  },
+  "risk": {
+    "ipa": "/ˈɹɪsk/",
+    "zh": "风险",
+    "lemma": "risk"
+  },
+  "roads": {
+    "ipa": "/ˈɹoʊdz/",
+    "zh": "道路",
+    "lemma": "road"
+  },
+  "rock": {
+    "ipa": "/ˈɹɑk/",
+    "zh": "岩石",
+    "lemma": "rock"
+  },
+  "role": {
+    "ipa": "/ˈɹoʊɫ/",
+    "zh": "作用",
+    "lemma": "role"
+  },
+  "roman": {
+    "ipa": "/ˈɹoʊmən/",
+    "zh": "罗马的",
+    "lemma": "roman"
+  },
+  "room": {
+    "ipa": "/ˈɹum/",
+    "zh": "空间",
+    "lemma": "room"
+  },
+  "saline": {
+    "ipa": "/səˈɫin/",
+    "zh": "含盐的",
+    "lemma": "saline"
+  },
+  "salty": {
+    "ipa": "/ˈsɔɫti/",
+    "zh": "咸的",
+    "lemma": "salty"
+  },
+  "same": {
+    "ipa": "/ˈseɪm/",
+    "zh": "相同的",
+    "lemma": "same"
+  },
+  "satellite": {
+    "ipa": "/ˈsætəˌɫaɪt/",
+    "zh": "卫星",
+    "lemma": "satellite"
+  },
+  "satellites": {
+    "ipa": "/ˈsætəˌɫaɪts/",
+    "zh": "多颗卫星",
+    "lemma": "satellite"
+  },
+  "save": {
+    "ipa": "/ˈseɪv/",
+    "zh": "节省",
+    "lemma": "save"
+  },
+  "scientists": {
+    "ipa": "/ˈsaɪəntɪs/",
+    "zh": "科学家",
+    "lemma": "scientist"
+  },
+  "screen": {
+    "ipa": "/ˈskɹin/",
+    "zh": "屏幕",
+    "lemma": "screen"
+  },
+  "season": {
+    "ipa": "/ˈsizən/",
+    "zh": "季节",
+    "lemma": "season"
+  },
+  "sensation": {
+    "ipa": "/sɛnˈseɪʃən/",
+    "zh": "感知",
+    "lemma": "sensation"
+  },
+  "series": {
+    "ipa": "/ˈsɪɹiz/",
+    "zh": "系列",
+    "lemma": "series"
+  },
+  "sewer": {
+    "ipa": "/ˈsuɝ/",
+    "zh": "污水管道",
+    "lemma": "sewer"
+  },
+  "shadow": {
+    "ipa": "/ˈʃæˌdoʊ/",
+    "zh": "阴影",
+    "lemma": "shadow"
+  },
+  "shared": {
+    "ipa": "/ˈʃɛɹd/",
+    "zh": "被分享",
+    "lemma": "share"
+  },
+  "she": {
+    "ipa": "/ˈʃi/",
+    "zh": "她",
+    "lemma": "she"
+  },
+  "short": {
+    "ipa": "/ˈʃɔɹt/",
+    "zh": "短暂的",
+    "lemma": "short"
+  },
+  "should": {
+    "ipa": "/ˈʃʊd/",
+    "zh": "应该",
+    "lemma": "should"
+  },
+  "signals": {
+    "ipa": "/ˈsɪɡnəɫz/",
+    "zh": "信号",
+    "lemma": "signal"
+  },
+  "simple": {
+    "ipa": "/ˈsɪmpəɫ/",
+    "zh": "简单的",
+    "lemma": "simple"
+  },
+  "simply": {
+    "ipa": "/ˈsɪmpɫi/",
+    "zh": "简单地",
+    "lemma": "simply"
+  },
+  "since": {
+    "ipa": "/ˈsɪns/",
+    "zh": "自从",
+    "lemma": "since"
+  },
+  "size": {
+    "ipa": "/ˈsaɪz/",
+    "zh": "大小",
+    "lemma": "size"
+  },
+  "sleep": {
+    "ipa": "/ˈsɫip/",
+    "zh": "睡眠",
+    "lemma": "sleep"
+  },
+  "sleeping": {
+    "ipa": "/ˈsɫipɪŋ/",
+    "zh": "睡觉",
+    "lemma": "sleep"
+  },
+  "slightly": {
+    "ipa": "/ˈsɫaɪtɫi/",
+    "zh": "稍微",
+    "lemma": "slightly"
+  },
+  "small": {
+    "ipa": "/ˈsmɔɫ/",
+    "zh": "小的",
+    "lemma": "small"
+  },
+  "so": {
+    "ipa": "/ˈsoʊ/",
+    "zh": "以便",
+    "lemma": "so"
+  },
+  "social": {
+    "ipa": "/ˈsoʊʃəɫ/",
+    "zh": "社会的",
+    "lemma": "social"
+  },
+  "solar": {
+    "ipa": "/ˈsoʊɫɝ/",
+    "zh": "太阳的",
+    "lemma": "solar"
+  },
+  "solid": {
+    "ipa": "/ˈsɑɫəd/",
+    "zh": "固态的",
+    "lemma": "solid"
+  },
+  "some": {
+    "ipa": "/ˈsəm/",
+    "zh": "一些",
+    "lemma": "some"
+  },
+  "sounds": {
+    "ipa": "/ˈsaʊndz/",
+    "zh": "听起来",
+    "lemma": "sound"
+  },
+  "southern": {
+    "ipa": "/ˈsəðɝn/",
+    "zh": "南方的",
+    "lemma": "southern"
+  },
+  "space": {
+    "ipa": "/ˈspeɪs/",
+    "zh": "太空",
+    "lemma": "space"
+  },
+  "spend": {
+    "ipa": "/ˈspɛnd/",
+    "zh": "花费",
+    "lemma": "spend"
+  },
+  "spends": {
+    "ipa": "/ˈspɛndz/",
+    "zh": "花费",
+    "lemma": "spend"
+  },
+  "spoiled": {
+    "ipa": "/ˈspɔɪɫd/",
+    "zh": "变质的",
+    "lemma": "spoil"
+  },
+  "spreads": {
+    "ipa": "/ˈspɹɛdz/",
+    "zh": "铺开",
+    "lemma": "spread"
+  },
+  "spring": {
+    "ipa": "/ˈspɹɪŋ/",
+    "zh": "春天",
+    "lemma": "spring"
+  },
+  "standard": {
+    "ipa": "/ˈstændɝd/",
+    "zh": "标准的",
+    "lemma": "standard"
+  },
+  "states": {
+    "ipa": "/ˈsteɪts/",
+    "zh": "州",
+    "lemma": "state"
+  },
+  "still": {
+    "ipa": "/ˈstɪɫ/",
+    "zh": "仍然",
+    "lemma": "still"
+  },
+  "stored": {
+    "ipa": "/ˈstɔɹd/",
+    "zh": "储存",
+    "lemma": "store"
+  },
+  "structure": {
+    "ipa": "/ˈstɹəktʃɝ/",
+    "zh": "结构",
+    "lemma": "structure"
+  },
+  "structures": {
+    "ipa": "/ˈstɹəktʃɝz/",
+    "zh": "结构",
+    "lemma": "structure"
+  },
+  "student": {
+    "ipa": "/ˈstudənt/",
+    "zh": "学生",
+    "lemma": "student"
+  },
+  "study": {
+    "ipa": "/ˈstədi/",
+    "zh": "研究",
+    "lemma": "study"
+  },
+  "suburban": {
+    "ipa": "/səˈbɝbən/",
+    "zh": "郊区的",
+    "lemma": "suburban"
+  },
+  "such": {
+    "ipa": "/ˈsətʃ/",
+    "zh": "例如",
+    "lemma": "such"
+  },
+  "suddenly": {
+    "ipa": "/ˈsədənɫi/",
+    "zh": "突然",
+    "lemma": "suddenly"
+  },
+  "sun": {
+    "ipa": "/ˈsən/",
+    "zh": "太阳",
+    "lemma": "sun"
+  },
+  "sun's": {
+    "ipa": "/ˈsənz/",
+    "zh": "太阳的",
+    "lemma": "sun"
+  },
+  "support": {
+    "ipa": "/səˈpɔɹt/",
+    "zh": "支持",
+    "lemma": "support"
+  },
+  "surface": {
+    "ipa": "/ˈsɝfəs/",
+    "zh": "表面",
+    "lemma": "surface"
+  },
+  "survey": {
+    "ipa": "/ˈsɝˌveɪ/",
+    "zh": "调查局",
+    "lemma": "survey"
+  },
+  "sustainably": {
+    "ipa": "/səˈsteɪnəbli/",
+    "zh": "可持续地",
+    "lemma": "sustainably"
+  },
+  "symptoms": {
+    "ipa": "/ˈsɪmptəmz/",
+    "zh": "症状",
+    "lemma": "symptom"
+  },
+  "take": {
+    "ipa": "/ˈteɪk/",
+    "zh": "采取或花费",
+    "lemma": "take"
+  },
+  "taken": {
+    "ipa": "/ˈteɪkən/",
+    "zh": "取自",
+    "lemma": "take"
+  },
+  "takes": {
+    "ipa": "/ˈteɪks/",
+    "zh": "进行",
+    "lemma": "take"
+  },
+  "task": {
+    "ipa": "/ˈtæsk/",
+    "zh": "任务",
+    "lemma": "task"
+  },
+  "tasks": {
+    "ipa": "/ˈtæsks/",
+    "zh": "多项任务",
+    "lemma": "task"
+  },
+  "team": {
+    "ipa": "/ˈtim/",
+    "zh": "团队",
+    "lemma": "team"
+  },
+  "teens": {
+    "ipa": "/ˈtinz/",
+    "zh": "青少年",
+    "lemma": "teen"
+  },
+  "temperatures": {
+    "ipa": "/ˈtɛmpɝətʃɝz/",
+    "zh": "温度",
+    "lemma": "temperature"
+  },
+  "tend": {
+    "ipa": "/ˈtɛnd/",
+    "zh": "往往",
+    "lemma": "tend"
+  },
+  "term": {
+    "ipa": "/ˈtɝm/",
+    "zh": "时期",
+    "lemma": "term"
+  },
+  "text": {
+    "ipa": "/ˈtɛkst/",
+    "zh": "文字",
+    "lemma": "text"
+  },
+  "than": {
+    "ipa": "/ˈðæn/",
+    "zh": "比",
+    "lemma": "than"
+  },
+  "that": {
+    "ipa": "/ˈðæt/",
+    "zh": "引出从句",
+    "lemma": "that"
+  },
+  "the": {
+    "ipa": "/ˈðə/",
+    "zh": "这或该",
+    "lemma": "the"
+  },
+  "their": {
+    "ipa": "/ˈðɛɹ/",
+    "zh": "他们的",
+    "lemma": "their"
+  },
+  "therefore": {
+    "ipa": "/ˈðɛɹˌfɔɹ/",
+    "zh": "因此",
+    "lemma": "therefore"
+  },
+  "these": {
+    "ipa": "/ˈðiz/",
+    "zh": "这些",
+    "lemma": "these"
+  },
+  "they": {
+    "ipa": "/ˈðeɪ/",
+    "zh": "它们",
+    "lemma": "they"
+  },
+  "thin": {
+    "ipa": "/ˈθɪn/",
+    "zh": "薄的",
+    "lemma": "thin"
+  },
+  "things": {
+    "ipa": "/ˈθɪŋz/",
+    "zh": "事物",
+    "lemma": "thing"
+  },
+  "thinking": {
+    "ipa": "/ˈθɪŋkɪŋ/",
+    "zh": "思考",
+    "lemma": "think"
+  },
+  "third": {
+    "ipa": "/ˈθɝd/",
+    "zh": "第三",
+    "lemma": "third"
+  },
+  "this": {
+    "ipa": "/ˈðɪs/",
+    "zh": "这",
+    "lemma": "this"
+  },
+  "those": {
+    "ipa": "/ˈðoʊz/",
+    "zh": "那些",
+    "lemma": "those"
+  },
+  "throughout": {
+    "ipa": "/θɹuˈaʊt/",
+    "zh": "贯穿",
+    "lemma": "throughout"
+  },
+  "throw": {
+    "ipa": "/ˈθɹoʊ/",
+    "zh": "扔",
+    "lemma": "throw"
+  },
+  "time": {
+    "ipa": "/ˈtaɪm/",
+    "zh": "时间",
+    "lemma": "time"
+  },
+  "title": {
+    "ipa": "/ˈtaɪtəɫ/",
+    "zh": "职称",
+    "lemma": "title"
+  },
+  "to": {
+    "ipa": "/ˈtu/",
+    "zh": "向或引出不定式",
+    "lemma": "to"
+  },
+  "today": {
+    "ipa": "/təˈdeɪ/",
+    "zh": "今天",
+    "lemma": "today"
+  },
+  "tool": {
+    "ipa": "/ˈtuɫ/",
+    "zh": "工具",
+    "lemma": "tool"
+  },
+  "toward": {
+    "ipa": "/ˈtɔɹd/",
+    "zh": "朝向",
+    "lemma": "toward"
+  },
+  "twice": {
+    "ipa": "/ˈtwaɪs/",
+    "zh": "两次",
+    "lemma": "twice"
+  },
+  "two": {
+    "ipa": "/ˈtu/",
+    "zh": "二",
+    "lemma": "two"
+  },
+  "under": {
+    "ipa": "/ˈəndɝ/",
+    "zh": "在…下",
+    "lemma": "under"
+  },
+  "understand": {
+    "ipa": "/ˌəndɝˈstænd/",
+    "zh": "理解",
+    "lemma": "understand"
+  },
+  "understanding": {
+    "ipa": "/ˌəndɝˈstændɪŋ/",
+    "zh": "了解",
+    "lemma": "understanding"
+  },
+  "uneaten": {
+    "ipa": "/ʌnˈiːtən/",
+    "zh": "未被食用的",
+    "lemma": "uneaten"
+  },
+  "unique": {
+    "ipa": "/juˈnik/",
+    "zh": "独特的",
+    "lemma": "unique"
+  },
+  "united": {
+    "ipa": "/juˈnaɪtɪd/",
+    "zh": "联合的",
+    "lemma": "united"
+  },
+  "until": {
+    "ipa": "/ənˈtɪɫ/",
+    "zh": "直到",
+    "lemma": "until"
+  },
+  "up": {
+    "ipa": "/ˈəp/",
+    "zh": "向上或完成动作",
+    "lemma": "up"
+  },
+  "urban": {
+    "ipa": "/ˈɝbən/",
+    "zh": "城市的",
+    "lemma": "urban"
+  },
+  "use": {
+    "ipa": "/ˈjus/",
+    "zh": "使用",
+    "lemma": "use"
+  },
+  "used": {
+    "ipa": "/ˈjuzd/",
+    "zh": "被使用",
+    "lemma": "use"
+  },
+  "usgs": {
+    "ipa": "/ˌjuː ɛs dʒiː ˈɛs/",
+    "zh": "美国地质调查局",
+    "lemma": "usgs"
+  },
+  "using": {
+    "ipa": "/ˈjuzɪŋ/",
+    "zh": "使用",
+    "lemma": "use"
+  },
+  "usual": {
+    "ipa": "/ˈjuʒəwəɫ/",
+    "zh": "通常的",
+    "lemma": "usual"
+  },
+  "variety": {
+    "ipa": "/vɝˈaɪəti/",
+    "zh": "多种",
+    "lemma": "variety"
+  },
+  "vegetables": {
+    "ipa": "/ˈvɛdʒtəbəɫz/",
+    "zh": "蔬菜",
+    "lemma": "vegetable"
+  },
+  "venus": {
+    "ipa": "/ˈvinəs/",
+    "zh": "金星",
+    "lemma": "venus"
+  },
+  "very": {
+    "ipa": "/ˈvɛɹi/",
+    "zh": "非常",
+    "lemma": "very"
+  },
+  "view": {
+    "ipa": "/ˈvju/",
+    "zh": "景象",
+    "lemma": "view"
+  },
+  "vital": {
+    "ipa": "/ˈvaɪtəɫ/",
+    "zh": "至关重要的",
+    "lemma": "vital"
+  },
+  "wake": {
+    "ipa": "/ˈweɪk/",
+    "zh": "醒来",
+    "lemma": "wake"
+  },
+  "was": {
+    "ipa": "/ˈwɑz/",
+    "zh": "是",
+    "lemma": "be"
+  },
+  "waste": {
+    "ipa": "/ˈweɪst/",
+    "zh": "浪费",
+    "lemma": "waste"
+  },
+  "wasted": {
+    "ipa": "/ˈweɪstɪd/",
+    "zh": "被浪费的",
+    "lemma": "waste"
+  },
+  "water": {
+    "ipa": "/ˈwɔtɝ/",
+    "zh": "水",
+    "lemma": "water"
+  },
+  "way": {
+    "ipa": "/ˈweɪ/",
+    "zh": "方式",
+    "lemma": "way"
+  },
+  "ways": {
+    "ipa": "/ˈweɪz/",
+    "zh": "方式",
+    "lemma": "way"
+  },
+  "we": {
+    "ipa": "/ˈwi/",
+    "zh": "我们",
+    "lemma": "we"
+  },
+  "well": {
+    "ipa": "/ˈwɛɫ/",
+    "zh": "良好地",
+    "lemma": "well"
+  },
+  "what": {
+    "ipa": "/ˈhwət/",
+    "zh": "什么",
+    "lemma": "what"
+  },
+  "when": {
+    "ipa": "/ˈhwɛn/",
+    "zh": "当…时",
+    "lemma": "when"
+  },
+  "where": {
+    "ipa": "/ˈhwɛɹ/",
+    "zh": "在…的地方",
+    "lemma": "where"
+  },
+  "which": {
+    "ipa": "/ˈhwɪtʃ/",
+    "zh": "指代前文的事物",
+    "lemma": "which"
+  },
+  "while": {
+    "ipa": "/ˈhwaɪɫ/",
+    "zh": "当…时或虽然",
+    "lemma": "while"
+  },
+  "who": {
+    "ipa": "/ˈhu/",
+    "zh": "指代人的关系代词",
+    "lemma": "who"
+  },
+  "whose": {
+    "ipa": "/ˈhuz/",
+    "zh": "其",
+    "lemma": "whose"
+  },
+  "will": {
+    "ipa": "/ˈwɪɫ/",
+    "zh": "将",
+    "lemma": "will"
+  },
+  "window": {
+    "ipa": "/ˈwɪndoʊ/",
+    "zh": "窗户",
+    "lemma": "window"
+  },
+  "with": {
+    "ipa": "/ˈwɪð/",
+    "zh": "有或带有",
+    "lemma": "with"
+  },
+  "without": {
+    "ipa": "/wɪˈðaʊt/",
+    "zh": "没有",
+    "lemma": "without"
+  },
+  "work": {
+    "ipa": "/ˈwɝk/",
+    "zh": "工作",
+    "lemma": "work"
+  },
+  "worker": {
+    "ipa": "/ˈwɝkɝ/",
+    "zh": "员工",
+    "lemma": "worker"
+  },
+  "working": {
+    "ipa": "/ˈwɝkɪŋ/",
+    "zh": "工作中的",
+    "lemma": "work"
+  },
+  "workplace": {
+    "ipa": "/ˈwɝkˌpɫeɪs/",
+    "zh": "工作场所",
+    "lemma": "workplace"
+  },
+  "year": {
+    "ipa": "/ˈjɪɹ/",
+    "zh": "年",
+    "lemma": "year"
+  },
+  "years": {
+    "ipa": "/ˈjɪɹz/",
+    "zh": "多年",
+    "lemma": "year"
+  },
+  "you": {
+    "ipa": "/ˈju/",
+    "zh": "你",
+    "lemma": "you"
+  },
+  "your": {
+    "ipa": "/ˈjɔɹ/",
+    "zh": "你的",
+    "lemma": "your"
+  },
+  "system": {
+    "ipa": "/ˈsɪstəm/",
+    "zh": "系统",
+    "lemma": "system"
+  },
+  "us": {
+    "ipa": "/ˌjuː ˈɛs/",
+    "zh": "美国",
+    "lemma": "us"
+  }
+}

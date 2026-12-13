@@ -14,7 +14,7 @@ struct ListeningLibrary: View {
                         AudioCatalogList(empty: "这套试卷暂无音轨", load: { try await account.listening.tracks(exam: paper.id) }) { track in
                             if let url = track.url {
                                 NavigationLink {
-                                    ListeningPlayer(url: url, title: track.title)
+                                    ListeningPlayer(url: url, title: track.title, journal: account.profileStore?.training)
                                 } label: {
                                     Label(track.title, systemImage: "waveform")
                                 }
@@ -81,6 +81,8 @@ struct ListeningPlayer: View {
     let url: URL
     let title: String
     var autoplay = true
+    var journal: TrainingJournal?
+    @State private var logged = false
     @State private var playback = ListeningPlayback()
     @State private var scrubbing = false
     @State private var scrubTime: Double?
@@ -164,7 +166,13 @@ struct ListeningPlayer: View {
         .onDisappear { playback.close() }
         .onChange(of: phase) { _, phase in if phase != .active { playback.stop() } }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: RunLoop.main)) { note in
-            if let item = note.object as? AVPlayerItem { playback.ended(item) }
+            if let item = note.object as? AVPlayerItem, item === playback.player.currentItem {
+                if !logged && playback.loop.segment == nil {
+                    journal?.log("听力播至结尾")
+                    logged = true
+                }
+                playback.ended(item)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime).receive(on: RunLoop.main)) { note in
             if let item = note.object as? AVPlayerItem { playback.failedToPlay(item) }

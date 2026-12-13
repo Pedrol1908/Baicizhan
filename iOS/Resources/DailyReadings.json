@@ -1,0 +1,848 @@
+[
+  {
+    "id": "eclipse",
+    "source": "NASA Science",
+    "band": 4,
+    "tag": "天文",
+    "title": "Why the Sun Disappears",
+    "name": "日食为什么没有每月发生",
+    "type": "节选",
+    "url": "https://science.nasa.gov/eclipses/types/",
+    "sentences": [
+      {
+        "en": "Solar eclipses occur when the Sun, the Moon, and Earth line up, either fully or partially.",
+        "zh": "当太阳、月球和地球完全或部分排成一线时，就会发生日食。"
+      },
+      {
+        "en": "Depending on how they align, eclipses provide a unique, exciting view of either the Sun or the Moon.",
+        "zh": "三者的排列方式不同，人们会看到不同寻常、令人兴奋的太阳或月球景象。"
+      },
+      {
+        "en": "A solar eclipse happens when the Moon passes between the Sun and Earth, casting a shadow on Earth that either fully or partially blocks the Sun’s light in some areas.",
+        "zh": "月球从太阳和地球之间经过时，在地球上投下阴影，使部分地区的阳光被全部或部分遮住，这就形成了日食。"
+      },
+      {
+        "en": "This only happens occasionally, because the Moon doesn't orbit in the exact same plane as the Sun and Earth do.",
+        "zh": "这种情况只是偶尔发生，因为月球的轨道与太阳和地球所在的平面并不完全重合。"
+      },
+      {
+        "en": "The time when they are aligned is known as eclipse season, which happens twice a year.",
+        "zh": "它们排成一线的时期被称为食季，一年有两次。"
+      }
+    ],
+    "syntax": {
+      "index": 2,
+      "subject": "A solar eclipse",
+      "verb": "happens",
+      "object": "不及物动词，无宾语",
+      "note": "when 引出时间从句。casting 描写月球经过时的结果，that 修饰 shadow，说明阴影如何遮挡阳光。"
+    },
+    "quiz": [
+      {
+        "stem": "What prevents an eclipse from happening every month?",
+        "choices": [
+          "The size of the Sun.",
+          "The difference in orbital planes.",
+          "The speed of the wind.",
+          "The length of a day."
+        ],
+        "answer": 1,
+        "note": "第四句说明月球的轨道平面并不完全重合。"
+      },
+      {
+        "stem": "What does “casting” mean here?",
+        "choices": [
+          "Discarding a tool.",
+          "Selecting an actor.",
+          "Producing a shadow.",
+          "Throwing a stone."
+        ],
+        "answer": 2,
+        "note": "cast a shadow 是「投下阴影」，后面说明了它的作用。"
+      }
+    ],
+    "glosses": {
+      "plane": "轨道平面",
+      "casting": "投下",
+      "line": "排成一线"
+    }
+  },
+  {
+    "id": "earth",
+    "source": "NASA Science",
+    "band": 4,
+    "tag": "地球",
+    "title": "The Name of Our Planet",
+    "name": "地球这个名字从哪里来",
+    "type": "节选",
+    "url": "https://science.nasa.gov/earth/facts/",
+    "sentences": [
+      {
+        "en": "Earth – our home planet – is the third planet from the Sun, and the fifth largest planet.",
+        "zh": "地球是我们的家园，按离太阳的距离排第三，按大小排第五。"
+      },
+      {
+        "en": "It's the only place we know of inhabited by living things.",
+        "zh": "据我们所知，地球是唯一有生命居住的地方。"
+      },
+      {
+        "en": "While Earth is only the fifth largest planet in the solar system, it is the only planet in our solar system with liquid water on the surface.",
+        "zh": "地球虽只是太阳系第五大行星，却是太阳系中唯一表面有液态水的行星。"
+      },
+      {
+        "en": "Just slightly larger than nearby Venus, Earth is the biggest of the four planets closest to the Sun, all of which are made of rock and metal.",
+        "zh": "地球比邻近的金星稍大，是距太阳最近的四颗行星中最大的一颗。这四颗行星都由岩石和金属构成。"
+      },
+      {
+        "en": "Earth is the only planet in the solar system whose English name does not come from Greek or Roman mythology.",
+        "zh": "地球是太阳系中唯一一个英文名不源于希腊或罗马神话的行星。"
+      },
+      {
+        "en": "The name was taken from Old English and Germanic.",
+        "zh": "这个名字来自古英语和日耳曼语。"
+      },
+      {
+        "en": "It simply means \"the ground.\"",
+        "zh": "它的意思很简单，就是「地面」。"
+      }
+    ],
+    "syntax": {
+      "index": 3,
+      "subject": "Earth",
+      "verb": "is",
+      "object": "表语 the biggest of the four planets",
+      "note": "句首形容词短语补充地球的大小。closest to the Sun 后置修饰 planets，all of which 指这四颗行星。"
+    },
+    "quiz": [
+      {
+        "stem": "How does Earth compare with Venus?",
+        "choices": [
+          "It is a little larger.",
+          "It is much smaller.",
+          "It is equally large.",
+          "It has no rock."
+        ],
+        "answer": 0,
+        "note": "第四句中的 slightly larger 表示稍大一些。"
+      },
+      {
+        "stem": "What makes the English name of Earth unusual?",
+        "choices": [
+          "It describes its size.",
+          "It was given by a Roman.",
+          "It contains two numbers.",
+          "It has no Greek or Roman mythological origin."
+        ],
+        "answer": 3,
+        "note": "第五句把地球名称的来源与其他行星作对比。"
+      }
+    ],
+    "glosses": {
+      "while": "虽然",
+      "ground": "地面",
+      "name": "名字"
+    }
+  },
+  {
+    "id": "islands",
+    "source": "US EPA",
+    "band": 6,
+    "tag": "城市",
+    "title": "An Island Without Water",
+    "name": "城市中没有水的岛",
+    "type": "节选",
+    "url": "https://www.epa.gov/heatislands/learn-about-heat-islands",
+    "sentences": [
+      {
+        "en": "Structures such as buildings, roads, and other infrastructure absorb and re-emit the sun’s heat more than natural landscapes such as forests and water bodies.",
+        "zh": "与森林和水域等自然景观相比，建筑、道路等基础设施吸收并重新释放的太阳热量更多。"
+      },
+      {
+        "en": "Urban areas, where these structures are highly concentrated and greenery is limited, become “islands” of higher temperatures relative to outlying areas.",
+        "zh": "这些设施密集而绿化有限的城区，与周边地区相比，会成为温度更高的「岛」。"
+      },
+      {
+        "en": "These pockets of heat are referred to as “heat islands.”",
+        "zh": "这些局部高温区被称为「热岛」。"
+      },
+      {
+        "en": "Heat islands can form under a variety of conditions, including during the day or night, in small or large cities, in suburban areas, in northern or southern climates, and in any season.",
+        "zh": "热岛可以在多种条件下形成，无论昼夜、城市大小、郊区、南北地区或季节。"
+      }
+    ],
+    "syntax": {
+      "index": 1,
+      "subject": "Urban areas",
+      "verb": "become",
+      "object": "表语 “islands” of higher temperatures",
+      "note": "先跳过逗号之间的 where 从句读主干。从句中 and 连接两个并列分句，relative to 引出比较对象。"
+    },
+    "quiz": [
+      {
+        "stem": "Why can cities stay hotter than their surroundings?",
+        "choices": [
+          "They receive longer hours of daylight.",
+          "They produce more solar energy.",
+          "Built surfaces absorb and release more heat.",
+          "All cities are near the sea."
+        ],
+        "answer": 2,
+        "note": "第一句直接比较了基础设施与自然地表吸收和释放的热量。"
+      },
+      {
+        "stem": "Which statement would the author support?",
+        "choices": [
+          "Heat islands can form in small towns at night.",
+          "Only large cities are affected.",
+          "Heat islands vanish every winter.",
+          "The effect requires a tropical climate."
+        ],
+        "answer": 0,
+        "note": "最后一句列出了昼夜、大小城市和各种气候条件。"
+      }
+    ],
+    "glosses": {
+      "pockets": "局部区域",
+      "bodies": "水域",
+      "emit": "释放"
+    }
+  },
+  {
+    "id": "sleep",
+    "source": "NIH · NHLBI",
+    "band": 4,
+    "tag": "健康",
+    "title": "The Work of Sleep",
+    "name": "入睡后身体在做什么",
+    "type": "节选",
+    "url": "https://www.nhlbi.nih.gov/health/sleep/why-sleep-important",
+    "sentences": [
+      {
+        "en": "Sleep plays a vital role in good health and well-being throughout your life.",
+        "zh": "睡眠对人一生的健康与幸福至关重要。"
+      },
+      {
+        "en": "The way you feel while you are awake depends in part on what happens while you are sleeping.",
+        "zh": "你清醒时的感受，部分取决于睡眠期间发生的事情。"
+      },
+      {
+        "en": "During sleep, your body is working to support healthy brain function and maintain your physical health.",
+        "zh": "在睡眠期间，身体仍在工作，以支持大脑正常运转并维持身体健康。"
+      },
+      {
+        "en": "In children and teens, sleep also helps support growth and development.",
+        "zh": "对儿童和青少年来说，睡眠还有助于生长发育。"
+      },
+      {
+        "en": "Getting inadequate sleep over time can raise your risk for chronic (long-term) health problems.",
+        "zh": "长期睡眠不足会增加出现慢性健康问题的风险。"
+      }
+    ],
+    "syntax": {
+      "index": 1,
+      "subject": "The way you feel while you are awake",
+      "verb": "depends on",
+      "object": "what happens while you are sleeping",
+      "note": "主语中心词是 way，you feel 修饰它。两个 while 从句分别说明清醒和睡眠的时间背景，in part 限定程度。"
+    },
+    "quiz": [
+      {
+        "stem": "What can be inferred about the sleeping body?",
+        "choices": [
+          "It stops supporting the brain.",
+          "It works only in childhood.",
+          "It prevents every chronic condition.",
+          "It remains active in maintaining health."
+        ],
+        "answer": 3,
+        "note": "第三句说明身体在睡眠中仍维持大脑和身体的正常功能。"
+      },
+      {
+        "stem": "What does “in part” suggest?",
+        "choices": [
+          "Sleep is the only influence.",
+          "Other factors may also affect how we feel.",
+          "Sleep has no effect.",
+          "The effect is always harmful."
+        ],
+        "answer": 1,
+        "note": "in part 表示部分取决于，给其他因素留出余地。"
+      }
+    ],
+    "glosses": {
+      "while": "当…时",
+      "part": "在一定程度上",
+      "plays": "发挥"
+    }
+  },
+  {
+    "id": "food",
+    "source": "US EPA",
+    "band": 6,
+    "tag": "环境",
+    "title": "The Cost of an Uneaten Meal",
+    "name": "扔掉一餐饭的代价",
+    "type": "节选",
+    "url": "https://www.epa.gov/recycle/preventing-wasted-food-home",
+    "sentences": [
+      {
+        "en": "Most people don't realize how much food they throw away every day — from uneaten leftovers to spoiled produce to parts of fruits and vegetables that could be eaten or repurposed.",
+        "zh": "大多数人没有意识到每天扔掉了多少食物，包括剩菜、变质的农产品，以及果蔬中可以食用或再利用的部分。"
+      },
+      {
+        "en": "One-third of all food in the United States goes uneaten.",
+        "zh": "在美国，三分之一的食物没有被吃掉。"
+      },
+      {
+        "en": "EPA estimates that in 2019, about 96 percent of households' wasted food ended up in landfills, combustion facilities, or down the drain to the sewer system.",
+        "zh": "美国环保署估计，2019 年家庭浪费的食物中，约 96% 进入了填埋场、焚烧设施或经下水道进入排污系统。"
+      },
+      {
+        "en": "The remainder was composted.",
+        "zh": "其余部分被制成了堆肥。"
+      },
+      {
+        "en": "Preventing food from going to waste is one of the easiest and most powerful actions you can take to save money and reduce your environmental footprint.",
+        "zh": "防止食物被浪费，是既省钱又减少环境足迹的简单有效的办法之一。"
+      }
+    ],
+    "syntax": {
+      "index": 4,
+      "subject": "Preventing food from going to waste",
+      "verb": "is",
+      "object": "表语 one of the easiest and most powerful actions",
+      "note": "动名词短语整体作主语。you can take 是省略关系代词的定语从句，两个并列动词 save 和 reduce 说明目的。"
+    },
+    "quiz": [
+      {
+        "stem": "What is the purpose of the 2019 figure?",
+        "choices": [
+          "To show where most wasted household food went.",
+          "To compare the prices of fruit.",
+          "To predict a rise in food production.",
+          "To measure the cost of composting."
+        ],
+        "answer": 0,
+        "note": "96% 描述家庭废弃食物的去向，和第二句的三分之一口径不同。"
+      },
+      {
+        "stem": "What does “produce” mean in the first sentence?",
+        "choices": [
+          "Industrial output.",
+          "A method of cooking.",
+          "Fresh farm products.",
+          "A financial return."
+        ],
+        "answer": 2,
+        "note": "这里是名词，与 leftovers、fruits、vegetables 并列。"
+      }
+    ],
+    "glosses": {
+      "produce": "农产品",
+      "footprint": "足迹，此处指环境影响",
+      "ended": "最终进入",
+      "going": "变成"
+    }
+  },
+  {
+    "id": "satellite",
+    "source": "NASA Science",
+    "band": 6,
+    "tag": "科技",
+    "title": "A Long View of a Changing Planet",
+    "name": "卫星如何记录地表变迁",
+    "type": "节选",
+    "url": "https://science.nasa.gov/mission/landsat/",
+    "sentences": [
+      {
+        "en": "The NASA/USGS Landsat program provides the longest continuous space-based record of Earth’s land in existence.",
+        "zh": "美国国家航空航天局与地质调查局的陆地卫星计划提供了现存持续时间最长的天基地表记录。"
+      },
+      {
+        "en": "Landsat data are essential for making informed decisions about our planet’s resources and environment.",
+        "zh": "陆地卫星数据对于人们就地球资源和环境作出有依据的决策至关重要。"
+      },
+      {
+        "en": "Landsat has been a cornerstone of global land imaging for more than 50 years.",
+        "zh": "五十多年来，陆地卫星一直是全球陆地成像的重要基础。"
+      },
+      {
+        "en": "Since 1972, consistent and reliable data from Landsat satellites have been used by scientists, policy-makers, and decision-makers to understand and manage Earth’s changing surface.",
+        "zh": "自 1972 年以来，科学家和政策与决策制定者一直利用这些稳定可靠的卫星数据来了解和管理不断变化的地表。"
+      },
+      {
+        "en": "The Landsat program consists of a series of Earth-observing satellite missions jointly managed by NASA and the US Geological Survey (USGS).",
+        "zh": "陆地卫星计划由一系列地球观测卫星任务组成，由美国国家航空航天局和美国地质调查局共同管理。"
+      }
+    ],
+    "syntax": {
+      "index": 3,
+      "subject": "consistent and reliable data from Landsat satellites",
+      "verb": "have been used",
+      "object": "被动结构，by 后是使用数据的人",
+      "note": "Since 1972 提示现在完成时。used 后的 by 引出施事者，to understand and manage 是并列的目的状语。"
+    },
+    "quiz": [
+      {
+        "stem": "What is a major advantage of Landsat?",
+        "choices": [
+          "It replaces land management.",
+          "It records long-term changes consistently.",
+          "It captures only recent events.",
+          "It studies only other planets."
+        ],
+        "answer": 1,
+        "note": "首句和第三句强调观测记录持续的时间长。"
+      },
+      {
+        "stem": "What does “informed decisions” imply?",
+        "choices": [
+          "Public votes.",
+          "Decisions announced in advance.",
+          "Decisions based on tradition.",
+          "Choices supported by evidence."
+        ],
+        "answer": 3,
+        "note": "这里 informed 是有事实或数据依据的。"
+      }
+    ],
+    "glosses": {
+      "record": "观测记录",
+      "informed": "有事实依据的",
+      "surface": "地表"
+    }
+  },
+  {
+    "id": "music",
+    "source": "NIH · NCCIH",
+    "band": 6,
+    "tag": "心理",
+    "title": "How Music Reaches the Brain",
+    "name": "音乐为何能唤起记忆",
+    "type": "节选",
+    "url": "https://www.nccih.nih.gov/health/music-and-health-what-you-need-to-know",
+    "sentences": [
+      {
+        "en": "Listening to or making music affects the brain in ways that may help promote health and manage disease symptoms.",
+        "zh": "聆听或创作音乐会对大脑产生影响，其作用可能有助于促进健康和管理疾病症状。"
+      },
+      {
+        "en": "Performing or listening to music activates a variety of structures in the brain that are involved in thinking, sensation, movement, and emotion.",
+        "zh": "演奏或聆听音乐会激活大脑中参与思考、感知、运动和情绪活动的多种结构。"
+      },
+      {
+        "en": "These brain effects may have physical and psychological benefits.",
+        "zh": "这些对大脑的影响可能对身心都有益。"
+      },
+      {
+        "en": "For example, music causes the release of brain chemicals (neurotransmitters and hormones) that can evoke emotional reactions, memories, and feelings and promote social bonds.",
+        "zh": "例如，音乐会促使大脑释放一些化学物质，如神经递质和激素，这些物质能唤起情绪反应、记忆和感受，还能促进社会联系。"
+      },
+      {
+        "en": "Music can even affect the structure of the brain.",
+        "zh": "音乐甚至能影响大脑的结构。"
+      }
+    ],
+    "syntax": {
+      "index": 3,
+      "subject": "music",
+      "verb": "causes",
+      "object": "the release of brain chemicals",
+      "note": "括号内是 chemicals 的具体例子。that 引导定语从句，can 后有 evoke 与 promote 两个并列谓语。"
+    },
+    "quiz": [
+      {
+        "stem": "What is the role of the chemicals mentioned?",
+        "choices": [
+          "To stop emotions.",
+          "To replace physical activity.",
+          "To trigger reactions and strengthen connections.",
+          "To make memories disappear."
+        ],
+        "answer": 2,
+        "note": "第四句中 evoke 与 promote 分别对应两种作用。"
+      },
+      {
+        "stem": "Why does the author use “may”?",
+        "choices": [
+          "To express a possibility cautiously.",
+          "To order a treatment.",
+          "To deny the evidence.",
+          "To specify a date."
+        ],
+        "answer": 0,
+        "note": "may 体现研究结论中的可能性，不能据此推断人人都会获益。"
+      }
+    ],
+    "glosses": {
+      "bonds": "联系",
+      "making": "创作"
+    }
+  },
+  {
+    "id": "water",
+    "source": "USGS",
+    "band": 4,
+    "tag": "自然",
+    "title": "Water Has Many Homes",
+    "name": "水都藏在哪里",
+    "type": "节选",
+    "url": "https://www.usgs.gov/special-topics/water-science-school/science/water-cycle",
+    "sentences": [
+      {
+        "en": "The water cycle describes where water is on Earth and how it moves.",
+        "zh": "水循环描述了地球上的水在哪里，又如何流动。"
+      },
+      {
+        "en": "Human water use, land use, and climate change all impact the water cycle.",
+        "zh": "人类用水、土地利用和气候变化都会影响水循环。"
+      },
+      {
+        "en": "By understanding these impacts, we can work toward using water sustainably.",
+        "zh": "了解这些影响后，我们可以努力以可持续的方式用水。"
+      },
+      {
+        "en": "Water is stored in the atmosphere, on the land surface, and below the ground.",
+        "zh": "水储存在大气中、地表和地下。"
+      },
+      {
+        "en": "It can be a liquid, a solid, or a gas.",
+        "zh": "它可以呈液态、固态或气态。"
+      },
+      {
+        "en": "Liquid water can be fresh or saline (salty).",
+        "zh": "液态水既可能是淡水，也可能是咸水。"
+      },
+      {
+        "en": "Water moves between the places it is stored.",
+        "zh": "水在这些储存地点之间流动。"
+      }
+    ],
+    "syntax": {
+      "index": 0,
+      "subject": "The water cycle",
+      "verb": "describes",
+      "object": "where water is on Earth and how it moves",
+      "note": "where 和 how 引出两个并列宾语从句。注意从句采用陈述语序，不能把 is 放到 water 前面。"
+    },
+    "quiz": [
+      {
+        "stem": "What can affect the water cycle?",
+        "choices": [
+          "Only the temperature of the sea.",
+          "Only the amount of salt.",
+          "Nothing that people do.",
+          "Both land use and climate change."
+        ],
+        "answer": 3,
+        "note": "第二句列出三种影响因素，其中包括土地利用和气候变化。"
+      },
+      {
+        "stem": "In which sense is “fresh” used?",
+        "choices": [
+          "Recently made.",
+          "Containing little salt.",
+          "Cool to the touch.",
+          "Full of energy."
+        ],
+        "answer": 1,
+        "note": "与 saline 相对，fresh water 指淡水。"
+      }
+    ],
+    "glosses": {
+      "fresh": "淡水的",
+      "impact": "影响",
+      "use": "利用"
+    }
+  },
+  {
+    "id": "screens",
+    "source": "VOA Learning English",
+    "band": 4,
+    "tag": "生活",
+    "title": "A Pause for Tired Eyes",
+    "name": "屏幕前的短暂休息",
+    "type": "导读",
+    "url": "https://learningenglish.voanews.com/a/experts-provide-tips-for-avoiding-computer-linked-vision-trouble/7953508.html",
+    "sentences": [
+      {
+        "en": "A long afternoon at a computer can leave your eyes feeling dry.",
+        "zh": "在电脑前坐上整整一个下午，眼睛可能会发干。"
+      },
+      {
+        "en": "People tend to blink less often when they focus on a screen.",
+        "zh": "人们盯着屏幕时往往眨眼更少。"
+      },
+      {
+        "en": "Each blink spreads a thin layer of moisture across the eye.",
+        "zh": "每次眨眼都会让一层薄薄的水分覆盖眼球表面。"
+      },
+      {
+        "en": "A student who takes a short break to look out of the window gives her eyes a chance to focus on a distant object.",
+        "zh": "学生短暂休息，看看窗外，就能让眼睛有机会聚焦远处的物体。"
+      },
+      {
+        "en": "She can also increase the size of the text so that she can read without leaning forward.",
+        "zh": "她还可以调大字号，这样就能在不前倾的情况下阅读。"
+      },
+      {
+        "en": "Even a small change in a daily habit can make reading more comfortable.",
+        "zh": "即使是日常习惯上的小改变，也能让阅读更舒适。"
+      }
+    ],
+    "syntax": {
+      "index": 3,
+      "subject": "A student who takes a short break to look out of the window",
+      "verb": "gives",
+      "object": "her eyes 和 a chance，双宾语",
+      "note": "who 从句修饰 student。第一个不定式说明休息的目的，第二个说明 chance 的内容。"
+    },
+    "quiz": [
+      {
+        "stem": "Why does the writer mention blinking?",
+        "choices": [
+          "It helps keep the eye moist.",
+          "It improves the quality of images.",
+          "It increases the size of letters.",
+          "It is a test of distance."
+        ],
+        "answer": 0,
+        "note": "第三句说明眨眼能让水分覆盖眼睛。"
+      },
+      {
+        "stem": "Why might someone enlarge the text?",
+        "choices": [
+          "To finish work earlier.",
+          "To avoid daylight.",
+          "To read without leaning forward.",
+          "To measure screen time."
+        ],
+        "answer": 2,
+        "note": "第五句中 so that 引出调大字号的目的。"
+      }
+    ],
+    "glosses": {
+      "break": "休息",
+      "leave": "使…处于",
+      "focus": "聚焦"
+    }
+  },
+  {
+    "id": "saying",
+    "source": "VOA Learning English",
+    "band": 6,
+    "tag": "职场",
+    "title": "The Cost of Saying Yes",
+    "name": "答应之前先算一笔时间账",
+    "type": "导读",
+    "url": "https://learningenglish.voanews.com/a/saying-no-at-work-can-be-good-for-your-health/7945653.html",
+    "sentences": [
+      {
+        "en": "A colleague asks you to prepare a short report before Friday.",
+        "zh": "同事请你在周五之前准备一份简短报告。"
+      },
+      {
+        "en": "It sounds simple until you consider the work that is already on your desk.",
+        "zh": "这听起来很简单，直到你考虑到手头已有的工作。"
+      },
+      {
+        "en": "If you accept the request without discussing your other duties, you may miss a deadline that matters more to the team.",
+        "zh": "如果你没有讨论其他职责就接受请求，你可能会错过对团队更重要的截止日期。"
+      },
+      {
+        "en": "One way to respond is to explain what you can finish today and ask which task should come first.",
+        "zh": "一种回应方式是说明今天能完成什么，再问哪项任务应当优先。"
+      },
+      {
+        "en": "This gives your colleague a chance to adjust the plan.",
+        "zh": "这样同事就有机会调整计划。"
+      },
+      {
+        "en": "A clear limit can protect the quality of the work that both of you have agreed to deliver.",
+        "zh": "明确的界限有助于维护双方承诺交付的工作质量。"
+      }
+    ],
+    "syntax": {
+      "index": 2,
+      "subject": "you",
+      "verb": "may miss",
+      "object": "a deadline",
+      "note": "If 引出条件。without discussing 表示没有经过讨论，that 引出定语从句，解释这个截止日期为何重要。"
+    },
+    "quiz": [
+      {
+        "stem": "What is the main risk of accepting a new task immediately?",
+        "choices": [
+          "The report might be too short.",
+          "A more important task may suffer.",
+          "The team will finish too early.",
+          "The colleague may move desks."
+        ],
+        "answer": 1,
+        "note": "第三句说明未考虑原有工作就接任务可能耽误更重要的事情。"
+      },
+      {
+        "stem": "Which response is most consistent with the passage?",
+        "choices": [
+          "Ignore the request.",
+          "Cancel every other duty.",
+          "Agree before checking the schedule.",
+          "Explain current work and ask about priorities."
+        ],
+        "answer": 3,
+        "note": "第四句建议说明当前能完成的事并询问优先顺序。"
+      }
+    ],
+    "glosses": {
+      "deliver": "交付",
+      "matters": "很重要",
+      "limit": "界限"
+    }
+  },
+  {
+    "id": "clock",
+    "source": "VOA Learning English",
+    "band": 4,
+    "tag": "社会",
+    "title": "Two Clocks in the Morning",
+    "name": "身体里的另一只钟",
+    "type": "导读",
+    "url": "https://learningenglish.voanews.com/a/how-daylight-savings-time-affects-health/8001173.html",
+    "sentences": [
+      {
+        "en": "When the clocks move forward in spring, a meeting at nine may suddenly feel much earlier.",
+        "zh": "春天把钟表拨快后，九点钟的会议可能突然显得早了很多。"
+      },
+      {
+        "en": "The numbers on a phone change at once, but the body needs time to adjust.",
+        "zh": "手机上的数字瞬间就变了，身体却需要时间适应。"
+      },
+      {
+        "en": "Light is one of the signals that help the body decide when to sleep and when to wake up.",
+        "zh": "光线是帮助身体决定何时睡眠、何时醒来的信号之一。"
+      },
+      {
+        "en": "A worker who goes to bed at the usual time may get less sleep on the first night.",
+        "zh": "一位按平时的时间上床睡觉的员工，第一晚可能会少睡一些。"
+      },
+      {
+        "en": "The change is easy to overlook because the working day still begins at the same hour on paper.",
+        "zh": "这一变化很容易被忽略，因为按书面时间表看，上班时间仍然一样。"
+      }
+    ],
+    "syntax": {
+      "index": 2,
+      "subject": "Light",
+      "verb": "is",
+      "object": "表语 one of the signals",
+      "note": "that 指代复数 signals，所以后面用 help。两个 when 加不定式的短语并列作 decide 的宾语。"
+    },
+    "quiz": [
+      {
+        "stem": "What changes most quickly in the passage?",
+        "choices": [
+          "The body clock.",
+          "The amount of sunlight.",
+          "The time shown on a phone.",
+          "The length of spring."
+        ],
+        "answer": 2,
+        "note": "第二句用 at once 强调手机时间会立即改变。"
+      },
+      {
+        "stem": "What does “on paper” refer to here?",
+        "choices": [
+          "The official schedule.",
+          "A newspaper story.",
+          "A printed map.",
+          "A personal letter."
+        ],
+        "answer": 0,
+        "note": "这里指名义上的时间安排，与身体的感受形成对照。"
+      }
+    ],
+    "glosses": {
+      "while": "而",
+      "on": "按…所示",
+      "paper": "书面的时间表",
+      "numbers": "数字",
+      "change": "改变",
+      "light": "光线"
+    }
+  },
+  {
+    "id": "jobs",
+    "source": "International Labour Organization",
+    "band": 6,
+    "tag": "经济",
+    "title": "Jobs Are Made of Tasks",
+    "name": "人工智能究竟改变了什么",
+    "type": "导读",
+    "url": "https://www.ilo.org/publications/generative-ai-and-jobs-refined-global-index-occupational-exposure",
+    "sentences": [
+      {
+        "en": "Two people with the same job title may spend their days doing very different things.",
+        "zh": "职称相同的两个人，每天做的事可能很不一样。"
+      },
+      {
+        "en": "One may prepare standard letters while the other spends hours listening to clients.",
+        "zh": "一个人可能在准备标准信件，另一个人却要花上数小时倾听客户。"
+      },
+      {
+        "en": "A study that measures how much of a job could be affected by artificial intelligence must therefore look at individual tasks.",
+        "zh": "因此，要衡量一份工作有多少内容可能受到人工智能影响，研究就必须考察具体任务。"
+      },
+      {
+        "en": "Exposure to a new tool does not necessarily mean that a worker will lose a job.",
+        "zh": "工作可能接触到新工具，并不必然意味着员工会失业。"
+      },
+      {
+        "en": "Some tasks may take less time, leaving more room for work that requires human judgment.",
+        "zh": "某些任务可能耗时更少，给需要人类判断的工作留下更多空间。"
+      },
+      {
+        "en": "How those gains are shared will depend partly on the decisions made in each workplace.",
+        "zh": "这些收益如何分配，部分取决于各工作场所作出的决定。"
+      }
+    ],
+    "syntax": {
+      "index": 2,
+      "subject": "A study",
+      "verb": "must look at",
+      "object": "individual tasks",
+      "note": "that measures 引导定语从句修饰 study。how much 引出 measures 的宾语从句，could be affected 是带情态动词的被动语态。"
+    },
+    "quiz": [
+      {
+        "stem": "Why compare two people with the same title?",
+        "choices": [
+          "To predict a rise in pay.",
+          "To show that all jobs involve clients.",
+          "To recommend a shorter working day.",
+          "To show why tasks deserve separate analysis."
+        ],
+        "answer": 3,
+        "note": "开头的对比说明职位名称不足以概括具体工作内容。"
+      },
+      {
+        "stem": "What is the writer's view of exposure to a new tool?",
+        "choices": [
+          "It guarantees higher income.",
+          "It need not lead to job loss.",
+          "It removes the need for judgment.",
+          "It is identical across workplaces."
+        ],
+        "answer": 1,
+        "note": "第四句中 not necessarily 表示并非必然。"
+      }
+    ],
+    "glosses": {
+      "letters": "信件",
+      "title": "职称",
+      "study": "研究",
+      "while": "而",
+      "work": "工作",
+      "exposure": "受新技术影响的可能性"
+    }
+  }
+]

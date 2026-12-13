@@ -11,6 +11,56 @@ extension XCTestCase {
 
 @MainActor
 final class EntryUITests: XCTestCase {
+    func testDailyTrainingAndReader() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let training = app.tabBars.buttons["英语训练"]
+        XCTAssertTrue(training.waitForExistence(timeout: 15))
+        training.tap()
+        let first = app.buttons.matching(identifier: "training.article").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 12))
+        XCTAssertEqual(app.buttons.matching(identifier: "training.article").count, 3)
+        capture(app, name: "training-home")
+        first.tap()
+        let reader = app.segmentedControls.firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout: 8))
+        reader.buttons["双语"].tap()
+        capture(app, name: "training-reader")
+        let quiz = app.buttons["reader.quiz"]
+        for _ in 0..<10 {
+            if quiz.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(quiz.waitForExistence(timeout: 6))
+        quiz.tap()
+        XCTAssertTrue(app.navigationBars["阅读测试"].waitForExistence(timeout: 8))
+        capture(app, name: "training-quiz")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    func testTrainingPracticeAndPermissionBoundary() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let training = app.tabBars.buttons["英语训练"]
+        XCTAssertTrue(training.waitForExistence(timeout: 15))
+        training.tap()
+        let speech = app.buttons["training.speaking"]
+        for _ in 0..<5 {
+            if speech.exists && speech.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(speech.waitForExistence(timeout: 8))
+        capture(app, name: "training-tools")
+        speech.tap()
+        XCTAssertTrue(app.buttons["开始跟读"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        capture(app, name: "training-speaking")
+    }
+
     func testReminderDefaultsToOffAndDoesNotPromptOnEntry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

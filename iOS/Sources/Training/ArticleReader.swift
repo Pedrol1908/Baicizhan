@@ -1,0 +1,300 @@
+import SwiftUI
+
+private extension ReadingStatus {
+    var color: Color {
+        switch self {
+        case .familiar: .green
+        case .due: .orange
+        case .new: .blue
+        case .learning: .teal
+        case .unknown: .primary
+        }
+    }
+}
+
+private struct ReadingLookup: Identifiable {
+    let id = UUID()
+    let word: String
+    let line: StudyReading.Line
+}
+
+struct ArticleReader: View {
+    let story: StudyReading
+    let profile: ReadingProfile
+    let journal: TrainingJournal
+    @Environment(\.studyAppearance) private var theme
+    @Environment(\.scenePhase) private var phase
+    @State private var mode = 0
+    @State private var index = 0
+    @State private var playing = false
+    @State private var speed: Float = 1
+    @State private var loop = ReadingLoop()
+    @State private var translated = Set<Int>()
+    @State private var lookup: ReadingLookup?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(story.title).font(.system(.largeTitle, design: .serif, weight: .bold))
+                    Text(story.name).font(.headline)
+                    if let url = URL(string: story.url) {
+                        Link("\(story.source) · \(story.type)  ↗", destination: url).font(.subheadline)
+                    }
+                    Picker("阅读方式", selection: $mode) {
+                        Text("标注").tag(0)
+                        Text("双语").tag(1)
+                        Text("纯英文").tag(2)
+                    }.pickerStyle(.segmented).accessibilityIdentifier("reader.mode")
+                    if mode != 2 {
+                        ViewThatFits {
+                            HStack { legend }
+                            VStack(alignment: .leading) { legend }
+                        }.font(.caption)
+                        Text("轻点英文查词，未核对的词保留原色。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(story.sentences.indices, id: \.self) { i in
+                        line(i).id(i)
+                    }
+                    NavigationLink {
+                        ReadingQuiz(story: story, journal: journal)
+                    } label: {
+                        Label("开始阅读测试", systemImage: "checklist").frame(maxWidth: .infinity)
+                    }.buttonStyle(.glassProminent).accessibilityIdentifier("reader.quiz")
+                }.frame(maxWidth: 650).padding(18).frame(maxWidth: .infinity)
+            }
+            .onChange(of: index) { _, i in
+                if playing { withAnimation { proxy.scrollTo(i, anchor: .center) } }
+            }
+            .onChange(of: playing) { _, active in
+                if active { withAnimation { proxy.scrollTo(index, anchor: .center) } }
+            }
+        }
+        .navigationTitle("外刊精读").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { controls }
+        .background(theme.canvas.ignoresSafeArea())
+        .sheet(item: $lookup) { item in
+            ReadingWordSheet(item: item, story: story, profile: profile)
+                .presentationDetents([.medium, .large])
+        }
+        .onDisappear { pause() }
+        .onChange(of: phase) { _, next in if next != .active { pause() } }
+    }
+
+    @ViewBuilder private var legend: some View {
+        ForEach([ReadingStatus.familiar, .due, .new, .learning], id: \.rawValue) { status in
+            Label(status.title, systemImage: "circle.fill").foregroundStyle(status.color)
+        }
+    }
+
+    private func annotated(_ text: String) -> AttributedString {
+        var result = AttributedString()
+        let raw = text as NSString
+        var cursor = 0
+        let matches = ReadingLibrary.pattern.matches(in: text, range: NSRange(location: 0, length: raw.length))
+        for (number, match) in matches.enumerated() {
+            result += AttributedString(raw.substring(with: NSRange(location: cursor, length: match.range.location - cursor)))
+            let value = raw.substring(with: match.range)
+            var token = AttributedString(value)
+            token.link = URL(string: "trainingword://term/\(number)")
+            token.foregroundColor = mode == 2 ? .primary : profile.status(value).color
+            result += token
+            cursor = NSMaxRange(match.range)
+        }
+        result += AttributedString(raw.substring(from: cursor))
+        return result
+    }
+
+    private func line(_ i: Int) -> some View {
+        let sentence = story.sentences[i]
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(annotated(sentence.en))
+                .font(.system(.title3, design: .serif)).lineSpacing(6)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.openURL, OpenURLAction { url in
+                    let terms = ReadingLibrary.words(sentence.en)
+                    guard url.scheme == "trainingword", let offset = Int(url.lastPathComponent),
+                          terms.indices.contains(offset) else { return .discarded }
+                    pause()
+                    lookup = ReadingLookup(word: terms[offset], line: sentence)
+                    return .handled
+                })
+            if mode == 1 || (mode == 0 && translated.contains(i)) {
+                Text(sentence.zh).foregroundStyle(.secondary).lineSpacing(4)
+            }
+            HStack {
+                Button { play(i, continuous: false) } label: {
+                    Label("第 \(i + 1) 句", systemImage: "speaker.wave.2")
+                }.accessibilityIdentifier("reader.sentence.\(i)")
+                if mode == 0 {
+                    Button(translated.contains(i) ? "收起译文" : "译文") {
+                        if !translated.insert(i).inserted { translated.remove(i) }
+                    }
+                }
+                Spacer()
+                if i == story.syntax.index {
+                    NavigationLink("长难句解析") { List { SyntaxExplanation(story: story) }.navigationTitle("句子结构") }
+                }
+            }.font(.footnote.weight(.medium)).buttonStyle(.borderless)
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(index == i ? theme.accent.opacity(playing ? 0.16 : 0.07) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 15))
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Button("上一句", systemImage: "backward.end.fill") { move(-1) }.disabled(index == 0)
+                Spacer()
+                Button(playing ? "暂停" : "连续朗读", systemImage: playing ? "pause.fill" : "play.fill") {
+                    if playing { pause() } else { play(index, continuous: true) }
+                }.accessibilityIdentifier("reader.play")
+                Spacer()
+                Button("下一句", systemImage: "forward.end.fill") { move(1) }
+                    .disabled(index + 1 == story.sentences.count)
+                Spacer()
+                Menu {
+                    ForEach([Float(0.75), 1, 1.25, 1.5], id: \.self) { rate in
+                        Button("\(rate.formatted())×") {
+                            speed = rate
+                            if playing { play(index, continuous: true) }
+                        }
+                    }
+                } label: { Text("\(speed.formatted())×") }
+            }.labelStyle(.iconOnly).font(.headline)
+            HStack {
+                Text("\(index + 1) / \(story.sentences.count)").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Button("A \(mark(loop.a))") { loop.start(index) }
+                Button("B \(mark(loop.b))") { loop.finish(index); if let a = loop.a { play(a, continuous: true) } }
+                    .disabled(loop.a == nil || index < (loop.a ?? 0))
+                Button("清除循环") { loop = ReadingLoop() }.disabled(loop.a == nil)
+            }.font(.subheadline).buttonStyle(.borderless)
+        }.padding(.horizontal, 22).padding(.vertical, 12)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal).padding(.bottom, 4)
+    }
+
+    private func mark(_ i: Int?) -> String { i.map { String($0 + 1) } ?? "·" }
+    private func move(_ step: Int) {
+        let next = index + step
+        guard story.sentences.indices.contains(next) else { return }
+        play(next, continuous: playing)
+    }
+    private func play(_ i: Int, continuous: Bool) {
+        guard story.sentences.indices.contains(i) else { return }
+        index = i
+        playing = true
+        WordSpeech.shared.readLine(story.sentences[i].en, speed: speed) {
+            guard playing else { return }
+            if continuous, let next = loop.next(i, count: story.sentences.count) { play(next, continuous: true) }
+            else { playing = false }
+        }
+    }
+    private func pause() { playing = false; WordSpeech.shared.stop() }
+}
+
+private struct ReadingWordSheet: View {
+    let item: ReadingLookup
+    let story: StudyReading
+    let profile: ReadingProfile
+    @State private var dictionary = false
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let term = ReadingLibrary.lexicon[item.word]
+        let status = profile.status(item.word)
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.word).font(.title.bold())
+                            Text(term?.ipa ?? "").foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("发音", systemImage: "speaker.wave.2.fill") { WordSpeech.shared.say(item.word) }
+                            .labelStyle(.iconOnly).buttonStyle(.glass)
+                    }
+                    LabeledContent("词书状态") { Text(status.title).foregroundStyle(status.color) }
+                    LabeledContent("本句词义", value: story.glosses[item.word] ?? term?.zh ?? "查看系统词典")
+                }
+                Section("所在句") { Text(item.line.en); Text(item.line.zh).foregroundStyle(.secondary) }
+                Button("系统词典") { dictionary = true }
+            }
+            .toolbar { Button("完成") { dismiss() } }
+            .sheet(isPresented: $dictionary) { DictionaryPage(term: item.word) }
+        }.onDisappear { WordSpeech.shared.stop() }
+    }
+}
+
+struct SyntaxExplanation: View {
+    let story: StudyReading
+    var body: some View {
+        let syntax = story.syntax
+        let line = story.sentences[syntax.index]
+        Section(story.name) {
+            Text(line.en).font(.system(.title3, design: .serif)).lineSpacing(4)
+            Text(line.zh).foregroundStyle(.secondary)
+            Button("朗读", systemImage: "speaker.wave.2") { WordSpeech.shared.say(line.en) }
+        }
+        Section("句子主干") {
+            LabeledContent("主语", value: syntax.subject)
+            LabeledContent("谓语", value: syntax.verb)
+            LabeledContent("宾语或补足成分", value: syntax.object)
+            Text(syntax.note).font(.callout)
+        }
+    }
+}
+
+struct SyntaxTraining: View {
+    let stories: [StudyReading]
+    let journal: TrainingJournal
+    @State private var index = 0
+    @State private var done = false
+    var body: some View {
+        List {
+            if done { Label("今日三句已完成", systemImage: "checkmark.seal.fill") }
+            else if stories.indices.contains(index) {
+                SyntaxExplanation(story: stories[index])
+                Button(index + 1 < stories.count ? "下一句" : "完成分析") {
+                    WordSpeech.shared.stop()
+                    journal.log("长难句")
+                    if index + 1 < stories.count { index += 1 } else { done = true }
+                }
+            }
+        }.navigationTitle("长难句 \(index + 1)/\(stories.count)").onDisappear { WordSpeech.shared.stop() }
+    }
+}
+
+struct ReadingQuiz: View {
+    let story: StudyReading
+    let journal: TrainingJournal
+    @State private var answers: [Int: Int] = [:]
+    @State private var submitted = false
+    private var correct: Int { story.quiz.indices.filter { answers[$0] == story.quiz[$0].answer }.count }
+    var body: some View {
+        List {
+            if submitted { Text("答对 \(correct) / \(story.quiz.count) 题").font(.title2.bold()) }
+            ForEach(story.quiz.indices, id: \.self) { i in
+                let q = story.quiz[i]
+                Section {
+                    Text(q.stem).font(.headline)
+                    ForEach(q.choices.indices, id: \.self) { n in
+                        Button { answers[i] = n } label: {
+                            Label(q.choices[n], systemImage: submitted && q.answer == n ? "checkmark.circle.fill" :
+                                    (answers[i] == n ? "record.circle" : "circle"))
+                                .foregroundStyle(submitted && q.answer == n ? Color.green : Color.primary)
+                        }.disabled(submitted)
+                    }
+                    if submitted { Text(q.note).foregroundStyle(.secondary) }
+                }
+            }
+            if !submitted {
+                Button("交卷") {
+                    submitted = true
+                    journal.log("精读", correct: correct, count: story.quiz.count, article: story.id)
+                }.disabled(answers.count != story.quiz.count)
+            }
+        }.navigationTitle("阅读测试").navigationBarTitleDisplayMode(.inline)
+    }
+}

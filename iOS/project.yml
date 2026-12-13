@@ -6,6 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    VOCABULARY_GROUP: group.com.pedrol1908.vocabularypractice
   configs:
     Release:
       SWIFT_OPTIMIZATION_LEVEL: -Osize
@@ -15,12 +16,17 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: Shared
       - path: Resources
         excludes:
           - Info.plist
+    dependencies:
+      - target: VocabularyWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice
+        CODE_SIGN_ENTITLEMENTS: VocabularyGroup.entitlements
         INFOPLIST_FILE: Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -28,6 +34,22 @@ targets:
       testTargets:
         - VocabularyPracticeTests
         - VocabularyPracticeUITests
+  VocabularyWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes:
+          - Info.plist
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.widgets
+        CODE_SIGN_ENTITLEMENTS: VocabularyGroup.entitlements
+        INFOPLIST_FILE: Widgets/Info.plist
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
   VocabularyPracticeTests:
     type: bundle.unit-test
     platform: iOS

@@ -5,6 +5,7 @@ import Observation
 @Observable
 final class StudyStore {
     private(set) var state: StudyState
+    let training: TrainingJournal
     var alert: String?
 
     @ObservationIgnored private let stateURL: URL
@@ -14,6 +15,7 @@ final class StudyStore {
         .appending(path: "VocabularyPractice", directoryHint: .isDirectory)
         .appending(path: "progress.json"), initialWords: [VocabularyWord] = StarterDeck.words) {
         self.stateURL = stateURL
+        training = TrainingJournal(file: stateURL.deletingPathExtension().appendingPathExtension("training.json"))
         do {
             let data = try Data(contentsOf: stateURL)
             var restored = try JSONDecoder().decode(StudyState.self, from: data)
@@ -69,7 +71,13 @@ final class StudyStore {
     }
 
     func answer(_ value: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
+        let before = state.round
         perform { $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint) }
+        guard before?.id == roundID, before?.feedback == nil,
+              let prompt = before?.current, let result = state.round?.feedback, !result.correct,
+              prompt.kind != .spelling, let word = state.word(withID: prompt.wordID, in: roundID),
+              let picked = prompt.distractors.first(where: { $0.value == result.response }) else { return }
+        training.update { $0.register(word, choice: picked, english: prompt.kind.selectsEnglish) }
     }
 
     func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,

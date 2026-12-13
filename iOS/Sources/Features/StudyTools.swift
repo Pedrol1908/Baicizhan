@@ -30,7 +30,7 @@ struct StudyTools: View {
     }
 }
 
-private struct DictionaryPage: UIViewControllerRepresentable {
+struct DictionaryPage: UIViewControllerRepresentable {
     let term: String
     func makeUIViewController(context: Context) -> UIReferenceLibraryViewController {
         UIReferenceLibraryViewController(term: term)

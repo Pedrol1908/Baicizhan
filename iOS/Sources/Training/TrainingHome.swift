@@ -1,0 +1,219 @@
+import SwiftUI
+
+struct TrainingHome: View {
+    let store: StudyStore
+    let account: AccountSession
+    @Environment(\.studyAppearance) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var phase
+    @State private var metadata: [OfficialWordMeta] = []
+    @State private var loadedBook: Int32?
+    @State private var day = ReadingLibrary.day()
+    @State private var loading = false
+    @State private var incomplete = false
+
+    private var journal: TrainingJournal { store.training }
+    private var profile: ReadingProfile {
+        ReadingProfile(state: store.state, plan: account.planIsCurrent ? account.plan : nil,
+                       metadata: loadedBook == account.plan?.bookId ? metadata : [], guest: !account.signedIn)
+    }
+
+    var body: some View {
+        let reader = profile
+        let stories = reader.recommendations(day: day, finished: journal.records.finished)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    HStack {
+                        Label("每日外刊精读", systemImage: "newspaper").font(.headline)
+                        if loading { ProgressView().controlSize(.small) }
+                        Spacer()
+                        NavigationLink("全部文章") {
+                            List {
+                              Section("精读与导读") {
+                                ForEach(ReadingLibrary.all) { article in
+                                NavigationLink {
+                                    ArticleReader(story: article, profile: reader, journal: journal)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(article.name)
+                                        Text("\(article.source) · \(article.type)").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                }
+                              }
+                              Section("拓展阅读 · 在原站打开") {
+                                Link("BBC Learning English", destination: URL(string: "https://www.bbc.co.uk/learningenglish/")!)
+                                Link("VOA Learning English", destination: URL(string: "https://learningenglish.voanews.com/")!)
+                                Link("The Guardian", destination: URL(string: "https://www.theguardian.com/international")!)
+                                Link("The Conversation", destination: URL(string: "https://theconversation.com/")!)
+                              }
+                            }.navigationTitle("精读文库")
+                        }.font(.subheadline)
+                    }
+                    VStack(spacing: 10) {
+                        ForEach(stories) { article in
+                            NavigationLink {
+                                ArticleReader(story: article, profile: reader, journal: journal)
+                            } label: { storyRow(article, profile: reader) }
+                                .buttonStyle(.plain).accessibilityIdentifier("training.article")
+                        }
+                    }
+                    Text(incomplete ? "部分词卡未能读取，覆盖率仅按已核对的词条估算。" :
+                         (reader.verified ? "覆盖率按已匹配的账号已学词占全文不同词头的比例计算。未核对的词不会计为已学。" :
+                          (account.signedIn ? "等待账号计划更新，暂时无法核对覆盖率。" : "覆盖率依据本机学习记录估算。登录后按当前词书核对。")))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("专项训练").font(.headline)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        entry("四六级听力", "headphones", "真题音轨 · A–B 循环", "listening") {
+                            if account.signedIn { ListeningLibrary(account: account) }
+                            else { ContentUnavailableView("请先在「今天」登录", systemImage: "headphones",
+                                description: Text("登录后可读取百词斩官方四六级听力目录。")) }
+                        }
+                        entry("真题阅读", "doc.text.magnifyingglass", "选词 · 匹配 · 仔细阅读", "exam") {
+                            ExamReadingList(journal: journal)
+                        }
+                        entry("单词与整句听写", "ear", "听音输入 · 逐词核对", "dictation") {
+                            DictationView(words: practiceWords, stories: stories, journal: journal)
+                        }
+                        entry("每日长难句", "text.alignleft", "每天 3 句 · 主干拆解", "syntax") {
+                            SyntaxTraining(stories: stories, journal: journal)
+                        }
+                        entry("易混词强化", "arrow.left.arrow.right", "\(journal.records.pairs.count) 对实际误选", "confusion") {
+                            ConfusionView(journal: journal)
+                        }
+                        entry("四六级翻译", "character.book.closed", "汉译英 · 语法检查", "translation") {
+                            TranslationDrill(journal: journal)
+                        }
+                        entry("作文素材库", "bookmark", "按主题收藏表达", "writing") {
+                            WritingLibrary(journal: journal)
+                        }
+                        entry("跟读评分", "waveform", "发音 · 流畅度 · 重音", "speaking") {
+                            ShadowPractice(lines: stories.flatMap(\.sentences), journal: journal)
+                        }
+                    }
+                    Text("英语训练记录只保存在当前账号的本机空间，不提交到官方学习计划。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: 640).padding(18).frame(maxWidth: .infinity)
+            }
+            .navigationTitle("英语训练")
+            .background(theme.homeCanvas(in: scheme).ignoresSafeArea())
+            .refreshable { await account.refresh(); await updateWords() }
+            .task(id: "\(account.plan?.bookId ?? 0)-\(account.plan?.recordVersion ?? 0)-\(day)") {
+                if account.signedIn && !account.planIsCurrent { await account.refresh() }
+                await updateWords()
+            }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    day = ReadingLibrary.day()
+                    do { try await Task.sleep(for: .seconds(60)) } catch { break }
+                }
+            }
+            .alert("训练记录", isPresented: Binding(get: { journal.error != nil }, set: { if !$0 { journal.error = nil } })) {
+                Button("好") { journal.error = nil }
+            } message: { Text(journal.error ?? "") }
+        }
+    }
+
+    private var practiceWords: [VocabularyWord] {
+        let current = store.state.words.filter { !account.signedIn || $0.bookID == account.plan?.bookId }
+        let fetched = loadedBook == account.plan?.bookId ? metadata.map { $0.wordCard() } : []
+        return current + fetched
+    }
+
+    private func updateWords() async {
+        guard account.planIsCurrent, let plan = account.plan else { metadata = []; return }
+        let learned = MemoryScope.studied.topics(in: plan.selection)
+        let known = Set(store.state.words.filter { $0.bookID == plan.bookId }.compactMap(\.topicID))
+        let missing = (learned + Array(plan.selection.due.prefix(20))).filter { !known.contains($0) }
+        loading = true
+        incomplete = false
+        defer { loading = false }
+        do {
+            let ids = Array(missing.prefix(80))
+            let fresh: [OfficialWordMeta]
+            if ids.isEmpty { fresh = [] }
+            else { fresh = try await account.memoryWords(book: plan.bookId, topics: ids) }
+            try Task.checkCancellation()
+            guard account.plan?.bookId == plan.bookId else { return }
+            metadata = fresh
+            loadedBook = plan.bookId
+            incomplete = fresh.count < missing.count
+        } catch { if !Task.isCancelled { incomplete = true } }
+    }
+
+    private var header: some View {
+        let stats = journal.records.days[day] ?? TrainingRecords.Daily()
+        let done = journal.records.finished.values.filter { $0 == day }.count
+        return NavigationLink {
+            List {
+                Section("今天") {
+                    LabeledContent("精读测验完成", value: "\(done) 篇")
+                    LabeledContent("客观题答对", value: "\(stats.correct) / \(stats.attempts)")
+                    ForEach(stats.categories.keys.sorted(), id: \.self) { key in
+                        LabeledContent(key, value: "\(stats.categories[key] ?? 0) 次")
+                    }
+                }
+                Section("近 7 天 · 答对 / 作答") {
+                    ForEach(0..<7, id: \.self) { offset in
+                        let item = journal.records.days[day - offset] ?? TrainingRecords.Daily()
+                        let date = Calendar.current.date(byAdding: .day, value: -offset, to: .now) ?? .now
+                        LabeledContent(date.formatted(.dateTime.month().day()), value: "\(item.correct) / \(item.attempts)")
+                    }
+                }
+            }.navigationTitle("训练记录")
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("今日训练").font(.headline)
+                    Text("精读 \(done) 篇   ·   答对 \(stats.correct) / \(stats.attempts) 题")
+                        .font(.subheadline).monospacedDigit()
+                }
+                Spacer()
+                Image(systemName: "chart.bar").font(.title2)
+                Image(systemName: "chevron.right").font(.caption.bold())
+            }
+            .padding(20)
+            .foregroundStyle(.primary)
+            .background(LinearGradient(colors: [theme.accent.opacity(0.23), theme.accent.opacity(0.06)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 24))
+        }.buttonStyle(.plain)
+    }
+
+    private func storyRow(_ story: StudyReading, profile: ReadingProfile) -> some View {
+        let cover = profile.coverage(story)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(story.band == 4 ? "四级" : "六级") · \(story.tag)").foregroundStyle(theme.accent)
+                Spacer()
+                Text("\(story.source) · \(story.type)").foregroundStyle(.secondary)
+            }.font(.caption.weight(.medium))
+            Text(story.title).font(.system(.title3, design: .serif, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(story.name).font(.subheadline)
+            HStack {
+                Text(profile.statuses.isEmpty ? "覆盖率待核对" : "覆盖率 \(cover.percent)% · \(cover.known)/\(cover.total) 词")
+                if cover.hits > 0 { Text("今日学过 \(cover.hits) 词").foregroundStyle(theme.accent) }
+                Spacer()
+                Image(systemName: journal.records.finished[story.id] == nil ? "chevron.right" : "checkmark.circle.fill")
+            }.font(.caption).foregroundStyle(.secondary)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.homeSurface(in: scheme), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func entry<V: View>(_ name: String, _ icon: String, _ sub: String, _ code: String,
+                                @ViewBuilder content: () -> V) -> some View {
+        NavigationLink(destination: content()) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon).foregroundStyle(theme.accent).font(.title3)
+                Text(name).font(.subheadline.bold())
+                Text(sub).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading).padding(13)
+            .background(theme.homeSurface(in: scheme), in: RoundedRectangle(cornerRadius: 19))
+        }.buttonStyle(.plain).accessibilityIdentifier("training." + code)
+    }
+}

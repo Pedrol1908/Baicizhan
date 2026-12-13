@@ -86,6 +86,11 @@ private struct AccountTabs: View {
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     @Environment(\.scenePhase) private var phase
     @State private var presentation: RoundPresentation?
+    @State private var widgetDay = ReadingLibrary.day()
+
+    private var snapshot: StudySnapshot? {
+        .make(state: store.state, signedIn: account.signedIn, plan: account.planIsCurrent ? account.plan : nil, at: .now)
+    }
 
     var body: some View {
         TabView {
@@ -95,11 +100,26 @@ private struct AccountTabs: View {
             Tab("词库", systemImage: "books.vertical") {
                 LibraryView(store: store, account: account)
             }
+            Tab("英语训练", systemImage: "text.book.closed") {
+                TrainingHome(store: store, account: account)
+            }
             Tab("进度", systemImage: "chart.bar.xaxis") {
                 ProgressHistoryView(store: store, account: account)
             }
             Tab("设置", systemImage: "gearshape") {
                 SettingsView(store: store, account: account)
+            }
+        }
+        .onAppear { RoundActivity.endPrevious() }
+        .onChange(of: snapshot, initial: true) { _, value in StudySnapshot.publish(value) }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                if widgetDay != ReadingLibrary.day() {
+                    widgetDay = ReadingLibrary.day()
+                    StudySnapshot.publish(snapshot)
+                }
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
             }
         }
         .task(id: phase == .active && account.signedIn) {

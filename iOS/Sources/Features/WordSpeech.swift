@@ -29,6 +29,7 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     private var utterance: AVSpeechUtterance?
     private var fallbackText: String?
     private var isActive = false
+    private var completion: (() -> Void)?
 
     private override init() {
         super.init()
@@ -84,16 +85,23 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         }
     }
 
-    private func speak(_ text: String) {
-        guard activate() else { return }
+    func readLine(_ text: String, speed: Float, finished: @escaping () -> Void) {
+        stop()
+        completion = finished
+        speak(text, speed: speed)
+    }
+
+    private func speak(_ text: String, speed: Float = 1) {
+        guard activate() else { completion = nil; return }
         let speech = AVSpeechUtterance(string: text)
         speech.voice = AVSpeechSynthesisVoice(language: "en-US")
-        speech.rate = 0.45
+        speech.rate = 0.45 * speed
         utterance = speech
         synthesizer.speak(speech)
     }
 
     func stop() {
+        completion = nil
         loading?.cancel()
         loading = nil
         player?.stop()
@@ -145,18 +153,21 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        speechEnded(utterance)
+        speechEnded(utterance, completed: true)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        speechEnded(utterance)
+        speechEnded(utterance, completed: false)
     }
 
-    private nonisolated func speechEnded(_ finished: AVSpeechUtterance) {
+    private nonisolated func speechEnded(_ finished: AVSpeechUtterance, completed: Bool) {
         Task { @MainActor in
             guard self.utterance === finished else { return }
             self.utterance = nil
             self.releaseSession()
+            let callback = self.completion
+            self.completion = nil
+            if completed { callback?() }
         }
     }
 }
