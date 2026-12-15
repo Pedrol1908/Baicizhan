@@ -60,8 +60,28 @@ private struct ChoiceGridLayout: Layout {
     }
 }
 
+/// A turn belongs to an accepted advance, not just a redraw of the current question.
+struct QuestionTurn: Equatable {
+    let destination: UUID
+    let reduceMotion: Bool
+    var duration: TimeInterval { reduceMotion ? 0.18 : 0.48 }
+
+    init?(from before: StudyRound, to after: StudyRound?, reduceMotion: Bool) {
+        guard before.feedback?.correct == true, let old = before.current,
+              let after, before.id == after.id, after.feedback == nil,
+              let next = after.current, next.id != old.id else { return nil }
+        destination = next.id
+        self.reduceMotion = reduceMotion
+    }
+
+    var animation: Animation {
+        reduceMotion ? .easeOut(duration: duration) : .timingCurve(0.32, 0.05, 0.22, 1, duration: duration)
+    }
+}
+
 struct PracticeView: View {
     @Environment(\.studyAppearance) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -70,6 +90,7 @@ struct PracticeView: View {
     @State private var spelling = ""
     @State private var hintVisible = false
     @State private var mistakeEntranceID: UUID?
+    @State private var turn: QuestionTurn?
     @AppStorage(RecallDelay.preference) private var delay = RecallDelay.off
     @State private var revealedID: UUID?
     @State private var reaction = AnswerClock()
@@ -98,7 +119,7 @@ struct PracticeView: View {
     }
 
     private var visiblePromptID: UUID? {
-        guard scenePhase == .active, round?.feedback == nil else { return nil }
+        guard scenePhase == .active, turn == nil, round?.feedback == nil else { return nil }
         return round?.current?.id
     }
 
@@ -117,7 +138,7 @@ struct PracticeView: View {
                 if let round, let prompt = round.current, let word = word(for: prompt) {
                     VStack(spacing: 0) {
                         header(round)
-                        practice(round, prompt: prompt, word: word)
+                        questionPages(round, prompt: prompt, word: word)
                     }
                 } else if let receipt {
                     result(receipt)
@@ -212,7 +233,7 @@ struct PracticeView: View {
     }
 
     private func submitAnswer(_ response: String) {
-        guard scenePhase == .active, let id = round?.current?.id, round?.feedback == nil else { return }
+        guard let id = visiblePromptID else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
                      responseMS: reaction.milliseconds())
@@ -299,6 +320,27 @@ struct PracticeView: View {
         }
     }
 
+    private func questionPages(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
+        let reduced = turn?.reduceMotion ?? reduceMotion
+        let transition: AnyTransition = reduced ? .opacity :
+            .asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading))
+        return ZStack {
+            practice(round, prompt: prompt, word: word)
+                .id(prompt.id)
+                .transition(transition)
+        }
+        .animation(turn?.animation, value: prompt.id)
+        .allowsHitTesting(turn == nil)
+        .accessibilityHidden(turn != nil)
+        .task(id: turn) {
+            guard let active = turn else { return }
+            // Keep the audio, recall countdown and answer clocks on the same start signal.
+            do { try await Task.sleep(for: .seconds(active.duration)) } catch { return }
+            guard !Task.isCancelled, turn == active else { return }
+            turn = nil
+        }
+    }
+
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
         let showingBack = round.feedback?.correct == true && showsDetail(round, prompt: prompt, word: word)
         return ScrollView {
@@ -358,7 +400,6 @@ struct PracticeView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .id(showingBack)
-        .id(prompt.id)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let feedback = round.feedback {
                 VStack(spacing: 6) {
@@ -771,11 +812,14 @@ struct PracticeView: View {
 
     private func feedbackBar(_ feedback: AnswerFeedback, round: StudyRound) -> some View {
         Button {
+            guard turn == nil, self.round?.current?.id == round.current?.id,
+                  self.round?.feedback != nil else { return }
             spelling = ""
             hintVisible = false
             mistakeEntranceID = nil
             useTextChoices = false
             store.advance(roundID: roundID)
+            turn = QuestionTurn(from: round, to: self.round, reduceMotion: reduceMotion)
         } label: {
             Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
                 (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))

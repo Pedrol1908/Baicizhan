@@ -7,6 +7,49 @@ final class MemoryCueTests: XCTestCase {
     private let other = VocabularyWord(text: "effect", meaning: "结果")
     private var book: [VocabularyWord] { [target, other] + Array(StarterDeck.words.prefix(2)) }
 
+    func testQuestionTurnRequiresCorrectAnswerAndANewPrompt() throws {
+        var round = StudyRound(mode: .review, words: [target, other], library: book)
+        let first = round
+        round.answer(target.meaning, word: target)
+        let answered = round
+        XCTAssertNil(QuestionTurn(from: answered, to: answered, reduceMotion: false))
+        round.advance()
+        let turn = try XCTUnwrap(QuestionTurn(from: answered, to: round, reduceMotion: false))
+        XCTAssertEqual(turn.destination, round.current?.id)
+        XCTAssertEqual(turn.duration, 0.48)
+        XCTAssertEqual(QuestionTurn(from: answered, to: round, reduceMotion: true)?.duration, 0.18)
+        XCTAssertNil(QuestionTurn(from: first, to: round, reduceMotion: false))
+        XCTAssertNil(QuestionTurn(from: answered, to: first, reduceMotion: false))
+        let different = StudyRound(mode: .review, words: [other], library: book)
+        XCTAssertNil(QuestionTurn(from: answered, to: different, reduceMotion: false))
+        round.answer(other.meaning, word: other)
+        let last = round
+        round.advance()
+        XCTAssertNil(QuestionTurn(from: last, to: round, reduceMotion: false))
+        XCTAssertNil(QuestionTurn(from: last, to: nil, reduceMotion: false))
+    }
+
+    func testQuestionTurnKeepsImmediateCorrectionStillAndAllowsIndependentRetry() throws {
+        var round = StudyRound(mode: .learning, words: [target], library: book)
+        round.answer(other.text, word: target)
+        let wrong = round
+        round.advance()
+        XCTAssertNil(QuestionTurn(from: wrong, to: round, reduceMotion: false))
+        round.answer(target.text, word: target)
+        let corrected = round
+        round.advance()
+        XCTAssertEqual(round.progressCompleted, 0)
+        XCTAssertEqual(round.current?.isRetry, true)
+        let retry = try XCTUnwrap(QuestionTurn(from: corrected, to: round, reduceMotion: false))
+        XCTAssertEqual(retry.destination, round.current?.id)
+        round.answer(target.text, word: target)
+        let independent = round
+        round.advance()
+        XCTAssertEqual(round.progressCompleted, 1)
+        XCTAssertEqual(round.current?.kind, .sentence)
+        XCTAssertNotNil(QuestionTurn(from: independent, to: round, reduceMotion: false))
+    }
+
     @MainActor func testMistakePanelTravelsItsFullHeightAndSettles() async {
         for height: CGFloat in [170, 440, 610] {
             let size = CGSize(width: 390, height: height)

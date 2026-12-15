@@ -39,6 +39,47 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testCorrectAnswerAdvancesOnePageInLearningAndReview() throws {
+        continueAfterFailure = false
+        let first = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.")
+        let second = Word(text: "forest", meaning: "森林")
+        let due = Word(text: "adapt", meaning: "适应")
+        let next = Word(text: "adopt", meaning: "采用")
+        let fixture = Fixture(words: [first, second, due, next], progress: [due.id: Due(), next.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "-study.appearance", "sky", "-study.recallDelay", "off"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        for (mode, answer, newCue, newAnswer) in [
+            ("learning", first.text, second.meaning, second.text),
+            ("review", due.meaning, next.text, next.meaning)
+        ] {
+            let begin = app.buttons["practice.start." + mode]
+            XCTAssertTrue(begin.waitForExistence(timeout: 12))
+            begin.tap()
+            let choices = app.buttons.matching(identifier: "practice.choice")
+            let correct = choices.matching(NSPredicate(format: "label == %@", answer)).firstMatch
+            XCTAssertTrue(correct.waitForExistence(timeout: 8))
+            correct.tap()
+            let advance = app.buttons["practice.advance"]
+            XCTAssertTrue(advance.waitForExistence(timeout: 8))
+            XCTAssertEqual(advance.label, "下一题")
+            XCTAssertFalse(app.staticTexts[newCue].exists)
+            advance.tap()
+            XCTAssertTrue(app.staticTexts[newCue].waitForExistence(timeout: 8))
+            XCTAssertFalse(advance.exists)
+            XCTAssertEqual(choices.count, 4)
+            let available = choices.matching(NSPredicate(format: "label == %@", newAnswer)).firstMatch
+            XCTAssertTrue(available.isHittable)
+            available.tap()
+            XCTAssertTrue(advance.waitForExistence(timeout: 6))
+            XCTAssertEqual(advance.label, "下一题")
+            app.buttons["返回今天"].tap()
+        }
+    }
+
+    @MainActor
     func testAnswerAnimationFlowAndRecallDelay() throws {
         continueAfterFailure = false
         let due = Word(text: "adapt", meaning: "适应")
