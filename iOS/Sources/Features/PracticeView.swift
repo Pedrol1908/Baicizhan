@@ -69,7 +69,7 @@ struct PracticeView: View {
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
     @State private var hintVisible = false
-    @State private var justMissed: UUID?
+    @State private var mistakeEntranceID: UUID?
     @AppStorage(RecallDelay.preference) private var delay = RecallDelay.off
     @State private var revealedID: UUID?
     @State private var reaction = AnswerClock()
@@ -216,7 +216,8 @@ struct PracticeView: View {
         let milliseconds = answeringID == id ? elapsedMS() : 0
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
                      responseMS: reaction.milliseconds())
-        justMissed = round?.showMistakeTip == true ? id : nil
+        // Immediate corrections reuse the question ID. Only a new mistake starts a new entrance.
+        mistakeEntranceID = round?.showMistakeTip == true ? UUID() : nil
         if round?.feedback != nil {
             if let prompt = round?.current, [.pictureWord, .sentence, .sentenceWord, .spelling].contains(prompt.kind),
                let word = word(for: prompt) { pronounce(word) }
@@ -364,7 +365,7 @@ struct PracticeView: View {
                     if round.showMistakeTip {
                         let choice = round.mistakenChoice
                         let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
-                        MistakeTipView(word: word, choice: choice, pair: pair, animate: justMissed == prompt.id,
+                        MistakeTipView(word: word, choice: choice, pair: pair,
                                        audio: store.state.autoPronounce)
                     }
                     if round.mode != .spelling {
@@ -372,6 +373,8 @@ struct PracticeView: View {
                     }
                     feedbackBar(feedback, round: round)
                 }
+                .modifier(MistakeEntrance(play: round.showMistakeTip && mistakeEntranceID != nil))
+                .id(mistakeEntranceID)
             } else {
                 actionBar(word, prompt: prompt, compact: round.mode == .review)
             }
@@ -770,7 +773,7 @@ struct PracticeView: View {
         Button {
             spelling = ""
             hintVisible = false
-            justMissed = nil
+            mistakeEntranceID = nil
             useTextChoices = false
             store.advance(roundID: roundID)
         } label: {

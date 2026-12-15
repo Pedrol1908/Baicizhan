@@ -74,6 +74,18 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
             XCTAssertFalse(reveal.exists)
             XCTAssertEqual(choices.count, 4)
+            if mode == "learning" {
+                // The correction has the same prompt ID. A second miss must present a fresh panel.
+                XCTAssertTrue(wrong.waitForExistence(timeout: 6))
+                wrong.tap()
+                XCTAssertTrue(tip.waitForExistence(timeout: 8))
+                let retry = app.buttons["practice.advance"]
+                XCTAssertTrue(retry.waitForExistence(timeout: 6))
+                XCTAssertEqual(retry.label, "重新作答")
+                retry.tap()
+                XCTAssertTrue(tip.waitForNonExistence(timeout: 6))
+                XCTAssertEqual(choices.count, 4)
+            }
             app.buttons["返回今天"].tap()
         }
     }

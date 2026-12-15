@@ -38,16 +38,65 @@ struct MemoryTipView: View {
     }
 }
 
+/// Animate the whole bottom inset, using its measured height even for long definitions.
+/// This changes the presentation transform only. The question never animates or scrolls.
+struct MistakePanelSlide: GeometryEffect {
+    static let duration: TimeInterval = 0.60
+    var animatableData: CGFloat
+    let reduceMotion: Bool
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        guard !reduceMotion else { return ProjectionTransform(CGAffineTransform.identity) }
+        // Start underneath the home indicator. Ease past the final position once, then settle.
+        let height = size.height + 56
+        let rebound = min(14, size.height * 0.03)
+        let phase = min(1, max(0, animatableData))
+        let peak: CGFloat = 0.74
+        let t = phase < peak ? phase / peak : (phase - peak) / (1 - peak)
+        let eased = t * t * (3 - 2 * t)
+        let y = phase < peak ? height - (height + rebound) * eased : -rebound * (1 - eased)
+        return ProjectionTransform(CGAffineTransform(translationX: 0, y: y))
+    }
+}
+
+struct MistakeEntrance: ViewModifier {
+    let play: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+    @State private var ready = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if play {
+            content
+                .modifier(MistakePanelSlide(animatableData: entered ? 1 : 0, reduceMotion: reduceMotion))
+                .opacity(reduceMotion && !entered ? 0 : 1)
+                .allowsHitTesting(ready)
+                .accessibilityHidden(!ready)
+                .task {
+                    guard !entered else { return }
+                    // Let the new inset lay out and draw its starting position before changing it.
+                    do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    let motion: Animation = reduceMotion ? .easeOut(duration: 0.18) : .linear(duration: MistakePanelSlide.duration)
+                    withAnimation(motion, completionCriteria: .logicallyComplete) {
+                        entered = true
+                    } completion: {
+                        ready = true
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 struct MistakeTipView: View {
     let word: VocabularyWord
     let choice: StudyChoice?
     let pair: Confusion?
-    let animate: Bool
     let audio: Bool
     @Environment(\.studyAppearance) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSize
-    @State private var appeared = false
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -80,7 +129,6 @@ struct MistakeTipView: View {
     }
 
     var body: some View {
-        let pop = animate && !reduceMotion && !appeared
         ViewThatFits(in: .vertical) {
             content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content }
@@ -88,13 +136,5 @@ struct MistakeTipView: View {
         .frame(maxWidth: 600, maxHeight: verticalSize == .compact ? 108 : 340)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
         .padding(.horizontal, 16)
-        .scaleEffect(pop ? 0.94 : 1, anchor: .bottom)
-        .offset(y: pop ? 24 : 0)
-        .opacity(pop ? 0 : 1)
-        .onAppear {
-            if pop {
-                withAnimation(.spring(duration: 0.36, bounce: 0.18)) { appeared = true }
-            } else { appeared = true }
-        }
     }
 }

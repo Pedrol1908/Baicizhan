@@ -1,10 +1,31 @@
 import XCTest
+import SwiftUI
 @testable import VocabularyPractice
 
 final class MemoryCueTests: XCTestCase {
     private let target = VocabularyWord(text: "affect", meaning: "影响")
     private let other = VocabularyWord(text: "effect", meaning: "结果")
     private var book: [VocabularyWord] { [target, other] + Array(StarterDeck.words.prefix(2)) }
+
+    @MainActor func testMistakePanelTravelsItsFullHeightAndSettles() async {
+        for height: CGFloat in [170, 440, 610] {
+            let size = CGSize(width: 390, height: height)
+            func offset(_ phase: CGFloat, reduced: Bool = false) -> CGFloat {
+                MistakePanelSlide(animatableData: phase, reduceMotion: reduced).effectValue(size: size).m32
+            }
+            XCTAssertGreaterThan(offset(0), height)
+            XCTAssertGreaterThan(offset(0.2), offset(0.4))
+            XCTAssertGreaterThan(offset(0.4), offset(0.6))
+            XCTAssertGreaterThan(offset(0.4), height / 3)
+            XCTAssertLessThan(offset(0.74), 0)
+            XCTAssertGreaterThanOrEqual(offset(0.74), -14)
+            XCTAssertGreaterThan(offset(0.9), offset(0.74))
+            XCTAssertEqual(offset(1), 0, accuracy: 0.001)
+            for t: CGFloat in [0, 0.2, 0.5, 0.74, 1] {
+                XCTAssertEqual(offset(t, reduced: true), 0)
+            }
+        }
+    }
 
     func testContrastIsBidirectionalAndUnlistedWordsUseTheActualCard() throws {
         for item in MemoryCue.contrasts {
