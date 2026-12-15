@@ -78,16 +78,25 @@ struct SentenceAnatomy {
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
         tagger.string = text
         tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
-        var words: [String] = []
-        var tags: [NLTag?] = []
-        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass,
-                             options: [.omitWhitespace, .omitPunctuation]) { tag, r in
-            words.append(String(text[r]))
-            tags.append(tag)
-            return true
-        }
-        guard words.count >= 2 else { return }
+        // English word boundaries must remain available even when iOS has no lexical tags yet.
+        let parts = text.split { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" }
+        let tags = parts.map { tagger.tag(at: $0.startIndex, unit: .word, scheme: .lexicalClass).0 }
+        self.init(words: parts.map { String($0) }, tags: tags)
+    }
+
+    init(words: [String], tags: [NLTag?]) {
+        guard words.count >= 2, tags.count == words.count else { return }
         let keys = words.map { $0.lowercased() }
+        let governed = [
+            "adapt":"to", "adapts":"to", "adapted":"to", "adapting":"to",
+            "belong":"to", "belongs":"to", "belonged":"to", "belonging":"to",
+            "depend":"on", "depends":"on", "depended":"on", "depending":"on",
+            "rely":"on", "relies":"on", "relied":"on", "relying":"on",
+            "listen":"to", "listens":"to", "listened":"to", "listening":"to"
+        ]
+        func takesPreposition(_ i: Int) -> Bool {
+            i + 2 < keys.count && governed[keys[i]] == keys[i + 1]
+        }
         let be: Set<String> = ["am","is","are","was","were","be","been","being"]
         let helpers = be.union(["would","can","could","should","may","might","must","will","shall","have","has","had","do","did","does"])
         let clauses = ["although":"让步","because":"原因","if":"条件","when":"时间或疑问","while":"时间或对比",
@@ -95,27 +104,29 @@ struct SentenceAnatomy {
         if let marker = keys.first(where: { clauses[$0] != nil }), let kind = clauses[marker] {
             clause = "\(marker) 可能表示\(kind)。留意它后面的主语和谓语。"
         }
-        guard let v = keys.indices.first(where: { helpers.contains(keys[$0]) || tags[$0] == .verb ||
+        // A noun like "people" can also be tagged as a verb. Prefer a following verb phrase.
+        let phrase: Int? = !helpers.contains(keys[0]) && takesPreposition(1) ? 1 : nil
+        guard let v = phrase ?? keys.indices.first(where: { helpers.contains(keys[$0]) || takesPreposition($0) || tags[$0] == .verb ||
             ["began","gathered","noticed","drift","affects","adapted","affect","wrote","went"].contains(keys[$0]) }) else { return }
         if v > 0 { subject = words[..<v].joined(separator: " ") }
         var end = v
         while helpers.contains(keys[end]), end+1 < words.count,
-              tags[end+1] == .verb || helpers.contains(keys[end+1]) || keys[end+1] == "not" ||
+              tags[end+1] == .verb || takesPreposition(end+1) || helpers.contains(keys[end+1]) || keys[end+1] == "not" ||
               keys[end+1].hasSuffix("ing") || keys[end+1].hasSuffix("ed") {
             end += 1
         }
         predicate = words[v...end].joined(separator: " ")
         if end + 1 < words.count {
             let rest = (end + 1)..<words.count
-            let adaptTo = ["adapt","adapts","adapted","adapting"].contains(keys[end]) && keys[end+1] == "to"
-            let stop = rest.first { (adaptTo && $0 == rest.lowerBound) || tags[$0] == .preposition || tags[$0] == .adverb ||
+            let fixed = takesPreposition(end)
+            let stop = rest.first { (fixed && $0 == rest.lowerBound) || tags[$0] == .preposition || tags[$0] == .adverb ||
                 tags[$0] == .conjunction || clauses[keys[$0]] != nil } ?? words.count
             if stop > rest.lowerBound { object = words[rest.lowerBound..<stop].joined(separator: " ") }
-            if stop < words.count && (adaptTo || tags[stop] == .preposition) {
-                let until = (stop..<words.count).first { clauses[keys[$0]] != nil || tags[$0] == .conjunction } ?? words.count
+            if stop < words.count && (fixed || tags[stop] == .preposition) {
+                let until = ((stop+1)..<words.count).first { clauses[keys[$0]] != nil || tags[$0] == .conjunction } ?? words.count
                 if until > stop + 1 { prepositional = words[stop..<until].joined(separator: " ") }
             }
-            if adaptTo { note = "adapt to 表示适应。这里 to 是介词，后接名词或动名词。" }
+            if fixed && keys[end].hasPrefix("adapt") { note = "adapt to 表示适应。这里 to 是介词，后接名词或动名词。" }
         }
         if be.contains(keys[v]) && (keys[end].hasSuffix("ed") || ["made","seen","taken","written","given","known"].contains(keys[end])) {
             note = "be 加过去分词，留意被动语态或状态描述。"

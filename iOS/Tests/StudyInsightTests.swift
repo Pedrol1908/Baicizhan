@@ -1,4 +1,5 @@
 import XCTest
+import NaturalLanguage
 @testable import VocabularyPractice
 
 final class StudyInsightTests: XCTestCase {
@@ -32,8 +33,19 @@ final class StudyInsightTests: XCTestCase {
         XCTAssertEqual(parsed.subject, "They")
         XCTAssertEqual(parsed.predicate, "began")
         let phrase = SentenceAnatomy("People adapt to change.")
+        XCTAssertEqual(phrase.subject, "People")
+        XCTAssertEqual(phrase.predicate, "adapt")
         XCTAssertEqual(phrase.prepositional, "to change")
         XCTAssertNil(phrase.object)
+        let ambiguous = SentenceAnatomy(words: ["People", "adapt", "to", "change"],
+                                        tags: [.verb, nil, .conjunction, .verb])
+        XCTAssertEqual(ambiguous.predicate, "adapt")
+        XCTAssertEqual(ambiguous.prepositional, "to change")
+        let untagged = SentenceAnatomy(words: ["They", "can", "rely", "on", "us"],
+                                       tags: Array(repeating: nil, count: 5))
+        XCTAssertEqual(untagged.predicate, "can rely")
+        XCTAssertEqual(untagged.prepositional, "on us")
+        XCTAssertNil(untagged.object)
         XCTAssertNotNil(parsed.note)
         XCTAssertNotNil(SentenceAnatomy("I will call when he arrives.").clause)
         XCTAssertNil(SentenceAnatomy("").predicate)
