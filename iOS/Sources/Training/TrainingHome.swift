@@ -80,7 +80,7 @@ struct TrainingHome: View {
                         entry("每日长难句", "text.alignleft", "每天 3 句 · 主干拆解", "syntax") {
                             SyntaxTraining(stories: stories, journal: journal)
                         }
-                        entry("易混词强化", "arrow.left.arrow.right", "\(journal.records.pairs.count) 对实际误选", "confusion") {
+                        entry("智能易混词本", "arrow.left.arrow.right", "\(journal.records.pairs.count) 对 · 强化辨析", "confusion") {
                             ConfusionView(journal: journal)
                         }
                         entry("四六级翻译", "character.book.closed", "汉译英 · 语法检查", "translation") {

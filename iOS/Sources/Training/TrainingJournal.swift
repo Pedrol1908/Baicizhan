@@ -7,7 +7,41 @@ struct Confusion: Identifiable, Codable, Sendable {
     var mistakes = 0
     var passes = 0
     var misses = 0
-    var priority: Int { max(1, 3 * mistakes + 2 * misses - passes) }
+    var priority: Int { max(1, 3 * mistakes + 3 * misses - 2 * passes) }
+    var repetitions: Int { min(5, max(1, (priority + 1) / 3)) }
+    var attempts: Int { passes + misses }
+    var otherGloss: String? {
+        guard let wrongMeaning else { return nil }
+        let text = StudyMeaning.compact(wrongMeaning, word: wrong)
+        return text.isEmpty ? nil : text
+    }
+    var cue: String {
+        MemoryCue.tip(for: VocabularyWord(text: target, meaning: meaning), against: wrong)
+    }
+
+    static func key(_ word: VocabularyWord, _ choice: StudyChoice) -> String {
+        "\(word.key)|\(choice.word)"
+    }
+}
+
+/// An immutable question keeps scoring tied to the actual pair, including reverse prompts.
+struct ConfusionQuestion {
+    let pair: Confusion
+    let prompt: String
+    let answer: String
+    let choices: [String]
+
+    static func deck(_ pairs: [Confusion]) -> [Self] {
+        var seen: [String: Int] = [:]
+        return pairs.map { pair in
+            let count = seen[pair.id, default: 0]
+            seen[pair.id] = count + 1
+            let other = pair.otherGloss
+            let reverse = count % 2 == 1 && other != nil && other != pair.meaning
+            return Self(pair: pair, prompt: reverse ? (other ?? pair.meaning) : pair.meaning,
+                        answer: reverse ? pair.wrong : pair.target, choices: [pair.target, pair.wrong].shuffled())
+        }
+    }
 }
 
 struct TrainingRecords: Codable {
@@ -23,7 +57,7 @@ struct TrainingRecords: Codable {
 
     mutating func register(_ word: VocabularyWord, choice: StudyChoice, english: Bool) {
         guard word.key != choice.word, !choice.word.isEmpty else { return }
-        let id = "\(word.key)|\(choice.word)"
+        let id = Confusion.key(word, choice)
         let detail = english ? choice.meaning : choice.title
         var pair = pairs[id] ?? Confusion(id: id, target: word.text, meaning: word.studyMeaning,
                                           wrong: choice.word, wrongMeaning: detail)
@@ -39,12 +73,20 @@ struct TrainingRecords: Codable {
     }
 
     func practiceQueue() -> [Confusion] {
-        let ordered = Array(ranked.prefix(15))
-        var result: [Confusion] = []
-        for turn in 0..<3 {
-            for pair in ordered where turn == 0 || pair.priority > turn * 3 {
-                if result.last?.id != pair.id { result.append(pair) }
-            }
+        let all = ranked
+        // Reserve places for neglected pairs, even if a few frequent pairs dominate.
+        let head = Array(all.prefix(10))
+        let rotation = all.dropFirst(10).sorted { $0.attempts < $1.attempts }.prefix(2)
+        let selected = head + Array(rotation)
+        var result = selected
+        var remaining = selected.map { $0.repetitions - 1 }
+        while result.count < 20 {
+            let available = selected.indices.filter { remaining[$0] > 0 && selected[$0].id != result.last?.id }
+            guard let index = available.max(by: {
+                (remaining[$0], selected[$0].priority) < (remaining[$1], selected[$1].priority)
+            }) else { break }
+            result.append(selected[index])
+            remaining[index] -= 1
         }
         return result
     }

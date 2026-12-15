@@ -39,6 +39,60 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testLearningMistakeAndConfusionDrill() throws {
+        continueAfterFailure = false
+        let fixture = Fixture(words: [Word(text: "affect", meaning: "影响"), Word(text: "effect", meaning: "结果"),
+                                      Word(text: "adapt", meaning: "适应"), Word(text: "adopt", meaning: "采用")],
+                              progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-study.appearance", "sky"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let wrong = app.buttons.matching(identifier: "practice.choice")
+            .matching(NSPredicate(format: "label == %@", "effect")).firstMatch
+        let tip = app.staticTexts["memory.tip"].firstMatch
+        XCTAssertTrue(wrong.waitForExistence(timeout: 6))
+        XCTAssertFalse(tip.exists)
+        wrong.tap()
+        XCTAssertTrue(tip.waitForExistence(timeout: 6))
+        XCTAssertTrue(tip.label.contains("affect") && tip.label.contains("effect"))
+        let advance = app.buttons["practice.advance"]
+        XCTAssertEqual(advance.label, "重新作答")
+        capture(app, name: "cue-learning")
+        advance.tap()
+        XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["practice.stage"].label, "订正")
+        app.buttons["返回今天"].tap()
+        app.tabBars.buttons["英语训练"].tap()
+        let entry = app.buttons["training.confusion"]
+        for _ in 0..<5 {
+            if entry.exists && entry.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        let begin = app.buttons["confusion.start"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons.matching(identifier: "confusion.pair").count, 1)
+        capture(app, name: "cue-book")
+        begin.tap()
+        let choices = app.buttons.matching(identifier: "confusion.choice")
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(choices.count, 2)
+        XCTAssertFalse(tip.exists)
+        choices.matching(NSPredicate(format: "label BEGINSWITH %@", "affect")).firstMatch.tap()
+        XCTAssertTrue(tip.waitForExistence(timeout: 6))
+        capture(app, name: "cue-drill")
+        let finish = app.buttons["confusion.advance"]
+        if !finish.isHittable { app.swipeUp() }
+        finish.tap()
+        XCTAssertTrue(app.buttons["再练一轮"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testLongReviewChoicesAndCorrectionThroughSettlement() throws {
         continueAfterFailure = false
         let target = Word(text: "notice", meaning: "n. 通知；告示；提醒人们留意某件事的文字。\nv. 察觉；注意到原先没有看见的细节。")
@@ -65,6 +119,9 @@ final class ReviewUITests: XCTestCase {
         assertAligned(choices)
         incorrect.tap()
         assertAligned(choices)
+        let tip = app.staticTexts["memory.tip"].firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 6))
+        capture(app, name: "cue-review")
         let advance = app.buttons["practice.advance"]
         func advanceFrom(_ label: String) {
             XCTAssertTrue(advance.waitForExistence(timeout: 5))
@@ -73,6 +130,7 @@ final class ReviewUITests: XCTestCase {
             advance.tap()
         }
         advanceFrom("重新作答")
+        XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["practice.stage"].label, "订正")
         correct.tap()
         // Reopen the same saved round on the explanation side.
@@ -100,9 +158,11 @@ final class ReviewUITests: XCTestCase {
         let reveal = app.buttons["recall.reveal"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 6))
         XCTAssertFalse(app.staticTexts["recall.meaning"].exists)
+        XCTAssertFalse(tip.exists)
         reveal.tap()
         let again = app.buttons["recall.again"]
         XCTAssertTrue(again.waitForExistence(timeout: 5))
+        XCTAssertTrue(tip.waitForExistence(timeout: 5))
         capture(app, name: "recall-card")
         if !again.isHittable { app.swipeUp() }
         again.tap()

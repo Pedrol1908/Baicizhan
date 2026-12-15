@@ -231,6 +231,7 @@ private struct RecallView: View {
                     Text(word.meaning).font(.title3.weight(.medium))
                         .accessibilityIdentifier("recall.meaning")
                 }
+                MemoryTipView(word)
                 if let example = word.example, !example.isEmpty {
                     Text(example)
                     if pronunciation {

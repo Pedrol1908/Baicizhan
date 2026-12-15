@@ -14,7 +14,7 @@ struct VocabularyPracticeApp: App {
     #if DEBUG && targetEnvironment(simulator)
     init() {
         if let fixture = reviewUIFixture {
-            let file = URL.temporaryDirectory.appending(path: "review-ui-test.json")
+            let file = URL.temporaryDirectory.appending(path: "review-ui-test-\(UUID().uuidString).json")
             do { try Data(fixture.utf8).write(to: file, options: .atomic) }
             catch { preconditionFailure("Cannot prepare the isolated review fixture: \(error)") }
             _store = State(initialValue: StudyStore(stateURL: file))

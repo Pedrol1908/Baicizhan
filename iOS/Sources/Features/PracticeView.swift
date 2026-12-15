@@ -69,6 +69,7 @@ struct PracticeView: View {
     @FocusState private var spellingFocused: Bool
     @State private var spelling = ""
     @State private var hintVisible = false
+    @State private var justMissed: UUID?
     @State private var useTextChoices = false
     @State private var nextLoading = false
     @State private var submitting = false
@@ -191,6 +192,7 @@ struct PracticeView: View {
         guard scenePhase == .active, let id = round?.current?.id, round?.feedback == nil else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible)
+        justMissed = round?.showMistakeTip == true ? id : nil
         if round?.feedback != nil {
             if let prompt = round?.current, [.pictureWord, .sentence, .sentenceWord, .spelling].contains(prompt.kind),
                let word = word(for: prompt) { pronounce(word) }
@@ -291,6 +293,9 @@ struct PracticeView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(feedback.correct ? theme.accent : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
+                        if feedback.correct && round.mode == .review {
+                            MemoryTipView(word)
+                        }
                         if prompt.kind == .spelling, !feedback.correct,
                            let correction = word.spellingCorrection(feedback.response) {
                             Text(correction).font(.subheadline)
@@ -317,7 +322,14 @@ struct PracticeView: View {
         .id(prompt.id)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let feedback = round.feedback {
-                feedbackBar(feedback, round: round)
+                VStack(spacing: 6) {
+                    if round.showMistakeTip {
+                        let choice = round.mistakenChoice
+                        let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
+                        MistakeTipView(word: word, choice: choice, pair: pair, animate: justMissed == prompt.id)
+                    }
+                    feedbackBar(feedback, round: round)
+                }
             } else {
                 actionBar(word, prompt: prompt, compact: round.mode == .review)
             }
@@ -716,6 +728,7 @@ struct PracticeView: View {
         Button {
             spelling = ""
             hintVisible = false
+            justMissed = nil
             useTextChoices = false
             store.advance(roundID: roundID)
         } label: {
@@ -750,6 +763,7 @@ struct PracticeView: View {
             Text(word.studyMeaning)
                 .font(.title3)
                 .fixedSize(horizontal: false, vertical: true)
+            MemoryTipView(word)
             if let sentence = word.example {
                 VStack(alignment: .leading, spacing: 8) {
                     highlightedSentence(sentence, word: word.text)

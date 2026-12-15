@@ -219,6 +219,8 @@ private struct ReadingWordSheet: View {
                     LabeledContent("本句词义", value: story.glosses[item.word] ?? term?.zh ?? "查看系统词典")
                 }
                 Section("所在句") { Text(item.line.en); Text(item.line.zh).foregroundStyle(.secondary) }
+                MemoryTipView(VocabularyWord(text: item.word, meaning: story.glosses[item.word] ?? term?.zh ?? "",
+                                             example: item.line.en))
                 Button("系统词典") { dictionary = true }
             }
             .toolbar { Button("完成") { dismiss() } }

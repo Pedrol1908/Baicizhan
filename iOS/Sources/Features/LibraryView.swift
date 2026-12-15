@@ -273,6 +273,7 @@ struct WordCard: View {
                         }
                     }
                     Text(word.studyMeaning).font(.title3).textSelection(.enabled)
+                    MemoryTipView(word)
                     if let topicID = word.topicID {
                         LabeledContent("百词斩 topic", value: "\(topicID)")
                             .font(.subheadline)

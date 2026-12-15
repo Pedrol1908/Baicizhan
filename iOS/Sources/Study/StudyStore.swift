@@ -74,9 +74,9 @@ final class StudyStore {
         let before = state.round
         perform { $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint) }
         guard before?.id == roundID, before?.feedback == nil,
-              let prompt = before?.current, let result = state.round?.feedback, !result.correct,
-              prompt.kind != .spelling, let word = state.word(withID: prompt.wordID, in: roundID),
-              let picked = prompt.distractors.first(where: { $0.value == result.response }) else { return }
+              let prompt = before?.current, let round = state.round, round.id == roundID,
+              round.current?.id == prompt.id, let picked = round.mistakenChoice,
+              let word = state.word(withID: prompt.wordID, in: roundID) else { return }
         training.update { $0.register(word, choice: picked, english: prompt.kind.selectsEnglish) }
     }
 

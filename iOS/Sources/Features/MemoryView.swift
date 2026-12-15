@@ -446,6 +446,7 @@ struct WordMemoryDetail: View {
                 Text(phonetic).foregroundStyle(.secondary)
             }
             Text(word.meaning)
+            MemoryTipView(word)
         }
         .padding(.vertical, 6)
         if let sentence = word.example, !sentence.isEmpty {
