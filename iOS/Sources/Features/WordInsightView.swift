@@ -25,16 +25,18 @@ struct DifferenceWord: View {
 struct StarWord: View {
     let word: VocabularyWord
     let journal: TrainingJournal
+    var identifier = "word.star"
     @Environment(\.studyAppearance) private var theme
     var body: some View {
         let selected = journal.insights.cards[word.key]?.saved == true
         Button { journal.toggleStar(word) } label: {
-            Image(systemName: selected ? "star.fill" : "star").frame(width: 34, height: 34)
+            Image(systemName: selected ? "star.fill" : "star")
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.glass)
         .tint(theme.accent)
         .accessibilityLabel(selected ? "移出重点词本" : "加入重点词本")
-        .accessibilityIdentifier("word.star")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -76,13 +78,13 @@ struct WordInsightSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(word.text).font(.largeTitle.bold())
+                                .onLongPressGesture { journal.toggleStar(word) }
                             if let ipa = word.phoneticUS ?? entry.i { Text(ipa).foregroundStyle(.secondary) }
                             Text(word.studyMeaning).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
-                        StarWord(word: word, journal: journal)
+                        StarWord(word: word, journal: journal, identifier: "insight.star")
                     }
-                    .onLongPressGesture { journal.toggleStar(word) }
                     if store.state.autoPronounce {
                         HStack {
                             sound("美音", language: "en-US", recording: word.audioUS, ipa: word.phoneticUS)
@@ -284,6 +286,7 @@ struct GrammarSheet: View {
                         if let s = parse.subject { LabeledContent("主语", value: s) }
                         if let v = parse.predicate { LabeledContent("谓语", value: v) }
                         if let o = parse.object { LabeledContent("宾语或补语", value: o) }
+                        if let phrase = parse.prepositional { LabeledContent("介词短语", value: phrase) }
                         if let note = parse.note { Text(note) }
                         if let clause = parse.clause { Text(clause) }
                         if parse.predicate == nil { Text("未能可靠识别谓语，请结合上下文判断。") }

@@ -69,6 +69,7 @@ struct SentenceAnatomy {
     var subject: String?
     var predicate: String?
     var object: String?
+    var prepositional: String?
     var note: String?
     var clause: String?
 
@@ -106,9 +107,15 @@ struct SentenceAnatomy {
         predicate = words[v...end].joined(separator: " ")
         if end + 1 < words.count {
             let rest = (end + 1)..<words.count
-            let stop = rest.first { tags[$0] == .preposition || tags[$0] == .adverb ||
+            let adaptTo = ["adapt","adapts","adapted","adapting"].contains(keys[end]) && keys[end+1] == "to"
+            let stop = rest.first { (adaptTo && $0 == rest.lowerBound) || tags[$0] == .preposition || tags[$0] == .adverb ||
                 tags[$0] == .conjunction || clauses[keys[$0]] != nil } ?? words.count
             if stop > rest.lowerBound { object = words[rest.lowerBound..<stop].joined(separator: " ") }
+            if stop < words.count && (adaptTo || tags[stop] == .preposition) {
+                let until = (stop..<words.count).first { clauses[keys[$0]] != nil || tags[$0] == .conjunction } ?? words.count
+                if until > stop + 1 { prepositional = words[stop..<until].joined(separator: " ") }
+            }
+            if adaptTo { note = "adapt to 表示适应。这里 to 是介词，后接名词或动名词。" }
         }
         if be.contains(keys[v]) && (keys[end].hasSuffix("ed") || ["made","seen","taken","written","given","known"].contains(keys[end])) {
             note = "be 加过去分词，留意被动语态或状态描述。"

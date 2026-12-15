@@ -264,8 +264,11 @@ final class ReviewUITests: XCTestCase {
         let note = app.buttons["word.note"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         app.buttons["word.slow"].firstMatch.tap()
-        app.buttons["word.star"].firstMatch.tap()
+        let star = app.buttons["insight.star"]
+        XCTAssertTrue(star.waitForExistence(timeout: 6))
+        star.tap()
         capture(app, name: "insight-main")
+        XCTAssertEqual(star.label, "移出重点词本")
         note.tap()
         let input = app.descendants(matching: .any).matching(identifier: "note.input").firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
@@ -280,12 +283,20 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 8))
         capture(app, name: "insight-grammar")
         done.tap()
+        app.swipeUp()
+        capture(app, name: "insight-terms")
+        app.swipeUp()
+        capture(app, name: "insight-branches")
         app.buttons["insight.done"].tap()
         app.buttons["返回今天"].tap()
         app.tabBars.buttons["词库"].tap()
         app.buttons["library.focus"].tap()
-        XCTAssertTrue(app.buttons["focus.recall"].waitForExistence(timeout: 8))
+        let quick = app.buttons["focus.recall"]
+        let opened = quick.waitForExistence(timeout: 8)
         capture(app, name: "insight-focus")
+        XCTAssertTrue(opened)
+        quick.tap()
+        XCTAssertTrue(app.buttons["recall.reveal"].waitForExistence(timeout: 6))
     }
 
     @MainActor
