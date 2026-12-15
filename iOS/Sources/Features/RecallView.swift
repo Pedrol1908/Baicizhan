@@ -4,6 +4,7 @@ struct RecallButton: View {
     let title: String
     let words: [VocabularyWord]
     let pronunciation: Bool
+    var identifier: String = "recall.open"
     @State private var deck: RecallDeck?
 
     var body: some View {
@@ -17,7 +18,7 @@ struct RecallButton: View {
         }
         .buttonStyle(.glass)
         .disabled(words.isEmpty)
-        .accessibilityIdentifier("recall.open")
+        .accessibilityIdentifier(identifier)
         .sheet(item: $deck) { selected in
             RecallView(title: title, pronunciation: pronunciation, deck: selected)
         }

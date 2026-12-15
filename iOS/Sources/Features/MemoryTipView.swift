@@ -43,6 +43,7 @@ struct MistakeTipView: View {
     let choice: StudyChoice?
     let pair: Confusion?
     let animate: Bool
+    let audio: Bool
     @Environment(\.studyAppearance) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -50,7 +51,9 @@ struct MistakeTipView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let choice {
+            if let pair {
+                ContrastPanel(pair: pair, audio: audio, compact: true)
+            } else if let choice {
                 HStack(alignment: .top, spacing: 14) {
                     term(word.text, gloss: word.studyMeaning, correct: true)
                     Divider()
@@ -82,7 +85,7 @@ struct MistakeTipView: View {
             content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content }
         }
-        .frame(maxWidth: 600, maxHeight: verticalSize == .compact ? 125 : 270)
+        .frame(maxWidth: 600, maxHeight: verticalSize == .compact ? 108 : 340)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
         .padding(.horizontal, 16)
         .scaleEffect(pop ? 0.94 : 1, anchor: .bottom)

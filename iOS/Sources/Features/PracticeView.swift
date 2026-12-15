@@ -70,6 +70,10 @@ struct PracticeView: View {
     @State private var spelling = ""
     @State private var hintVisible = false
     @State private var justMissed: UUID?
+    @AppStorage(RecallDelay.preference) private var delay = RecallDelay.off
+    @State private var revealedID: UUID?
+    @State private var reaction = AnswerClock()
+    @State private var grammar: String?
     @State private var useTextChoices = false
     @State private var nextLoading = false
     @State private var submitting = false
@@ -98,6 +102,15 @@ struct PracticeView: View {
         return round?.current?.id
     }
 
+    private var hidden: Bool {
+        guard let round else { return false }
+        return delay.hidesChoices(in: round) && revealedID != round.current?.id
+    }
+
+    private var timing: Bool {
+        visiblePromptID != nil && !hidden && !WordSpeech.shared.activity.busy
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -116,6 +129,10 @@ struct PracticeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(theme.accent)
+        .onChange(of: timing, initial: true) { _, active in reaction.run(active) }
+        .sheet(isPresented: Binding(get: { grammar != nil }, set: { if !$0 { grammar = nil } })) {
+            if let grammar { GrammarSheet(sentence: grammar) }
+        }
         .interactiveDismissDisabled(nextLoading)
         .onChange(of: round?.progressCompleted, initial: true) { _, _ in
             if showLive { live.update(round) }
@@ -171,7 +188,13 @@ struct PracticeView: View {
         guard promptID != answeringID else { return }
         if let previous = answeringID, round?.current?.id == previous, round?.feedback == nil {
             savePresentation(for: previous, elapsedMilliseconds: elapsedMS())
+            let ms = reaction.milliseconds()
+            if ms > 0 && round?.mode != .spelling && round?.needsCorrection != true {
+                store.training.personal { data in data.partial[previous, default: 0] += ms }
+            }
         }
+        reaction = AnswerClock()
+        reaction.run(promptID != nil && timing)
         answeringID = promptID
         startedAnswerAt = promptID == nil ? nil : ProcessInfo.processInfo.systemUptime
     }
@@ -191,7 +214,8 @@ struct PracticeView: View {
     private func submitAnswer(_ response: String) {
         guard scenePhase == .active, let id = round?.current?.id, round?.feedback == nil else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
-        store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible)
+        store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
+                     responseMS: reaction.milliseconds())
         justMissed = round?.showMistakeTip == true ? id : nil
         if round?.feedback != nil {
             if let prompt = round?.current, [.pictureWord, .sentence, .sentenceWord, .spelling].contains(prompt.kind),
@@ -284,6 +308,17 @@ struct PracticeView: View {
                     questionCard(prompt: prompt, word: word, feedback: round.feedback)
                     if prompt.kind == .spelling {
                         spellingInput(feedback: round.feedback)
+                    } else if hidden {
+                        Button("显示选项", systemImage: "eye") { revealedID = prompt.id }
+                            .buttonStyle(.glassProminent).controlSize(.large)
+                            .frame(maxWidth: .infinity).padding(.vertical, 32)
+                            .accessibilityIdentifier("review.reveal")
+                            .task(id: visiblePromptID) {
+                                guard delay == .timed, visiblePromptID == prompt.id else { return }
+                                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                                guard !Task.isCancelled, visiblePromptID == prompt.id else { return }
+                                revealedID = prompt.id
+                            }
                     } else {
                         optionGrid(prompt, word: word, feedback: round.feedback)
                     }
@@ -303,6 +338,9 @@ struct PracticeView: View {
                                 .accessibilityIdentifier("practice.correction")
                         }
                     }
+                }
+                if round.feedback?.correct == true, let card = store.training.insights.cards[word.key], !card.note.isEmpty {
+                    Label(card.note, systemImage: "note.text").font(.callout).foregroundStyle(.secondary)
                 }
                 if round.feedback?.correct == true && round.needsCorrection == true {
                     Text("稍后独立答对这题才计入进度。").font(.subheadline).foregroundStyle(.secondary)
@@ -326,7 +364,11 @@ struct PracticeView: View {
                     if round.showMistakeTip {
                         let choice = round.mistakenChoice
                         let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
-                        MistakeTipView(word: word, choice: choice, pair: pair, animate: justMissed == prompt.id)
+                        MistakeTipView(word: word, choice: choice, pair: pair, animate: justMissed == prompt.id,
+                                       audio: store.state.autoPronounce)
+                    }
+                    if round.mode != .spelling {
+                        FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt)
                     }
                     feedbackBar(feedback, round: round)
                 }
@@ -754,6 +796,7 @@ struct PracticeView: View {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(word.text)
                     .font(.system(size: 38, weight: .bold))
+                    .onLongPressGesture { store.training.toggleStar(word) }
                 Spacer()
                 Label(status, systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
@@ -766,8 +809,13 @@ struct PracticeView: View {
             MemoryTipView(word)
             if let sentence = word.example {
                 VStack(alignment: .leading, spacing: 8) {
-                    highlightedSentence(sentence, word: word.text)
-                        .font(.body)
+                    Button { grammar = sentence } label: {
+                        highlightedSentence(sentence, word: word.text).font(.body)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("查看语法拆解")
+                    .accessibilityIdentifier("answer.grammar")
                     if store.state.autoPronounce {
                         SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
                             .buttonStyle(.glass)
@@ -812,6 +860,7 @@ struct PracticeView: View {
                 if !cards.missed.isEmpty {
                     RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.autoPronounce)
                 }
+                ReportCard(receipt: receipt, store: store, cards: cards)
                 if !cards.words.isEmpty {
                     Divider()
                     ForEach(cards.words) { word in
@@ -852,7 +901,7 @@ struct PracticeView: View {
                         if nextLoading {
                             ProgressView().frame(maxWidth: .infinity)
                         } else {
-                            Text(mode == receipt.mode ? "下一组" : "进入今日复习").frame(maxWidth: .infinity)
+                            Text(mode == receipt.mode ? "继续下一组" : "进入今日复习").frame(maxWidth: .infinity)
                         }
                     }
                     .buttonStyle(.glassProminent)

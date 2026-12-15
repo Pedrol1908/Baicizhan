@@ -123,7 +123,7 @@ private struct LookupSheet: View {
             }
             .sheet(item: $selected) { word in
                 WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
-                         pronunciationEnabled: store.state.autoPronounce)
+                         pronunciationEnabled: store.state.autoPronounce, store: store)
             }
             .sheet(isPresented: $dictionary) { DictionaryPage(term: term) }
         }

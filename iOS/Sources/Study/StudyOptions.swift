@@ -23,6 +23,9 @@ struct StudyChoice: Codable, Sendable {
     let value: String
     let title: String
     let meaning: String?
+    var phonetic: String?
+    var us: String?
+    var uk: String?
 
     init(_ card: VocabularyWord, english: Bool) {
         topic = card.topicID
@@ -30,6 +33,9 @@ struct StudyChoice: Codable, Sendable {
         value = english ? card.text : card.meaning
         title = english ? card.text : card.studyMeaning
         meaning = english && !card.meaning.isEmpty ? card.meaning : nil
+        phonetic = card.phoneticUS ?? card.phoneticUK
+        us = card.audioUS
+        uk = card.audioUK
     }
 
     enum Key: Hashable, Sendable {

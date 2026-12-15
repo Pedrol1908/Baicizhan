@@ -126,6 +126,7 @@ private struct ReceiptDetailView: View {
                     RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.autoPronounce)
                 }
             }
+            ReportCard(receipt: receipt, store: store, cards: cards)
             if !cards.words.isEmpty {
                 Section {
                     RecallButton(title: "回看全组", words: cards.words, pronunciation: store.state.autoPronounce)

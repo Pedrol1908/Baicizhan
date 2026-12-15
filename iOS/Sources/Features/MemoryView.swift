@@ -447,6 +447,12 @@ struct WordMemoryDetail: View {
             }
             Text(word.meaning)
             MemoryTipView(word)
+            if let store = account.profileStore {
+                HStack {
+                    WordInsightLink(word: word, store: store, mastery: WordMastery.read(word, store: store, account: account))
+                    StarWord(word: word, journal: store.training)
+                }
+            }
         }
         .padding(.vertical, 6)
         if let sentence = word.example, !sentence.isEmpty {

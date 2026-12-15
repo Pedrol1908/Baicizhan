@@ -279,6 +279,7 @@ private struct ConfusionSession: View {
                 }
                 if let selected {
                     Section(selected == question.answer ? "答对了" : "再看一下区别") {
+                        ContrastPanel(pair: pair, audio: true)
                         MemoryTipView(text: pair.cue, count: pair.mistakes)
                         Button("\(pair.target)   \(pair.meaning)", systemImage: "speaker.wave.2") { WordSpeech.shared.say(pair.target) }
                         Button("\(pair.wrong)   \(pair.otherGloss ?? "")", systemImage: "speaker.wave.2") { WordSpeech.shared.say(pair.wrong) }

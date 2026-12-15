@@ -4,6 +4,10 @@ import Observation
 struct Confusion: Identifiable, Codable, Sendable {
     let id, target, meaning, wrong: String
     var wrongMeaning: String?
+    var targetIPA: String?
+    var wrongIPA: String?
+    var targetAudio: String?
+    var wrongAudio: String?
     var mistakes = 0
     var passes = 0
     var misses = 0
@@ -54,6 +58,7 @@ struct TrainingRecords: Codable {
     var finished: [String: Int] = [:]
     var pairs: [String: Confusion] = [:]
     var favorites = Set<String>()
+    var insights: StudyInsights?
 
     mutating func register(_ word: VocabularyWord, choice: StudyChoice, english: Bool) {
         guard word.key != choice.word, !choice.word.isEmpty else { return }
@@ -62,6 +67,10 @@ struct TrainingRecords: Codable {
         var pair = pairs[id] ?? Confusion(id: id, target: word.text, meaning: word.studyMeaning,
                                           wrong: choice.word, wrongMeaning: detail)
         if let detail, !detail.isEmpty { pair.wrongMeaning = detail }
+        pair.targetIPA = word.phoneticUS ?? word.phoneticUK ?? pair.targetIPA
+        pair.wrongIPA = choice.phonetic ?? pair.wrongIPA
+        pair.targetAudio = word.audioUS ?? word.audioUK ?? pair.targetAudio
+        pair.wrongAudio = choice.us ?? choice.uk ?? pair.wrongAudio
         pair.mistakes += 1
         pairs[id] = pair
     }

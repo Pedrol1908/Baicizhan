@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage(RecallDelay.preference) private var recallDelay = RecallDelay.off
     @AppStorage(RoundActivity.preference) private var showLive = true
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     let store: StudyStore
@@ -38,6 +39,10 @@ struct SettingsView: View {
                 }
                 Section {
                     distractorPicker(.review)
+                    Picker("先回忆再选择", selection: $recallDelay) {
+                        ForEach(RecallDelay.allCases, id: \.rawValue) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.recallDelay")
                     Toggle("复习时加入完整拼写", isOn: Binding(
                         get: { store.state.reviewSpelling == true },
                         set: { store.setReviewSpelling($0) }
@@ -45,7 +50,7 @@ struct SettingsView: View {
                 } header: {
                     Text("复习设置")
                 } footer: {
-                    Text("选项设置从下一组生效。易混词不足时，从当前词书随机补充。")
+                    Text("干扰词设置从下一组生效。先回忆模式会暂时收起复习选项，轻点即可提前显示。订正时直接显示。")
                 }
                 Section {
                     NavigationLink {

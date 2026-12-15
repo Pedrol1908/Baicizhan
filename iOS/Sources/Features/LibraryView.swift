@@ -22,6 +22,13 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink {
+                        FocusLibrary(store: store)
+                    } label: {
+                        Label("重点词本与个人助记", systemImage: "star.fill")
+                    }.accessibilityIdentifier("library.focus")
+                }
                 Section("在线词书") {
                     if !account.signedIn {
                         Text("登录百词斩账号后可加载官方词书。")
@@ -76,6 +83,10 @@ struct LibraryView: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(store.training.insights.cards[word.key]?.saved == true ? "移出重点词本" : "加入重点词本",
+                                   systemImage: "star") { store.training.toggleStar(word) }
+                        }
                     }
                 }
             }
@@ -138,7 +149,7 @@ struct LibraryView: View {
                     }
                 } else {
                     WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
-                             pronunciationEnabled: store.state.autoPronounce)
+                             pronunciationEnabled: store.state.autoPronounce, store: store)
                 }
             }
         }
@@ -255,6 +266,7 @@ struct WordCard: View {
     let word: VocabularyWord
     let record: WordProgress?
     let pronunciationEnabled: Bool
+    let store: StudyStore
 
     var body: some View {
         NavigationStack {
@@ -274,6 +286,10 @@ struct WordCard: View {
                     }
                     Text(word.studyMeaning).font(.title3).textSelection(.enabled)
                     MemoryTipView(word)
+                    HStack {
+                        WordInsightLink(word: word, store: store)
+                        StarWord(word: word, journal: store.training)
+                    }
                     if let topicID = word.topicID {
                         LabeledContent("百词斩 topic", value: "\(topicID)")
                             .font(.subheadline)

@@ -70,14 +70,21 @@ final class StudyStore {
         return perform { $0.start(group: group, selectedWords: selected) } ?? nil
     }
 
-    func answer(_ value: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
+    func answer(_ value: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false,
+                responseMS: Int? = nil) {
         let before = state.round
         perform { $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint) }
-        guard before?.id == roundID, before?.feedback == nil,
-              let prompt = before?.current, let round = state.round, round.id == roundID,
-              round.current?.id == prompt.id, let picked = round.mistakenChoice,
+        guard let before, before.id == roundID, before.feedback == nil, before.mode != .spelling,
+              let prompt = before.current, let round = state.round, round.id == roundID,
+              round.current?.id == prompt.id, round.feedback != nil,
               let word = state.word(withID: prompt.wordID, in: roundID) else { return }
-        training.update { $0.register(word, choice: picked, english: prompt.kind.selectsEnglish) }
+        training.update { data in
+            if let picked = round.mistakenChoice {
+                data.register(word, choice: picked, english: prompt.kind.selectsEnglish)
+            }
+            if data.insights == nil { data.insights = StudyInsights() }
+            data.insights?.record(before: before, after: round, word: word, elapsed: responseMS)
+        }
     }
 
     func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,

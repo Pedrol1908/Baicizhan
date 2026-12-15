@@ -1,5 +1,11 @@
 import AVFoundation
 import SwiftUI
+import Observation
+
+@Observable @MainActor
+final class SpeechActivity {
+    var busy = false
+}
 
 struct SentenceSpeechButton: View {
     let sentence: String
@@ -20,6 +26,9 @@ struct SentenceSpeechButton: View {
 @MainActor
 final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     static let shared = WordSpeech()
+    let activity = SpeechActivity()
+    private var language = "en-US"
+    private var speed: Float = 1
 
     private let synthesizer = AVSpeechSynthesizer()
     private let session = AVAudioSession.sharedInstance()
@@ -41,9 +50,14 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
             name: AVAudioSession.routeChangeNotification, object: session)
     }
 
-    func say(_ text: String, audioURL: String? = nil) {
+    func say(_ text: String, audioURL: String? = nil, language: String = "en-US",
+             speed: Float = 1, finished: (() -> Void)? = nil) {
         stop()
         guard !text.isEmpty else { return }
+        activity.busy = true
+        self.language = language
+        self.speed = speed
+        completion = finished
         guard let audioURL, let url = URL(string: audioURL),
               url.scheme?.lowercased() == "https" else {
             speak(text)
@@ -59,6 +73,8 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
                 else { throw URLError(.badServerResponse) }
                 let recording = try AVAudioPlayer(data: data)
                 recording.delegate = self
+                recording.enableRate = true
+                recording.rate = speed
                 // Preparing a player can activate the audio session. Configure ducking first.
                 guard activate(), recording.prepareToPlay() else { throw URLError(.cannotDecodeContentData) }
                 player = recording
@@ -86,21 +102,20 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     }
 
     func readLine(_ text: String, speed: Float, finished: @escaping () -> Void) {
-        stop()
-        completion = finished
-        speak(text, speed: speed)
+        say(text, speed: speed, finished: finished)
     }
 
-    private func speak(_ text: String, speed: Float = 1) {
-        guard activate() else { completion = nil; return }
+    private func speak(_ text: String) {
+        guard activate() else { stop(); return }
         let speech = AVSpeechUtterance(string: text)
-        speech.voice = AVSpeechSynthesisVoice(language: "en-US")
+        speech.voice = AVSpeechSynthesisVoice(language: language)
         speech.rate = 0.45 * speed
         utterance = speech
         synthesizer.speak(speech)
     }
 
     func stop() {
+        activity.busy = false
         completion = nil
         loading?.cancel()
         loading = nil
@@ -116,6 +131,14 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         guard isActive else { return }
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         isActive = false
+    }
+
+    private func finish(_ completed: Bool) {
+        activity.busy = false
+        releaseSession()
+        let callback = completion
+        completion = nil
+        if completed { callback?() }
     }
 
     @objc private nonisolated func routeChanged(_ note: Notification) {
@@ -147,7 +170,7 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
             if !successfully, let text {
                 self.speak(text)
             } else {
-                self.releaseSession()
+                self.finish(true)
             }
         }
     }
@@ -164,10 +187,7 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         Task { @MainActor in
             guard self.utterance === finished else { return }
             self.utterance = nil
-            self.releaseSession()
-            let callback = self.completion
-            self.completion = nil
-            if completed { callback?() }
+            self.finish(completed)
         }
     }
 }

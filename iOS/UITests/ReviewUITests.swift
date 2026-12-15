@@ -39,6 +39,46 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testAnswerAnimationFlowAndRecallDelay() throws {
+        continueAfterFailure = false
+        let due = Word(text: "adapt", meaning: "适应")
+        let fixture = Fixture(words: [Word(text: "affect", meaning: "影响"), Word(text: "effect", meaning: "结果"),
+                                      due, Word(text: "adopt", meaning: "采用")], progress: [due.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-study.appearance", "sky",
+                                "-study.recallDelay", "tap"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let tip = app.staticTexts["memory.tip"].firstMatch
+        for (mode, answer) in [("learning", "effect"), ("review", "采用")] {
+            let begin = app.buttons["practice.start." + mode]
+            XCTAssertTrue(begin.waitForExistence(timeout: 12))
+            begin.tap()
+            let choices = app.buttons.matching(identifier: "practice.choice")
+            let reveal = app.buttons["review.reveal"]
+            if mode == "review" {
+                XCTAssertTrue(reveal.waitForExistence(timeout: 8))
+                XCTAssertEqual(choices.count, 0)
+                capture(app, name: "insight-delay")
+                reveal.tap()
+            }
+            let wrong = choices.matching(NSPredicate(format: "label == %@", answer)).firstMatch
+            XCTAssertTrue(wrong.waitForExistence(timeout: 8))
+            XCTAssertFalse(tip.exists)
+            wrong.tap()
+            XCTAssertTrue(tip.waitForExistence(timeout: 8))
+            let listen = app.buttons["pair.listen"].firstMatch
+            XCTAssertTrue(listen.waitForExistence(timeout: 6))
+            if mode == "review" { capture(app, name: "insight-detail") }
+            app.buttons["practice.advance"].tap()
+            XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(reveal.exists)
+            XCTAssertEqual(choices.count, 4)
+            app.buttons["返回今天"].tap()
+        }
+    }
+
+    @MainActor
     func testLearningMistakeAndConfusionDrill() throws {
         continueAfterFailure = false
         let fixture = Fixture(words: [Word(text: "affect", meaning: "影响"), Word(text: "effect", meaning: "结果"),
@@ -203,6 +243,52 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testWordNotebookAndAnalysis() throws {
+        continueAfterFailure = false
+        let target = Word(text: "adapt", meaning: "适应", example: "People adapt to change.")
+        let fixture = Fixture(words: [target], progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let choice = app.buttons.matching(identifier: "practice.choice")
+            .matching(NSPredicate(format: "label == %@", target.text)).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 8))
+        choice.tap()
+        let lens = app.buttons["word.insight"].firstMatch
+        XCTAssertTrue(lens.waitForExistence(timeout: 6))
+        lens.tap()
+        let note = app.buttons["word.note"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        app.buttons["word.slow"].firstMatch.tap()
+        app.buttons["word.star"].firstMatch.tap()
+        capture(app, name: "insight-main")
+        note.tap()
+        let input = app.descendants(matching: .any).matching(identifier: "note.input").firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        input.tap()
+        input.typeText("adapt to change")
+        app.buttons["note.save"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["word.savedNote"].firstMatch.waitForExistence(timeout: 8))
+        let grammar = app.buttons["word.grammar"].firstMatch
+        if !grammar.isHittable { app.swipeUp() }
+        grammar.tap()
+        let done = app.buttons["grammar.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        capture(app, name: "insight-grammar")
+        done.tap()
+        app.buttons["insight.done"].tap()
+        app.buttons["返回今天"].tap()
+        app.tabBars.buttons["词库"].tap()
+        app.buttons["library.focus"].tap()
+        XCTAssertTrue(app.buttons["focus.recall"].waitForExistence(timeout: 8))
+        capture(app, name: "insight-focus")
+    }
+
+    @MainActor
     func testNewWordSentenceMeaningAndListeningReachSettlement() throws {
         continueAfterFailure = false
         let target = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.")
@@ -228,11 +314,23 @@ final class ReviewUITests: XCTestCase {
             let audio = app.buttons["word.sentenceAudio"]
             XCTAssertTrue(audio.waitForExistence(timeout: 5))
             XCTAssertEqual(audio.label, "朗读例句")
-            if index == 0 { audio.tap() }
+            if index == 0 {
+                audio.tap()
+                let guess = app.buttons["answer.guess"]
+                XCTAssertTrue(guess.waitForExistence(timeout: 5))
+                guess.tap()
+            }
             advance.tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["recall.open"].exists)
+        let weak = app.buttons["report.recall"]
+        XCTAssertTrue(weak.waitForExistence(timeout: 6))
+        capture(app, name: "insight-report")
+        if !weak.isHittable { app.swipeUp() }
+        weak.tap()
+        XCTAssertTrue(app.buttons["recall.reveal"].waitForExistence(timeout: 6))
+        app.buttons["recall.close"].tap()
     }
 
     @MainActor
