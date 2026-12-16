@@ -110,7 +110,10 @@ struct FeedbackActions: View {
                 let summary = details(row, mastery: mastery)
                 if !summary.isEmpty {
                     Text(summary).font(.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).accessibilityIdentifier("answer.insight")
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 4)
+                        .accessibilityIdentifier("answer.insight")
                 }
             }
             HStack(spacing: 10) {

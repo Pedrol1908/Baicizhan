@@ -342,6 +342,35 @@ struct PracticeView: View {
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
+        // The glass controls reserve their own height. Neither long choices nor scroll
+        // bounce can draw underneath the answer summary or its buttons.
+        VStack(spacing: 0) {
+            questionContent(round, prompt: prompt, word: word)
+                .clipped()
+            if let feedback = round.feedback {
+                VStack(spacing: 6) {
+                    if round.showMistakeTip {
+                        let choice = round.mistakenChoice
+                        let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
+                        MistakeTipView(word: word, choice: choice, pair: pair,
+                                       audio: store.state.autoPronounce)
+                    }
+                    if round.mode != .spelling {
+                        FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt)
+                    }
+                    feedbackBar(feedback, round: round)
+                }
+                .padding(.top, 8)
+                .layoutPriority(1)
+                .modifier(MistakeEntrance(play: round.showMistakeTip && mistakeEntranceID != nil))
+                .id(mistakeEntranceID)
+            } else {
+                actionBar(word, prompt: prompt, compact: round.mode == .review)
+            }
+        }
+    }
+
+    private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
         let showingBack = round.feedback?.correct == true && showsDetail(round, prompt: prompt, word: word)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -400,33 +429,14 @@ struct PracticeView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .id(showingBack)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let feedback = round.feedback {
-                VStack(spacing: 6) {
-                    if round.showMistakeTip {
-                        let choice = round.mistakenChoice
-                        let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
-                        MistakeTipView(word: word, choice: choice, pair: pair,
-                                       audio: store.state.autoPronounce)
-                    }
-                    if round.mode != .spelling {
-                        FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt)
-                    }
-                    feedbackBar(feedback, round: round)
-                }
-                .modifier(MistakeEntrance(play: round.showMistakeTip && mistakeEntranceID != nil))
-                .id(mistakeEntranceID)
-            } else {
-                actionBar(word, prompt: prompt, compact: round.mode == .review)
-            }
-        }
     }
 
     private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
         let leftAligned = theme == .sky
         let alignment: HorizontalAlignment = leftAligned ? .leading : .center
         let cueAlignment: Alignment = leftAligned ? .leading : .center
-        return VStack(alignment: alignment, spacing: theme == .standard ? 14 : 20) {
+        let compact = feedback != nil && prompt.kind == .meaning && theme != .standard
+        return VStack(alignment: alignment, spacing: compact ? 8 : (theme == .standard ? 14 : 20)) {
             Text(instruction(prompt, word: word))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -504,8 +514,9 @@ struct PracticeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, minHeight: theme == .standard ? nil : 235, alignment: cueAlignment)
+        .padding(.horizontal, 18)
+        .padding(.vertical, compact ? 8 : 18)
+        .frame(maxWidth: .infinity, minHeight: theme == .standard || compact ? nil : 235, alignment: cueAlignment)
         .background(theme == .standard ? Color(.systemBackground) : .clear, in: RoundedRectangle(cornerRadius: 22))
     }
 

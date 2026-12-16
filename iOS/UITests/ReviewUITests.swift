@@ -8,6 +8,8 @@ final class ReviewUITests: XCTestCase {
         var example: String? = nil
         var topicID: Int32? = nil
         var imageURL: String? = nil
+        var phoneticUS: String? = nil
+        var phoneticUK: String? = nil
     }
 
     private struct Due: Encodable {
@@ -36,6 +38,57 @@ final class ReviewUITests: XCTestCase {
             _ = keyboard.waitForExistence(timeout: 3)
         }
         field.typeText(text)
+    }
+
+    @MainActor
+    func testLongReviewDefinitionsStayAboveFeedbackControls() throws {
+        continueAfterFailure = false
+        let target = Word(text: "fatal", meaning: "adj. 致命的；毁灭性的；灾难性的；造成严重后果的",
+                          phoneticUS: "/ˈfeɪtl/", phoneticUK: "/ˈfeɪtl/")
+        let fixture = Fixture(words: [target,
+            Word(text: "fake", meaning: "n. 假货；赝品；假冒者；v. 假造"),
+            Word(text: "stale", meaning: "adj. 不新鲜的；陈腐的"),
+            Word(text: "metal", meaning: "n. 金属；【物】金属；v. 用金属包；用碎石修筑")
+        ], progress: [target.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "-study.appearance", "sky", "-study.recallDelay", "off"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let begin = app.buttons["practice.start.review"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 12))
+        begin.tap()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        let correct = choices.matching(NSPredicate(format: "label CONTAINS %@", "致命的")).firstMatch
+        XCTAssertTrue(correct.waitForExistence(timeout: 8))
+        let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+        if !correct.isHittable { viewport.swipeUp() }
+        correct.tap()
+        let summary = app.staticTexts["answer.insight"].firstMatch
+        let advance = app.buttons["practice.advance"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        XCTAssertTrue(advance.waitForExistence(timeout: 6))
+        let details = app.buttons["word.insight"].firstMatch
+        let star = app.buttons["word.star"].firstMatch
+        let guess = app.buttons["answer.guess"].firstMatch
+        func checkBoundaries() {
+            XCTAssertLessThanOrEqual(viewport.frame.maxY, summary.frame.minY + 1)
+            for action in [details, star, guess] {
+                XCTAssertTrue(action.isHittable)
+                XCTAssertLessThanOrEqual(summary.frame.maxY, action.frame.minY + 1)
+                XCTAssertLessThanOrEqual(action.frame.maxY, advance.frame.minY + 1)
+            }
+            XCTAssertTrue(advance.isHittable)
+        }
+        checkBoundaries()
+        capture(app, name: "review-footer")
+        let originalTop = summary.frame.minY
+        viewport.swipeUp()
+        checkBoundaries()
+        XCTAssertEqual(summary.frame.minY, originalTop, accuracy: 1)
+        capture(app, name: "review-footer-scrolled")
+        advance.tap()
+        XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 8))
     }
 
     @MainActor
