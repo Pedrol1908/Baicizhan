@@ -29,7 +29,10 @@ struct PairPlayback: View {
     private func play(_ index: Int) {
         guard index < 4, phase == .active else { playing = false; return }
         let target = index.isMultiple(of: 2)
-        WordSpeech.shared.say(target ? pair.target : pair.wrong, audioURL: target ? pair.targetAudio : pair.wrongAudio,
+        let british = PracticeAccent.current == .uk
+        let audio = target ? (british ? pair.targetBritishAudio : pair.targetAudio)
+                           : (british ? pair.wrongBritishAudio : pair.wrongAudio)
+        WordSpeech.shared.say(target ? pair.target : pair.wrong, audioURL: audio,
                               speed: 0.9) {
             if playing { play(index + 1) }
         }
@@ -176,7 +179,7 @@ struct ReportCard: View {
                     Text("部分作答没有本机明细，统计只覆盖可用记录。").font(.caption)
                 }
                 if !weak.isEmpty {
-                    RecallButton(title: "强化薄弱词", words: weak, pronunciation: store.state.autoPronounce,
+                    RecallButton(title: "强化薄弱词", words: weak, pronunciation: store.state.allowsReplay,
                                  identifier: "report.recall")
                     ForEach(weak) { word in
                         LabeledContent(word.text, value: report.reasons(word.id)).font(.subheadline)

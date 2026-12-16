@@ -17,7 +17,7 @@ enum StudyMeaning {
         return VocabularyWord(text: headword, meaning: glosses.prefix(4).joined(separator: "；"))
     }
 
-    static func compact(_ raw: String, word: String = "") -> String {
+    static func compact(_ raw: String, word: String = "", limit: Int = 4) -> String {
         let scores = counts[VocabularyWord.normalized(word)] ?? [:]
         let separators = CharacterSet(charactersIn: ";；,，、\n\r。")
         let stops = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".。"))
@@ -39,7 +39,7 @@ enum StudyMeaning {
         chunks.append(value)
         var pos = ""
         var seen = Set<String>()
-        var senses: [(text: String, score: Int, order: Int)] = []
+        var senses: [(pos: String, text: String, score: Int, order: Int)] = []
         for chunk in chunks {
             var gloss = chunk.trimmingCharacters(in: stops)
             if let range = gloss.range(of: #"^(?:(?:adj|adv|prep|conj|pron|art|num|aux|det|int|vt|vi|[nvar])\.\s*)+"#,
@@ -50,11 +50,23 @@ enum StudyMeaning {
             let key = gloss.replacingOccurrences(of: #"（[^（）]*）|\([^()]*\)"#, with: "",
                                                  options: .regularExpression).trimmingCharacters(in: stops)
             guard !gloss.isEmpty, seen.insert(gloss).inserted else { continue }
-            senses.append((pos.isEmpty ? gloss : pos + " " + gloss, scores[key] ?? 0, senses.count))
+            senses.append((pos.lowercased(), gloss, scores[key] ?? 0, senses.count))
         }
-        return senses.sorted {
+        // Rank individual senses before grouping. Never infer a part of speech that
+        // the source did not supply, or silently add a different dictionary sense.
+        let selected = senses.sorted {
             $0.score == $1.score ? $0.order < $1.order : $0.score > $1.score
-        }.prefix(4).map(\.text).joined(separator: "；")
+        }.prefix(min(4, max(1, limit)))
+        var groups: [(tag: String, text: String)] = []
+        for item in selected {
+            if !item.pos.isEmpty, let i = groups.firstIndex(where: { $0.tag == item.pos }) {
+                groups[i].text += "、" + item.text
+            } else {
+                let prefix = item.pos.isEmpty ? "" : item.pos + " "
+                groups.append((item.pos, prefix + item.text))
+            }
+        }
+        return groups.map(\.text).joined(separator: "；")
     }
 }
 

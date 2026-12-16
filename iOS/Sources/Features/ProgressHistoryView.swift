@@ -123,13 +123,13 @@ private struct ReceiptDetailView: View {
             }
             if !cards.missed.isEmpty {
                 Section {
-                    RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.autoPronounce)
+                    RecallButton(title: "回看错词", words: cards.missed, pronunciation: store.state.allowsReplay)
                 }
             }
             ReportCard(receipt: receipt, store: store, cards: cards)
             if !cards.words.isEmpty {
                 Section {
-                    RecallButton(title: "回看全组", words: cards.words, pronunciation: store.state.autoPronounce)
+                    RecallButton(title: "回看全组", words: cards.words, pronunciation: store.state.allowsReplay)
                 }
             }
             Section("本组单词") {

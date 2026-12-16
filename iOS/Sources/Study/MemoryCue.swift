@@ -48,6 +48,11 @@ enum MemoryCue {
     ]
 
     private static let cues: [String: String] = [
+        "fatal": "想象路口的警示牌。a fatal accident 是致命事故，a fatal mistake 是会毁掉整个计划的错误。",
+        "forest": "把一棵树 tree 和整片森林 forest 放在一起。记 a forest of tall trees。",
+        "metal": "敲一下金属杯，听到清脆的响声。a metal cup 里的 metal 表示金属。",
+        "stale": "一片放久的 stale bread 已经不新鲜了。a stale joke 指老掉牙的笑话。",
+        "fake": "想象真假两张票。a fake ticket 是假票，fake a signature 是伪造签名。",
         "affect": "想象噪声让人睡不好。Noise can affect sleep. 这里 affect 表示“影响”。",
         "effect": "先有 cause 原因，后有 effect 结果。把它们想成依次倒下的两张骨牌。",
         "adapt": "把中间的 a 想成 adjust 调整。记 adapt to a new school，调整自己适应新学校。",
@@ -112,6 +117,17 @@ enum MemoryCue {
         if let cue = cues[key] { return cue }
         if other == nil, let contrast = contrasts.first(where: { $0.a == key || $0.b == key }) { return contrast.line }
         if let example = word.example, let cue = context(word, sentence: example) { return cue }
+        if let sense = ContextSense.byWord[key] { return sense.clue }
+        let info = WordInsight.lookup(key)
+        if let phrase = info.p?.first, phrase.count <= 64 {
+            return "把「\(phrase)」作为一组来读。遮住 \(word.text)，根据搭配补出这个词。"
+        }
+        if let parts = info.m, !parts.isEmpty {
+            return "按构词线索回想 \(word.text)，再默拼一遍。\(parts.joined(separator: " · "))"
+        }
+        if let base = info.f?["0"], base != key {
+            return "先写出原形 \(base)，再看 \(word.text) 中发生变化的字母。"
+        }
         let spelling = String(key.prefix(40))
         if let repeated = zip(spelling, spelling.dropFirst()).first(where: { $0.0.isLetter && $0.0 == $0.1 }) {
             return "留意双写的 \(repeated.0)\(repeated.0)。先读一遍 \(spelling)，再遮住单词，默写这两个相邻字母。"
@@ -123,6 +139,33 @@ enum MemoryCue {
         let gloss = word.studyMeaning.split(separator: "；").first.map { String($0.prefix(20)) }
         guard !spelling.isEmpty, let gloss, !gloss.isEmpty else { return "看一遍词形，合上词卡，再凭记忆写出单词并说出它的意思。" }
         return "想一个能体现「\(gloss)」的场景。遮住英文，先想起场景，再说出 \(spelling)。"
+    }
+
+    /// Only display evidence available for this card. Aggregate exam observations
+    /// and original teaching examples are displayed separately.
+    static func more(for word: VocabularyWord, primary: String, pastError: String?) -> [String] {
+        let info = WordInsight.lookup(word.key)
+        var rows: [String] = []
+        if let other = pastError, other != word.key {
+            let clue = tip(for: word, against: other)
+            let detail = clue == primary ? "先分别说出两个词的意思，再回忆上次选错的原因。" : clue
+            rows.append("上次误选 \(other) · \(detail)")
+        }
+        if let parts = info.m, !parts.isEmpty {
+            let hint = parts.joined(separator: " · ")
+            if !primary.contains(hint) { rows.append("构词提示 · " + hint) }
+        }
+        if let phrase = info.p?.first(where: { !primary.contains($0) && $0.count <= 64 }) {
+            rows.append("常用搭配 · " + phrase)
+        }
+        if let item = ContextSense.byWord[word.key] {
+            rows.append("换个语境 · \(item.en)\n\(item.zh)")
+        }
+        if let sample = info.g?.first { rows.append("义项样本 · " + sample) }
+        if let family = info.d?.filter({ $0 != word.key }).prefix(2), !family.isEmpty {
+            rows.append("关联词形 · " + family.joined(separator: "  /  "))
+        }
+        return rows
     }
 
     static func difference(_ first: String, _ second: String) -> String? {

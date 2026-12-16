@@ -174,7 +174,7 @@ private struct RecallView: View {
 
     private func pronounce(_ word: VocabularyWord) {
         guard pronunciation, phase == .active else { return }
-        WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+        WordSpeech.shared.sayWord(word)
     }
 
     private func card(_ word: VocabularyWord) -> some View {

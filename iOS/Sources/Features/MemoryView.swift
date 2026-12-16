@@ -272,7 +272,7 @@ struct MemoryWordsView: View {
             if !cards.isEmpty, cards.count == current.topics.count, !loading {
                 Section {
                     RecallButton(title: current.count > 1 ? "回看本页" : "翻卡回看", words: cards,
-                                 pronunciation: account.profileStore?.state.autoPronounce == true)
+                                 pronunciation: account.profileStore?.state.allowsReplay == true)
                 }
             }
             Section("逐词记录") {
@@ -430,14 +430,14 @@ struct WordMemoryDetail: View {
 
     @ViewBuilder
     private func cardContent(_ word: VocabularyWord) -> some View {
-        let pronounce = account.profileStore?.state.autoPronounce == true
+        let pronounce = account.profileStore?.state.allowsReplay == true
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(word.text).font(.title.bold()).accessibilityIdentifier("memory.headword")
                 Spacer()
                 if pronounce {
                     Button("播放单词", systemImage: "speaker.wave.2.fill") {
-                        WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+                        WordSpeech.shared.sayWord(word)
                     }
                     .labelStyle(.iconOnly).buttonStyle(.glass)
                 }

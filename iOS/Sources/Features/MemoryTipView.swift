@@ -4,14 +4,19 @@ import SwiftUI
 struct MemoryTipView: View {
     let text: String
     var count: Int?
+    private let extras: [String]
+    @State private var expanded = false
     @Environment(\.studyAppearance) private var theme
 
-    init(_ word: VocabularyWord) {
-        text = MemoryCue.tip(for: word)
+    init(_ word: VocabularyWord, pastError: String? = nil) {
+        let primary = MemoryCue.tip(for: word)
+        text = primary
+        extras = MemoryCue.more(for: word, primary: primary, pastError: pastError)
     }
 
-    init(text: String, count: Int? = nil) {
+    init(text: String, count: Int? = nil, word: VocabularyWord? = nil) {
         self.text = text
+        extras = word.map { MemoryCue.more(for: $0, primary: text, pastError: nil) } ?? []
         self.count = count
     }
 
@@ -25,11 +30,26 @@ struct MemoryTipView: View {
                 if let count, count > 0 {
                     Text("误选 \(count) 次").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                if !extras.isEmpty {
+                    Button(expanded ? "收起" : "更多", systemImage: expanded ? "chevron.up" : "chevron.down") {
+                        expanded.toggle()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless).tint(theme.accent)
+                    .accessibilityIdentifier("memory.more")
+                }
             }
             Text(text)
                 .font(.callout).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("memory.tip")
+            if expanded {
+                Divider()
+                ForEach(extras, id: \.self) { line in
+                    Text(line).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("memory.line")
+                }
+            }
         }
         .multilineTextAlignment(.leading)
         .padding(14)
@@ -111,7 +131,7 @@ struct MistakeTipView: View {
             } else {
                 term(word.text, gloss: word.studyMeaning, correct: true)
             }
-            MemoryTipView(text: MemoryCue.tip(for: word, against: choice?.word), count: pair?.mistakes)
+            MemoryTipView(text: MemoryCue.tip(for: word, against: choice?.word), count: pair?.mistakes, word: word)
         }.padding(14)
     }
 

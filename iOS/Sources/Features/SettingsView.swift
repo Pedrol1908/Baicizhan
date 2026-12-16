@@ -36,6 +36,12 @@ struct SettingsView: View {
                         get: { store.state.showLearningPictures }, set: { store.setShowLearningPictures($0) }
                     )).accessibilityIdentifier("settings.pictures")
                     distractorPicker(.learning)
+                    NavigationLink {
+                        PracticePreferences(store: store)
+                    } label: {
+                        Label("发音与答题体验", systemImage: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("settings.experience")
                 }
                 Section {
                     distractorPicker(.review)

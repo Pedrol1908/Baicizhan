@@ -85,7 +85,7 @@ struct WordInsightSheet: View {
                         Spacer()
                         StarWord(word: word, journal: journal, identifier: "insight.star")
                     }
-                    if store.state.autoPronounce {
+                    if store.state.allowsReplay {
                         HStack {
                             sound("美音", language: "en-US", recording: word.audioUS, ipa: word.phoneticUS)
                             sound("英音", language: "en-GB", recording: word.audioUK, ipa: word.phoneticUK)
@@ -121,7 +121,7 @@ struct WordInsightSheet: View {
                     }
                 }
                 LexicalSections(word: word, entry: entry, lookup: { dictionary = $0 })
-                MistakeHistory(journal: journal, word: word, audio: store.state.autoPronounce)
+                MistakeHistory(journal: journal, word: word, audio: store.state.allowsReplay)
                 Section { Button("打开系统词典") { dictionary = word.text } }
             }
             .navigationTitle("单词详解")
@@ -347,7 +347,7 @@ struct FocusLibrary: View {
                 ContentUnavailableView(notes ? "还没有个人助记" : "还没有重点词", systemImage: "star",
                     description: Text("在学习或复习揭晓后打开「单词详解」，写助记或点星标。也可以长按词库里的单词。"))
             } else {
-                RecallButton(title: "快速回看", words: records.map(\.word), pronunciation: store.state.autoPronounce,
+                RecallButton(title: "快速回看", words: records.map(\.word), pronunciation: store.state.allowsReplay,
                              identifier: "focus.recall")
                 ForEach(records, id: \.word.key) { item in
                     HStack {

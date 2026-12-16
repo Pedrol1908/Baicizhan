@@ -149,7 +149,7 @@ struct LibraryView: View {
                     }
                 } else {
                     WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
-                             pronunciationEnabled: store.state.autoPronounce, store: store)
+                             pronunciationEnabled: store.state.allowsReplay, store: store)
                 }
             }
         }
@@ -278,7 +278,7 @@ struct WordCard: View {
                             .textSelection(.enabled)
                         if pronunciationEnabled {
                             Button("朗读单词", systemImage: "speaker.wave.2") {
-                                WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+                                WordSpeech.shared.sayWord(word)
                             }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.bordered)

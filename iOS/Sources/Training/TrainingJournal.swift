@@ -8,6 +8,8 @@ struct Confusion: Identifiable, Codable, Sendable {
     var wrongIPA: String?
     var targetAudio: String?
     var wrongAudio: String?
+    var targetBritishAudio: String?
+    var wrongBritishAudio: String?
     var mistakes = 0
     var passes = 0
     var misses = 0
@@ -59,6 +61,7 @@ struct TrainingRecords: Codable {
     var pairs: [String: Confusion] = [:]
     var favorites = Set<String>()
     var insights: StudyInsights?
+    var senseScores: [String: ContextScore]?
 
     mutating func register(_ word: VocabularyWord, choice: StudyChoice, english: Bool) {
         guard word.key != choice.word, !choice.word.isEmpty else { return }
@@ -69,8 +72,10 @@ struct TrainingRecords: Codable {
         if let detail, !detail.isEmpty { pair.wrongMeaning = detail }
         pair.targetIPA = word.phoneticUS ?? word.phoneticUK ?? pair.targetIPA
         pair.wrongIPA = choice.phonetic ?? pair.wrongIPA
-        pair.targetAudio = word.audioUS ?? word.audioUK ?? pair.targetAudio
-        pair.wrongAudio = choice.us ?? choice.uk ?? pair.wrongAudio
+        pair.targetAudio = word.audioUS ?? pair.targetAudio
+        pair.wrongAudio = choice.us ?? pair.wrongAudio
+        pair.targetBritishAudio = word.audioUK ?? pair.targetBritishAudio
+        pair.wrongBritishAudio = choice.uk ?? pair.wrongBritishAudio
         pair.mistakes += 1
         pairs[id] = pair
     }
@@ -126,7 +131,8 @@ final class TrainingJournal {
         } catch { self.error = "本机训练记录保存失败。" }
     }
 
-    func log(_ category: String, correct: Int = 0, count: Int = 0, article: String? = nil, pair: String? = nil) {
+    func log(_ category: String, correct: Int = 0, count: Int = 0, article: String? = nil, pair: String? = nil,
+             sense: String? = nil) {
         let day = ReadingLibrary.day()
         update { log in
             var daily = log.days[day] ?? TrainingRecords.Daily()
@@ -135,6 +141,15 @@ final class TrainingJournal {
             daily.categories[category, default: 0] += 1
             log.days[day] = daily
             if let article { log.finished[article] = day }
+            if let sense {
+                var score = log.senseScores?[sense] ?? ContextScore()
+                score.attempts += 1
+                score.correct += correct
+                score.missed = correct == 0
+                score.last = .now
+                if log.senseScores == nil { log.senseScores = [:] }
+                log.senseScores?[sense] = score
+            }
             if let pair {
                 if correct > 0 { log.pairs[pair]?.passes += 1 } else { log.pairs[pair]?.misses += 1 }
             }

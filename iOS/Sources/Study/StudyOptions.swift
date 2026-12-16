@@ -23,6 +23,7 @@ struct StudyChoice: Codable, Sendable {
     let value: String
     let title: String
     let meaning: String?
+    var brief: String?
     var phonetic: String?
     var us: String?
     var uk: String?
@@ -32,6 +33,7 @@ struct StudyChoice: Codable, Sendable {
         word = card.key
         value = english ? card.text : card.meaning
         title = english ? card.text : card.studyMeaning
+        brief = english ? nil : StudyMeaning.compact(card.meaning, word: card.text, limit: 2)
         meaning = english && !card.meaning.isEmpty ? card.meaning : nil
         phonetic = card.phoneticUS ?? card.phoneticUK
         us = card.audioUS
@@ -47,6 +49,14 @@ struct StudyChoice: Codable, Sendable {
         var keys: Set<Key> = [.word(word), .title(label), .value(StudyPrompt.choiceKey(value))]
         if let topic { keys.insert(.topic(topic)) }
         return keys
+    }
+
+    // Also rotate the *short* text the learner usually sees. Within a question
+    // longer labels can still disambiguate two otherwise identical short ones.
+    var rotationKeys: Set<Key> {
+        var result = keys
+        if let brief { result.insert(.title(VocabularyWord.normalized(StudyPrompt.choiceKey(brief)))) }
+        return result
     }
 
     func conflicts(with other: Self) -> Bool {
@@ -75,13 +85,13 @@ struct OptionHistory {
         guard !items.isEmpty else { return }
         index += 1
         for item in items {
-            for key in item.keys {
+            for key in item.rotationKeys {
                 last[key] = index
                 counts[key, default: 0] += 1
                 if let target { byTarget[target, default: []].insert(key) }
             }
         }
-        previousAnswer = answer?.keys ?? []
+        previousAnswer = answer?.rotationKeys ?? []
     }
 
     // Smaller is better. Exhaust unused options before recycling a popular trio.
@@ -108,18 +118,26 @@ struct StudyOptionPlanner {
     private struct Candidate {
         let choice: StudyChoice
         let keys: Set<StudyChoice.Key>
+        let rotation: Set<StudyChoice.Key>
         init(_ card: VocabularyWord, english: Bool) {
             choice = StudyChoice(card, english: english)
             keys = choice.keys
+            rotation = choice.rotationKeys
         }
     }
 
     private var history: OptionHistory
     private let targets: Set<String>
     private let book: [VocabularyWord]
+    private let profiles: [UUID: OptionProfile]
+    private let previouslyMissed: [VocabularyWord]
     private var bookChoices: [Bool: [Candidate]] = [:]
 
-    init(words: [VocabularyWord], library: [VocabularyWord], previous: [StudyChoice]) {
+    init(words: [VocabularyWord], library: [VocabularyWord], previous: [StudyChoice],
+         profiles: [UUID: OptionProfile] = [:]) {
+        self.profiles = profiles
+        let wanted = Set(profiles.values.flatMap { $0.mistaken.keys })
+        previouslyMissed = wanted.isEmpty ? [] : library.filter { wanted.contains($0.key) }
         history = OptionHistory(previous: previous)
         targets = Set(words.map(\.key))
         book = library.shuffled()
@@ -151,15 +169,23 @@ struct StudyOptionPlanner {
                        preferred: [VocabularyWord]) -> [StudyChoice] {
         let answer = StudyChoice(target, english: english)
         let answerKeys = answer.keys
+        let profile = profiles[target.id]
+        let priority = profile?.priority(for: answer)
         var ranked: [(item: Candidate, rank: OptionHistory.Rank)] = []
         func include(_ item: Candidate, source: Int) {
             guard !item.choice.word.isEmpty, !item.keys.contains(.title("")),
                   answerKeys.isDisjoint(with: item.keys) else { return }
-            ranked.append((item, history.rank(item.keys, target: target.id, source: source)))
+            let score = priority?(item.choice, source) ?? source
+            ranked.append((item, history.rank(item.rotation, target: target.id, source: score)))
         }
         // Keep the official preference but sample beyond the first three references.
         let refs = preferred.count > 3 ? preferred.shuffled() : preferred
         for card in refs { include(Candidate(card, english: english), source: 0) }
+        if let profile, !profile.mistaken.isEmpty {
+            for card in previouslyMissed where profile.mistaken[card.key] != nil {
+                include(Candidate(card, english: english), source: 1)
+            }
+        }
         let available = candidates(english: english)
         for item in available.shuffled() {
             include(item, source: targets.contains(item.choice.word) ? 2 : 1)

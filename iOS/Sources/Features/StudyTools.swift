@@ -123,7 +123,7 @@ private struct LookupSheet: View {
             }
             .sheet(item: $selected) { word in
                 WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
-                         pronunciationEnabled: store.state.autoPronounce, store: store)
+                         pronunciationEnabled: store.state.allowsReplay, store: store)
             }
             .sheet(isPresented: $dictionary) { DictionaryPage(term: term) }
         }
@@ -249,9 +249,9 @@ private struct QuickStudySheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel(shown ? "\(word.text)，\(word.studyMeaning)" : word.text)
             .accessibilityIdentifier("quick.word")
-            if store.state.autoPronounce {
+            if store.state.allowsReplay {
                 Button("发音", systemImage: "speaker.wave.2") {
-                    WordSpeech.shared.say(word.text, audioURL: word.audioUS ?? word.audioUK)
+                    WordSpeech.shared.sayWord(word)
                 }.labelStyle(.iconOnly).buttonStyle(.glass)
             }
             Button(marked ? "取消再练" : "标记再练", systemImage: marked ? "bookmark.fill" : "bookmark") {
@@ -269,7 +269,7 @@ private struct QuickStudySheet: View {
         VStack(spacing: 8) {
             if !pass.marked.isEmpty {
                 RecallButton(title: "只练标记词", words: words.filter { pass.marked.contains($0.id) },
-                             pronunciation: store.state.autoPronounce)
+                             pronunciation: store.state.allowsReplay)
             }
             HStack {
                 Button("上一页", systemImage: "chevron.left") { page = group.index - 1 }

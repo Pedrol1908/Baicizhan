@@ -77,6 +77,9 @@ struct RootView: View {
         let selected = account.profileStore ?? store
         return AccountTabs(store: selected, account: account)
             .id(ObjectIdentifier(selected))
+            .onChange(of: ObjectIdentifier(selected)) { _, _ in
+                Task { await PracticeMedia.shared.reset() }
+            }
     }
 }
 

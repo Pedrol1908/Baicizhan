@@ -63,6 +63,12 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(correct.waitForExistence(timeout: 8))
         let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
         if !correct.isHittable { viewport.swipeUp() }
+        XCTAssertEqual(correct.label, "adj. 致命的、毁灭性的")
+        assertAligned(choices)
+        let initialChoice = correct.frame
+        let head = app.staticTexts["fatal"].firstMatch
+        let titleY = head.frame.minY
+        capture(app, name: "review-before")
         correct.tap()
         let summary = app.staticTexts["answer.insight"].firstMatch
         let advance = app.buttons["practice.advance"]
@@ -81,14 +87,98 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(advance.isHittable)
         }
         checkBoundaries()
+        assertAligned(choices)
+        XCTAssertEqual(head.frame.minY, titleY, accuracy: 1)
+        XCTAssertEqual(correct.frame.minY, initialChoice.minY, accuracy: 1)
+        XCTAssertEqual(correct.frame.height, initialChoice.height, accuracy: 1)
         capture(app, name: "review-footer")
         let originalTop = summary.frame.minY
+        let more = app.buttons["memory.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 6))
+        if !more.isHittable { viewport.swipeUp() }
+        more.tap()
+        XCTAssertTrue(app.staticTexts["memory.line"].firstMatch.waitForExistence(timeout: 5))
         viewport.swipeUp()
         checkBoundaries()
         XCTAssertEqual(summary.frame.minY, originalTop, accuracy: 1)
         capture(app, name: "review-footer-scrolled")
         advance.tap()
         XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testIndependentVoiceControlsAndContextTraining() throws {
+        continueAfterFailure = false
+        let target = Word(text: "adapt", meaning: "v. 适应", example: "People adapt to change.")
+        let fixture = Fixture(words: [target], progress: [target.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "-study.appearance", "sky", "-study.recallDelay", "off"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["设置"].waitForExistence(timeout: 12))
+        app.tabBars.buttons["设置"].tap()
+        let options = app.buttons["settings.experience"]
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        options.tap()
+        let picker = app.segmentedControls["practice.accent"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        picker.buttons["英音"].tap()
+        XCTAssertTrue(picker.buttons["英音"].isSelected)
+        let automatic = app.switches["practice.autoVoice"]
+        let manual = app.switches["practice.manualVoice"]
+        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
+        automatic.switches.firstMatch.exists ? automatic.switches.firstMatch.tap() : automatic.tap()
+        XCTAssertEqual(automatic.value as? String, "0")
+        XCTAssertEqual(manual.value as? String, "1")
+        XCTAssertTrue(app.switches["practice.adaptive"].exists)
+        XCTAssertTrue(app.switches["practice.haptics"].exists)
+        capture(app, name: "experience-settings")
+        picker.buttons["美音"].tap()
+        app.tabBars.buttons["今天"].tap()
+        let review = app.buttons["practice.start.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        review.tap()
+        XCTAssertTrue(app.buttons["发音"].waitForExistence(timeout: 6))
+        let choice = app.buttons.matching(identifier: "practice.choice")
+            .matching(NSPredicate(format: "label CONTAINS %@", "适应")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 6))
+        choice.tap()
+        let expand = app.buttons["memory.more"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 6))
+        let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+        if !expand.isHittable { viewport.swipeUp() }
+        expand.tap()
+        XCTAssertTrue(app.staticTexts["memory.line"].firstMatch.waitForExistence(timeout: 6))
+        viewport.swipeUp()
+        capture(app, name: "cue-expanded")
+        app.buttons["返回今天"].tap()
+        app.tabBars.buttons["英语训练"].tap()
+        let training = app.buttons["training.context"]
+        for _ in 0..<5 {
+            if training.exists && training.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(training.isHittable)
+        training.tap()
+        let sentence = app.staticTexts["sense.sentence"].firstMatch
+        XCTAssertTrue(sentence.waitForExistence(timeout: 8))
+        let prompt = sentence.label
+        let choices = app.buttons.matching(identifier: "sense.choice")
+        XCTAssertEqual(choices.count, 4)
+        XCTAssertFalse(app.buttons["sense.next"].exists)
+        capture(app, name: "context-question")
+        choices.firstMatch.tap()
+        let next = app.buttons["sense.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["sense.solution"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(choices.firstMatch.isEnabled)
+        capture(app, name: "context-solution")
+        next.tap()
+        XCTAssertTrue(sentence.waitForExistence(timeout: 6))
+        XCTAssertNotEqual(sentence.label, prompt)
+        XCTAssertFalse(next.exists)
+        XCTAssertEqual(choices.count, 4)
     }
 
     @MainActor

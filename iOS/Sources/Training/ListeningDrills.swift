@@ -144,7 +144,7 @@ struct DictationView: View {
         } else {
             var seen = Set<String>()
             let cards = words.filter { !$0.key.isEmpty && $0.key.count < 100 && seen.insert($0.key).inserted }
-            var list = cards.map { Item(en: $0.text, zh: $0.studyMeaning, audio: $0.audioUS ?? $0.audioUK) }
+            var list = cards.map { Item(en: $0.text, zh: $0.studyMeaning, audio: PracticeAccent.current.recording($0)) }
             if list.isEmpty {
                 for term in lines.flatMap({ ReadingLibrary.words($0.en) }) where term.count >= 5 && seen.insert(term).inserted {
                     list.append(Item(en: term, zh: ReadingLibrary.lexicon[term]?.zh ?? ""))

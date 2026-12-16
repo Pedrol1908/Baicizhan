@@ -120,7 +120,12 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         optionPlan = plan
         let visible = plan.prefix(4)
         choices = visible.map(\.value).shuffled()
-        labels = kind.selectsEnglish ? nil : Dictionary(uniqueKeysWithValues: visible.map { ($0.value, $0.title) })
+        guard !kind.selectsEnglish else { labels = nil; return }
+        // Keep raw values for validation. Expand all four if the short labels would
+        // make two answers indistinguishable. Existing saved labels remain intact.
+        let brief = visible.map { $0.brief ?? $0.title }
+        let unique = Set(brief.map { VocabularyWord.normalized(Self.choiceKey($0)) }).count == visible.count
+        labels = Dictionary(uniqueKeysWithValues: visible.map { ($0.value, unique ? ($0.brief ?? $0.title) : $0.title) })
     }
 
     /// A delayed retry changes the sequence the learner actually sees. Recheck
@@ -134,7 +139,7 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
             history.record(prompt.distractors, target: prompt.wordID, answer: prompt.optionPlan?.first)
         }
         let ranked = optionPlan.dropFirst().enumerated().map { offset, choice in
-            (choice, history.rank(choice.keys, target: wordID, source: offset))
+            (choice, history.rank(choice.rotationKeys, target: wordID, source: offset))
         }
         let reordered = ranked.sorted { $0.1 < $1.1 }.map { $0.0 }
         guard Set(reordered.prefix(3).map(\.value)) != Set(distractors.map(\.value)) else { return }
@@ -229,7 +234,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
          topics: [Int32]? = nil, bookID: Int32? = nil, studyDay: Int32? = nil,
          nativeRound: NativeRound? = nil, newWordStyle: NewWordStyle = .context,
          distractorStyle: DistractorStyle = .confusable, optionPool: StudyOptionPool = .init(),
-         previousDistractors: [StudyChoice] = []) {
+         previousDistractors: [StudyChoice] = [], optionHistory: StudyInsights? = nil) {
         id = UUID()
         self.mode = mode
         wordIDs = words.map { $0.id }
@@ -252,8 +257,9 @@ struct StudyRound: Identifiable, Codable, Sendable {
         case .spelling: stages = [.spelling]
         }
         var questions: [StudyPrompt] = []
+        let profiles = distractorStyle == .confusable ? OptionProfile.profiles(for: words, in: optionHistory) : [:]
         var planner = StudyOptionPlanner(words: words, library: library + optionPool.supplement,
-                                         previous: previousDistractors)
+                                         previous: previousDistractors, profiles: profiles)
         for (stage, kind) in stages.enumerated() {
             for word in words {
                 if kind == .spelling {

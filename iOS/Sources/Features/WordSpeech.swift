@@ -32,7 +32,6 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
 
     private let synthesizer = AVSpeechSynthesizer()
     private let session = AVAudioSession.sharedInstance()
-    private let downloads = URLSession(configuration: .ephemeral)
     private var loading: Task<Void, Never>?
     private var player: AVAudioPlayer?
     private var utterance: AVSpeechUtterance?
@@ -50,7 +49,11 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
             name: AVAudioSession.routeChangeNotification, object: session)
     }
 
-    func say(_ text: String, audioURL: String? = nil, language: String = "en-US",
+    func sayWord(_ word: VocabularyWord, accent: PracticeAccent = .current) {
+        say(word.text, audioURL: accent.recording(word), language: accent.language)
+    }
+
+    func say(_ text: String, audioURL: String? = nil, language: String = PracticeAccent.current.language,
              speed: Float = 1, finished: (() -> Void)? = nil) {
         stop()
         guard !text.isEmpty else { return }
@@ -58,19 +61,15 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         self.language = language
         self.speed = speed
         completion = finished
-        guard let audioURL, let url = URL(string: audioURL),
-              url.scheme?.lowercased() == "https" else {
+        guard let asset = PracticeAsset.audioLink(audioURL) else {
             speak(text)
             return
         }
         // Buffer the short recording before ducking the user's music.
         loading = Task {
             do {
-                let request = URLRequest(url: url, timeoutInterval: 4)
-                let (data, response) = try await downloads.data(for: request)
+                let data = try await PracticeMedia.shared.load(asset)
                 try Task.checkCancellation()
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-                else { throw URLError(.badServerResponse) }
                 let recording = try AVAudioPlayer(data: data)
                 recording.delegate = self
                 recording.enableRate = true
@@ -81,6 +80,8 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
                 fallbackText = text
                 guard recording.play() else { throw URLError(.cannotDecodeContentData) }
             } catch {
+                guard !Task.isCancelled else { return }
+                await PracticeMedia.shared.discard(asset)
                 guard !Task.isCancelled else { return }
                 player = nil
                 fallbackText = nil

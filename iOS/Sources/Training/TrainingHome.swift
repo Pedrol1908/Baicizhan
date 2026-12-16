@@ -92,6 +92,9 @@ struct TrainingHome: View {
                         entry("跟读评分", "waveform", "发音 · 流畅度 · 重音", "speaking") {
                             ShadowPractice(lines: stories.flatMap(\.sentences), journal: journal)
                         }
+                        entry("熟词僻义", "text.magnifyingglass", "语境辨义 · 错题重练", "context") {
+                            ContextPractice(journal: journal)
+                        }
                     }
                     Text("英语训练记录只保存在当前账号的本机空间，不提交到官方学习计划。")
                         .font(.caption).foregroundStyle(.secondary)

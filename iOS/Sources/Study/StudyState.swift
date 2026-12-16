@@ -67,6 +67,12 @@ struct StudyState: Codable, Sendable {
         let last = mode == .review ? reviewCoverage : learningCoverage
         return last?.bookID == bookID ? last : nil
     }
+    var adaptiveOptions: Bool?
+    var automaticVoice: Bool?
+    var manualVoice: Bool?
+    var playsAutomatically: Bool { autoPronounce && (automaticVoice ?? true) }
+    var allowsReplay: Bool { autoPronounce && (manualVoice ?? true) }
+    var hasPracticeVoice: Bool { playsAutomatically || allowsReplay }
     private var learningPictures: Bool?
     private var pronunciation: Bool?
     var showLearningPictures: Bool {
@@ -181,18 +187,20 @@ struct StudyState: Codable, Sendable {
         }
     }
 
-    mutating func start(_ mode: StudyMode, now: Date, calendar: Calendar = .current) -> UUID? {
+    mutating func start(_ mode: StudyMode, now: Date, calendar: Calendar = .current,
+                        optionHistory: StudyInsights? = nil) -> UUID? {
         if let saved = activeLocalRound(mode) { return activate(saved) }
         let batch = Array(available(mode, now: now, calendar: calendar).prefix(Self.groupSize))
         guard !batch.isEmpty else { return nil }
         let session = StudyRound(mode: mode, words: batch, library: words, reviewSpelling: reviewSpelling == true,
                                  newWordStyle: newWordStyle ?? .context, distractorStyle: distractorStyle(for: mode),
-                                 previousDistractors: recentDistractors(bookID: nil))
+                                 previousDistractors: recentDistractors(bookID: nil),
+                                 optionHistory: adaptiveOptions == false ? nil : optionHistory)
         return activate(session)
     }
 
     mutating func start(group: AccountStudyGroup, selectedWords: [VocabularyWord],
-                        optionPool: StudyOptionPool = .init()) -> UUID? {
+                        optionPool: StudyOptionPool = .init(), optionHistory: StudyInsights? = nil) -> UUID? {
         if let native = group.nativeRound {
             guard native.bookID == group.bookID, native.day == group.studyDay,
                   native.mode == group.mode, native.topics == group.topics else { return nil }
@@ -215,7 +223,8 @@ struct StudyState: Codable, Sendable {
                                   topics: group.topics, bookID: group.bookID, studyDay: group.studyDay,
                                   nativeRound: group.nativeRound, newWordStyle: newWordStyle ?? .context,
                                   distractorStyle: distractorStyle(for: group.mode), optionPool: optionPool,
-                                  previousDistractors: recentDistractors(bookID: group.bookID))
+                                  previousDistractors: recentDistractors(bookID: group.bookID),
+                                  optionHistory: adaptiveOptions == false ? nil : optionHistory)
         sourceBookID = group.bookID
         return activate(session)
     }

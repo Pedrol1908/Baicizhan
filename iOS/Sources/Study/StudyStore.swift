@@ -33,7 +33,7 @@ final class StudyStore {
     }
 
     func begin(_ mode: StudyMode) -> UUID? {
-        perform { $0.start(mode, now: .now) } ?? nil
+        perform { $0.start(mode, now: .now, optionHistory: training.records.insights) } ?? nil
     }
 
     func resume(group: AccountStudyGroup) -> UUID? {
@@ -52,7 +52,7 @@ final class StudyStore {
             alert = "词条与当前计划的顺序不符，请刷新后重试。"
             return nil
         }
-        return perform { $0.start(group: group, selectedWords: words, optionPool: optionPool) } ?? nil
+        return perform { $0.start(group: group, selectedWords: words, optionPool: optionPool, optionHistory: training.records.insights) } ?? nil
     }
 
     /// Legacy entry point retained for local fixtures and older saved screens.
@@ -67,7 +67,7 @@ final class StudyStore {
             alert = "当前词库不是从官方词书载入的，不能提交这组 topic。请先在「词库」载入当前官方词书。"
             return nil
         }
-        return perform { $0.start(group: group, selectedWords: selected) } ?? nil
+        return perform { $0.start(group: group, selectedWords: selected, optionHistory: training.records.insights) } ?? nil
     }
 
     func answer(_ value: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false,
@@ -118,6 +118,20 @@ final class StudyStore {
 
     func setDistractorStyle(_ style: DistractorStyle, for mode: StudyMode) {
         perform { $0.setDistractorStyle(style, for: mode) }
+    }
+
+    func setAdaptiveOptions(_ enabled: Bool) {
+        perform { $0.adaptiveOptions = enabled }
+    }
+
+    func setAutomaticVoice(_ enabled: Bool) {
+        perform { $0.automaticVoice = enabled }
+        if !state.playsAutomatically { WordSpeech.shared.stop() }
+    }
+
+    func setManualVoice(_ enabled: Bool) {
+        perform { $0.manualVoice = enabled }
+        if !state.allowsReplay { WordSpeech.shared.stop() }
     }
 
     func setShowLearningPictures(_ enabled: Bool) {

@@ -1,0 +1,148 @@
+import Foundation
+import ImageIO
+
+enum PracticeAccent: String, CaseIterable {
+    case us, uk
+    static let preference = "study.voiceAccent"
+    static var current: Self {
+        Self(rawValue: UserDefaults.standard.string(forKey: preference) ?? "") ?? .us
+    }
+    var language: String { self == .uk ? "en-GB" : "en-US" }
+    var label: String { self == .uk ? "英音" : "美音" }
+
+    func recording(_ word: VocabularyWord) -> String? {
+        self == .uk ? word.audioUK : word.audioUS
+    }
+}
+
+enum PracticeAsset: Hashable, Sendable {
+    case image(URL), audio(URL)
+
+    var url: URL {
+        switch self {
+        case .image(let url), .audio(let url): return url
+        }
+    }
+
+    static func audioLink(_ path: String?) -> Self? {
+        guard let path, let url = URL(string: path), url.scheme?.lowercased() == "https",
+              url.host != nil else { return nil }
+        return .audio(url)
+    }
+
+    var cacheKey: NSString {
+        switch self {
+        case .image(let url): return ("picture|" + url.absoluteString) as NSString
+        case .audio(let url): return ("sound|" + url.absoluteString) as NSString
+        }
+    }
+
+    /// Derive the next two from the real queue, including an inserted independent retry.
+    static func upcoming(_ round: StudyRound, state: StudyState, accent: PracticeAccent) -> [Self] {
+        var items: [Self] = []
+        func add(_ item: Self?) {
+            if let item, !items.contains(item) { items.append(item) }
+        }
+        for prompt in round.prompts.dropFirst(round.position + 1).prefix(2) {
+            guard let word = state.word(withID: prompt.wordID, in: round.id) else { continue }
+            if state.showLearningPictures {
+                if let path = word.imageURL, let url = URL(string: path), url.scheme?.lowercased() == "https" {
+                    add(.image(url))
+                }
+                for choice in prompt.pictures ?? [] where choice.url.scheme?.lowercased() == "https" {
+                    add(.image(choice.url))
+                }
+            }
+            if state.hasPracticeVoice {
+                add(audioLink(accent.recording(word)))
+                if state.allowsReplay, word.example != nil { add(audioLink(word.sentenceAudioURL)) }
+            }
+        }
+        return items
+    }
+}
+
+/// Private, purgeable memory only. A foreground request joins an in-flight prefetch.
+/// No disk files, cookies, player creation or audio session changes during prefetch.
+actor PracticeMedia {
+    static let shared = PracticeMedia()
+    typealias Fetch = @Sendable (URL) async throws -> (Data, URLResponse)
+    private let fetch: Fetch
+    private let cache: NSCache<NSString, NSData> = {
+        let storage = NSCache<NSString, NSData>()
+        storage.totalCostLimit = 32 * 1024 * 1024
+        storage.countLimit = 96
+        return storage
+    }()
+    private var flights: [PracticeAsset: Task<Data, Error>] = [:]
+    private var generation = 0
+    static let maximumItemBytes = 6 * 1024 * 1024
+
+    init(fetch: Fetch? = nil) {
+        if let fetch { self.fetch = fetch }
+        else {
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.httpMaximumConnectionsPerHost = 4
+            config.timeoutIntervalForRequest = 4
+            config.timeoutIntervalForResource = 10
+            let session = URLSession(configuration: config)
+            self.fetch = { url in try await session.data(from: url) }
+        }
+    }
+
+    func reset() {
+        generation += 1
+        cache.removeAllObjects()
+        for flight in flights.values { flight.cancel() }
+        flights.removeAll()
+    }
+
+    func discard(_ item: PracticeAsset) { cache.removeObject(forKey: item.cacheKey) }
+
+    func load(_ item: PracticeAsset) async throws -> Data {
+        try Task.checkCancellation()
+        if let hit = cache.object(forKey: item.cacheKey) { return hit as Data }
+        if let task = flights[item] { return try await task.value }
+        let token = generation
+        let task = Task<Data, Error> {
+            let url = item.url
+            guard url.scheme?.lowercased() == "https", url.host != nil, url.user == nil,
+                  url.password == nil else { throw URLError(.badURL) }
+            let (data, response) = try await fetch(url)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url?.scheme?.lowercased() == "https",
+                  !data.isEmpty, data.count <= Self.maximumItemBytes,
+                  http.mimeType?.hasPrefix("text/") != true else { throw URLError(.badServerResponse) }
+            switch item {
+            case .image:
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let meta = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                      let w = meta[kCGImagePropertyPixelWidth] as? Int,
+                      let h = meta[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0,
+                      w <= 24_000_000 / h else { throw URLError(.cannotDecodeContentData) }
+            case .audio:
+                guard http.mimeType?.hasPrefix("image/") != true else { throw URLError(.cannotDecodeContentData) }
+            }
+            let control = http.value(forHTTPHeaderField: "Cache-Control")?.lowercased() ?? ""
+            if generation == token && !control.contains("no-store") {
+                cache.setObject(data as NSData, forKey: item.cacheKey, cost: data.count)
+            }
+            return data
+        }
+        flights[item] = task
+        defer { if generation == token { flights[item] = nil } }
+        return try await task.value
+    }
+
+    func warm(_ items: [PracticeAsset]) async {
+        // One speculative transfer at a time leaves room for the visible card.
+        for item in items {
+            guard !Task.isCancelled else { return }
+            _ = try? await load(item)
+        }
+    }
+}

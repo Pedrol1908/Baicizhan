@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>XPC!</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.20.3</string>
+    <string>0.21.0</string>
     <key>CFBundleVersion</key>
-    <string>34</string>
+    <string>35</string>
     <key>VocabularyGroup</key>
     <string>$(VOCABULARY_GROUP)</string>
     <key>NSExtension</key>
