@@ -14,8 +14,9 @@ final class ReviewUITests: XCTestCase {
 
     private struct Due: Encodable {
         let level = 0
-        let lastStudied = Date(timeIntervalSinceReferenceDate: 0)
-        let due = Date(timeIntervalSinceReferenceDate: 0)
+        private static let today = Calendar.current.startOfDay(for: Date())
+        let lastStudied = Calendar.current.date(byAdding: .day, value: -15, to: Due.today)!
+        let due = Calendar.current.date(byAdding: .day, value: -1, to: Due.today)!
     }
 
     private struct Fixture: Encodable {
@@ -64,6 +65,8 @@ final class ReviewUITests: XCTestCase {
         let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
         if !correct.isHittable { viewport.swipeUp() }
         XCTAssertEqual(correct.label, "adj. 致命的、毁灭性的")
+        let metal = choices.matching(NSPredicate(format: "label CONTAINS %@", "金属")).firstMatch
+        XCTAssertEqual(metal.label, "n. 金属；v. 用金属包")
         assertAligned(choices)
         let initialChoice = correct.frame
         let head = app.staticTexts["fatal"].firstMatch
@@ -104,6 +107,46 @@ final class ReviewUITests: XCTestCase {
         capture(app, name: "review-footer-scrolled")
         advance.tap()
         XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testOverflowingDefinitionsActuallyScrollAboveAStationaryFooter() throws {
+        continueAfterFailure = false
+        let word = Word(text: "sustainable",
+                        meaning: "adj. 能够在不耗尽自然资源的前提下长期维持下去的；在现有条件和可用预算范围内可以长期持续运作的",
+                        phoneticUS: "/səˈsteɪnəbl/", phoneticUK: "/səˈsteɪnəbl/")
+        let fixture = Fixture(words: [word, Word(text: "renewable", meaning: "adj. 可再生的"),
+                                      Word(text: "limited", meaning: "adj. 有限的"),
+                                      Word(text: "fragile", meaning: "adj. 易碎的")], progress: [word.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "-study.appearance", "sky", "-study.recallDelay", "off"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        let correct = choices.matching(NSPredicate(format: "label CONTAINS %@", "自然资源")).firstMatch
+        XCTAssertTrue(correct.waitForExistence(timeout: 8))
+        let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+        if !correct.isHittable { viewport.swipeUp() }
+        correct.tap()
+        let advance = app.buttons["practice.advance"]
+        let summary = app.staticTexts["answer.insight"].firstMatch
+        XCTAssertTrue(advance.waitForExistence(timeout: 8))
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        assertAligned(choices)
+        let footerTop = summary.frame.minY
+        let bottom = choices.allElementsBoundByIndex.map { $0.frame.maxY }.max() ?? 0
+        XCTAssertLessThanOrEqual(viewport.frame.maxY, footerTop + 1)
+        capture(app, name: "overflow-top")
+        viewport.swipeUp()
+        XCTAssertLessThan(choices.allElementsBoundByIndex.map { $0.frame.maxY }.max() ?? 0, bottom - 5)
+        XCTAssertEqual(summary.frame.minY, footerTop, accuracy: 1)
+        XCTAssertLessThanOrEqual(viewport.frame.maxY, footerTop + 1)
+        XCTAssertTrue(advance.isHittable)
+        capture(app, name: "overflow-bottom")
     }
 
     @MainActor

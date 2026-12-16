@@ -54,7 +54,16 @@ enum StudyMeaning {
         }
         // Rank individual senses before grouping. Never infer a part of speech that
         // the source did not supply, or silently add a different dictionary sense.
-        let selected = senses.sorted {
+        // Keep domain-specific senses, but don't spend a slot twice when
+        // the same part of speech and exact wording also appear untagged.
+        let tags: [Character: Character] = ["【": "】", "[": "]"]
+        let distinct = senses.filter { item in
+            guard let start = item.text.first, let end = tags[start],
+                  let stop = item.text.firstIndex(of: end) else { return true }
+            let plain = item.text[item.text.index(after: stop)...].trimmingCharacters(in: stops)
+            return !senses.contains { $0.pos == item.pos && $0.text == plain }
+        }
+        let selected = distinct.sorted {
             $0.score == $1.score ? $0.order < $1.order : $0.score > $1.score
         }.prefix(min(4, max(1, limit)))
         var groups: [(tag: String, text: String)] = []

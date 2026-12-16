@@ -15,6 +15,13 @@ final class ExperienceTests: XCTestCase {
         XCTAssertEqual(round.feedback?.expected, fatal.meaning)
     }
 
+    func testSubjectTagsRetainUniqueSensesWithoutRepeatingPlainGlosses() {
+        let metal = "n. 金属；【物】金属；v. 用金属包；用碎石修筑"
+        XCTAssertEqual(StudyMeaning.compact(metal, limit: 2), "n. 金属；v. 用金属包")
+        XCTAssertEqual(StudyMeaning.compact("n. 【物】金属；金属；[化] 金属；【医】金属中毒"), "n. 金属、【医】金属中毒")
+        XCTAssertEqual(StudyMeaning.compact("n. 【物】金属；v. 金属"), "n. 【物】金属；v. 金属")
+    }
+
     func testTwoSenseCollisionExpandsWithoutChangingKeysOrCorrection() throws {
         let target = VocabularyWord(text: "aqua", meaning: "n. 水；液体；浅绿色")
         let neighbor = VocabularyWord(text: "aqua2", meaning: "n. 水；液体；溶液")
