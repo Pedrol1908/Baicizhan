@@ -1,35 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct StudyTools: View {
-    let store: StudyStore
-    let account: AccountSession
-    @State private var lookingUp = false
-    @State private var brushing = false
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        let layout = size.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Button { lookingUp = true } label: {
-                Label("查单词", systemImage: "magnifyingglass")
-                    .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .accessibilityIdentifier("tools.lookup")
-            Button { brushing = true } label: {
-                Label("刷词模式", systemImage: "rectangle.stack")
-                    .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .accessibilityIdentifier("tools.quick")
-        }
-        .font(.headline)
-        .buttonStyle(.glass)
-        .sheet(isPresented: $lookingUp) { LookupSheet(store: store) }
-        .sheet(isPresented: $brushing) { QuickStudySheet(store: store, account: account) }
-    }
-}
-
 struct DictionaryPage: UIViewControllerRepresentable {
     let term: String
     func makeUIViewController(context: Context) -> UIReferenceLibraryViewController {
@@ -38,7 +9,7 @@ struct DictionaryPage: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIReferenceLibraryViewController, context: Context) {}
 }
 
-private struct LookupSheet: View {
+struct LookupSheet: View {
     let store: StudyStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.studyAppearance) private var theme
@@ -130,7 +101,7 @@ private struct LookupSheet: View {
     }
 }
 
-private struct QuickStudySheet: View {
+struct QuickStudySheet: View {
     let store: StudyStore
     let account: AccountSession
     @Environment(\.dismiss) private var dismiss

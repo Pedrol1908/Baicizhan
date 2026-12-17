@@ -104,7 +104,7 @@ private struct AccountTabs: View {
             Tab("词库", systemImage: "books.vertical") {
                 LibraryView(store: store, account: account)
             }
-            Tab("英语训练", systemImage: "text.book.closed") {
+            Tab("英语训练", systemImage: "waveform") {
                 TrainingHome(store: store, account: account)
             }
             Tab("进度", systemImage: "chart.bar.xaxis") {
@@ -136,7 +136,7 @@ private struct AccountTabs: View {
         .tint(appearance.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.practicePresented, presentation != nil)
-        .sheet(item: $presentation) { item in
+        .fullScreenCover(item: $presentation) { item in
             PracticeView(store: store, account: account, roundID: item.id) { next in
                 presentation = RoundPresentation(id: next)
             }

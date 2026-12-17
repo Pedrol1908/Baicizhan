@@ -111,12 +111,15 @@ final class ReviewUITests: XCTestCase {
         let guess = app.buttons["answer.guess"].firstMatch
         func checkBoundaries() {
             XCTAssertLessThanOrEqual(viewport.frame.maxY, summary.frame.minY + 1)
-            for action in [details, star, guess] {
+            XCTAssertTrue(guess.isHittable)
+            XCTAssertLessThanOrEqual(summary.frame.maxX, guess.frame.minX + 1)
+            XCTAssertLessThanOrEqual(details.frame.maxX, star.frame.minX + 1)
+            XCTAssertLessThanOrEqual(star.frame.maxX, advance.frame.minX + 1)
+            for action in [details, star, advance] {
                 XCTAssertTrue(action.isHittable)
-                XCTAssertLessThanOrEqual(summary.frame.maxY, action.frame.minY + 1)
-                XCTAssertLessThanOrEqual(action.frame.maxY, advance.frame.minY + 1)
+                XCTAssertLessThanOrEqual(max(summary.frame.maxY, guess.frame.maxY), action.frame.minY + 1)
+                XCTAssertEqual(action.frame.midY, advance.frame.midY, accuracy: 2)
             }
-            XCTAssertTrue(advance.isHittable)
         }
         checkBoundaries()
         assertAligned(choices)
@@ -426,7 +429,7 @@ final class ReviewUITests: XCTestCase {
         scroll.swipeUp()
         assertAligned(choices)
         incorrect.tap()
-        assertAligned(choices)
+        assertAligned(choices, minimumHeight: 70)
         let tip = app.staticTexts["memory.tip"].firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 6))
         capture(app, name: "cue-review")
@@ -441,6 +444,9 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["practice.stage"].label, "订正")
         correct.tap()
+        XCTAssertTrue(app.staticTexts["answer.insight"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["answer.insight"].label.contains("独立答对"))
+        capture(app, name: "corrected")
         // Reopen the same saved round on the explanation side.
         app.buttons["返回今天"].tap()
         start.tap()
@@ -573,6 +579,7 @@ final class ReviewUITests: XCTestCase {
         let target = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.")
         let fixture = Fixture(words: [target], progress: [:])
         let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-study.appearance", "sky"]
         app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
         app.launch()
         let start = app.buttons["practice.start.learning"]
@@ -593,6 +600,7 @@ final class ReviewUITests: XCTestCase {
             let audio = app.buttons["word.sentenceAudio"]
             XCTAssertTrue(audio.waitForExistence(timeout: 5))
             XCTAssertEqual(audio.label, "朗读例句")
+            if index == 1 { capture(app, name: "sentence-correct") }
             if index == 0 {
                 audio.tap()
                 let guess = app.buttons["answer.guess"]
@@ -762,6 +770,20 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(choices.matching(NSPredicate(format: "label == %@", "漂移")).firstMatch.exists)
             assertAligned(choices)
             capture(app, name: "sentence-" + key)
+            if key == "sky" {
+                app.buttons["practice.settings"].tap()
+                let selection = app.segmentedControls["practice.theme"]
+                XCTAssertTrue(selection.waitForExistence(timeout: 6))
+                XCTAssertTrue(selection.buttons["浅蓝"].isSelected)
+                capture(app, name: "appearance-sheet")
+                app.buttons["practice.settings.done"].tap()
+                XCTAssertTrue(selection.waitForNonExistence(timeout: 6))
+                XCTAssertEqual(choices.count, 4)
+            } else {
+                choices.matching(NSPredicate(format: "label == %@", "漂移")).firstMatch.tap()
+                XCTAssertTrue(app.staticTexts["answer.insight"].waitForExistence(timeout: 6))
+                capture(app, name: "sentence-correct-ivory")
+            }
             app.buttons["返回今天"].tap()
             app.buttons["practice.start.review"].tap()
             XCTAssertTrue(app.staticTexts["选择正确释义"].waitForExistence(timeout: 6))
@@ -798,7 +820,7 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
-    private func assertAligned(_ choices: XCUIElementQuery) {
+    private func assertAligned(_ choices: XCUIElementQuery, minimumHeight: CGFloat = 88) {
         var frames: [CGRect] = []
         for button in choices.allElementsBoundByIndex {
             frames.append(button.frame)
@@ -809,7 +831,7 @@ final class ReviewUITests: XCTestCase {
         }
         XCTAssertEqual(frames.count, 4)
         guard frames.count == 4 else { return }
-        XCTAssertGreaterThanOrEqual(frames[0].height, 88)
+        XCTAssertGreaterThanOrEqual(frames[0].height, minimumHeight)
         for frame in frames.dropFirst() {
             XCTAssertEqual(frame.width, frames[0].width, accuracy: 1)
             XCTAssertEqual(frame.height, frames[0].height, accuracy: 1)

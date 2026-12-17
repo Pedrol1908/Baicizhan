@@ -2,19 +2,28 @@ import SwiftUI
 
 struct PairPlayback: View {
     let pair: Confusion
+    var compact = false
     @State private var playing = false
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        Button(playing ? "停止对比" : "交替朗读", systemImage: playing ? "stop.fill" : "waveform") {
+        Button {
             if playing { stop() }
             else {
                 playing = true
                 play(0)
             }
+        } label: {
+            if compact {
+                Image(systemName: playing ? "stop.fill" : "waveform")
+                    .font(.title3.weight(.medium)).frame(width: 32, height: 32)
+            } else {
+                Label(playing ? "停止对比" : "交替朗读", systemImage: playing ? "stop.fill" : "waveform")
+            }
         }
         .font(.subheadline.weight(.medium))
-        .buttonStyle(.glass)
+        .buttonStyle(.glass).buttonBorderShape(.capsule)
+        .accessibilityLabel(playing ? "停止对比" : "交替朗读")
         .accessibilityIdentifier("pair.listen")
         .onDisappear { if playing { stop() } }
         .onChange(of: phase) { _, next in if next != .active && playing { stop() } }
@@ -43,31 +52,35 @@ struct ContrastPanel: View {
     let pair: Confusion
     let audio: Bool
     var compact = false
+    @Environment(\.studyAppearance) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: compact ? .center : .top, spacing: 10) {
                 side(pair.target, other: pair.wrong, meaning: pair.meaning, ipa: pair.targetIPA, correct: true)
                 Divider()
                 side(pair.wrong, other: pair.target, meaning: pair.otherGloss, ipa: pair.wrongIPA, correct: false)
+                if compact && audio { PairPlayback(pair: pair, compact: true) }
             }
             .fixedSize(horizontal: false, vertical: true)
-            if audio { PairPlayback(pair: pair).frame(maxWidth: .infinity) }
+            if audio && !compact { PairPlayback(pair: pair).frame(maxWidth: .infinity) }
         }
     }
 
     private func side(_ term: String, other: String, meaning: String?, ipa: String?, correct: Bool) -> some View {
         let entry = WordInsight.lookup(term)
         return VStack(alignment: .leading, spacing: 3) {
-            Label(correct ? (compact ? "正确词" : "原正确词") : (compact ? "误选词" : "原误选词"), systemImage: correct ? "checkmark.circle.fill" : "xmark.circle")
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            DifferenceWord(word: term, other: other).font(.title3.bold())
-            if let phonetic = ipa ?? entry.i { Text(phonetic).font(.footnote).foregroundStyle(.secondary) }
+            Label(correct ? (compact ? "正确词" : "原正确词") : (compact ? "误选词" : "原误选词"),
+                  systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.caption.weight(.medium)).foregroundStyle(correct ? theme.correct : theme.incorrect)
+            DifferenceWord(word: term, other: other).font(.title2.bold())
+                .foregroundStyle(theme.ink).lineLimit(2).minimumScaleFactor(0.72)
+            if !compact, let phonetic = ipa ?? entry.i { Text(phonetic).font(.footnote).foregroundStyle(.secondary) }
             if let meaning {
                 Text(StudyMeaning.contrast(meaning, against: correct ? pair.otherGloss : pair.meaning))
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
-            if let first = entry.p?.first { Text(first).font(.caption).foregroundStyle(.secondary) }
+            if !compact, let first = entry.p?.first { Text(first).font(.caption).foregroundStyle(.secondary) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,47 +111,87 @@ struct MistakeHistory: View {
     }
 }
 
-struct FeedbackActions: View {
+struct FeedbackActions<Next: View>: View {
     let store: StudyStore
     let account: AccountSession
     let word: VocabularyWord
     let round: StudyRound
     let prompt: StudyPrompt
+    @ViewBuilder let next: () -> Next
     @Environment(\.studyAppearance) private var theme
     @State private var panel = false
+    @State private var expanded = false
+
+    private var verdict: String {
+        if round.needsCorrection == true { return "订正正确，稍后独立答对才计进度" }
+        if round.feedback?.usedHint == true { return "提示后答对，稍后再练一次" }
+        return "\(round.correctFeedbackTitle) · \(word.text)  \(word.studyMeaning)"
+    }
+
     var body: some View {
         let journal = store.training
         let row = journal.insights.rounds[round.id]?.last
         let guessed = row?.guessed == true
         let mastery = WordMastery.read(word, store: store, account: account)
-        VStack(spacing: 6) {
+        VStack(spacing: 18) {
             if round.feedback?.correct == true {
                 let summary = details(row, mastery: mastery)
-                if !summary.isEmpty {
-                    Text(summary).font(.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 4)
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(theme.correct)
+                        .accessibilityHidden(true)
+                    Text(verdict)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(theme.correct)
+                        .lineLimit(expanded ? nil : 2).minimumScaleFactor(0.82)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                        .onTapGesture { expanded.toggle() }
                         .accessibilityIdentifier("answer.insight")
-                }
-            }
-            HStack(spacing: 10) {
-                Button("单词详解", systemImage: "text.book.closed") { panel = true }
-                    .buttonStyle(.glass).accessibilityIdentifier("word.insight")
-                StarWord(word: word, journal: journal)
-                if round.feedback?.correct == true && row?.promptID == prompt.id {
-                    Button(guessed ? "已标记蒙对" : "蒙对了", systemImage: guessed ? "checkmark.circle.fill" : "questionmark.circle") {
-                        journal.personal { $0.toggleGuess(round: round.id, prompt: prompt.id) }
+                        .accessibilityHint("轻点查看完整释义和作答记录")
+                    if round.mode == .learning, let sentence = word.example, store.state.allowsReplay {
+                        SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                            .labelStyle(.iconOnly).frame(minWidth: 34, minHeight: 44)
                     }
-                    .buttonStyle(.glass).tint(guessed ? .orange : theme.accent)
-                    .accessibilityIdentifier("answer.guess")
+                    if row?.promptID == prompt.id {
+                        Button(guessed ? "已标记蒙对" : "蒙对了") {
+                            journal.personal { $0.toggleGuess(round: round.id, prompt: prompt.id) }
+                        }.font(.subheadline).tint(guessed ? .orange : theme.accent)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("answer.guess")
+                    }
                 }
+                .frame(minHeight: 50)
+                if expanded {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(word.text)  \(word.studyMeaning)").font(.subheadline)
+                            Text(summary).font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: 80)
+                }
+            } else if !round.showMistakeTip {
+                HStack(spacing: 8) {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(theme.incorrect)
+                    Text("\(word.text)  \(word.studyMeaning)").lineLimit(3).minimumScaleFactor(0.84)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.font(.subheadline.weight(.semibold))
             }
-            .font(.subheadline.weight(.medium))
+            HStack(spacing: 11) {
+                Button { panel = true } label: {
+                    Image(systemName: "book").frame(width: 48, height: 48).contentShape(.circle)
+                }
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
+                StarWord(word: word, journal: journal, circular: true)
+                next()
+            }
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(theme.accent)
         }
-        .padding(.horizontal, 12)
         .sheet(isPresented: $panel) {
             WordInsightSheet(word: word, store: store, mastery: mastery)
+                .presentationDetents([.fraction(0.74), .large])
+                .presentationDragIndicator(.visible)
         }
     }
 

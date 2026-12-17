@@ -77,6 +77,11 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["memory.word.3"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["memory.startReview"].exists)
         XCTAssertTrue(app.buttons["recall.open"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["memory.week"].tap()
+        XCTAssertTrue(app.buttons["memory.day.20261217"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'memory.day.'")).count, 7)
+        capture(app, name: "full-week")
     }
 
     func testBookPreviewDoesNotSwitchStudyPlan() {

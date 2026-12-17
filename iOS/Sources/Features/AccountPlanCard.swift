@@ -87,7 +87,7 @@ struct AccountPlanCard: View {
     }
 }
 
-private struct AccountLoginView: View {
+struct AccountLoginView: View {
     let account: AccountSession
     @Environment(\.dismiss) private var dismiss
     @State private var phone = ""

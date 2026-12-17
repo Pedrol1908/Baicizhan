@@ -116,7 +116,6 @@ struct MistakeTipView: View {
     let pair: Confusion?
     let audio: Bool
     @Environment(\.studyAppearance) private var theme
-    @Environment(\.verticalSizeClass) private var verticalSize
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -132,13 +131,13 @@ struct MistakeTipView: View {
                 term(word.text, gloss: word.studyMeaning, correct: true)
             }
             MemoryTipView(text: MemoryCue.tip(for: word, against: choice?.word), count: pair?.mistakes, word: word)
-        }.padding(14)
+        }.padding(.vertical, 6)
     }
 
     private func term(_ text: String, gloss: String?, correct: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Label(correct ? "正确" : "你选了", systemImage: correct ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(correct ? theme.accent : Color.secondary)
+            Label(correct ? "正确词" : "误选词", systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(correct ? theme.correct : theme.incorrect)
                 .font(.caption.weight(.semibold))
             DifferenceWord(word: text, other: correct ? choice?.word : word.text)
                 .font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
@@ -155,8 +154,6 @@ struct MistakeTipView: View {
             content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content }
         }
-        .frame(maxWidth: 600, maxHeight: verticalSize == .compact ? 108 : 340)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
-        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
     }
 }

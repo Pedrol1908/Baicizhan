@@ -103,6 +103,8 @@ struct PracticeView: View {
     @State private var revealedID: UUID?
     @State private var reaction = AnswerClock()
     @State private var grammar: String?
+    @State private var showingAppearance = false
+    @AppStorage(StudyAppearance.preference) private var selectedAppearance = StudyAppearance.standard
     @State private var useTextChoices = false
     @State private var nextLoading = false
     @State private var submitting = false
@@ -127,7 +129,7 @@ struct PracticeView: View {
     }
 
     private var visiblePromptID: UUID? {
-        guard scenePhase == .active, turn == nil, round?.feedback == nil else { return nil }
+        guard scenePhase == .active, !showingAppearance, turn == nil, round?.feedback == nil else { return nil }
         return round?.current?.id
     }
 
@@ -161,6 +163,30 @@ struct PracticeView: View {
         .onChange(of: timing, initial: true) { _, active in reaction.run(active) }
         .sheet(isPresented: Binding(get: { grammar != nil }, set: { if !$0 { grammar = nil } })) {
             if let grammar { GrammarSheet(sentence: grammar) }
+        }
+        .sheet(isPresented: $showingAppearance) {
+            NavigationStack {
+                Form {
+                    Section("外观") {
+                        Picker("主题", selection: $selectedAppearance) {
+                            ForEach(StudyAppearance.allCases, id: \.self) { item in
+                                Text(item.title).tag(item)
+                            }
+                        }.pickerStyle(.segmented).accessibilityIdentifier("practice.theme")
+                    }
+                    Section {
+                        Toggle("学习图片", isOn: Binding(get: { store.state.showLearningPictures },
+                                                      set: { store.setShowLearningPictures($0) }))
+                        Toggle("练习读音", isOn: Binding(get: { store.state.autoPronounce },
+                                                      set: { store.setAutoPronounce($0) }))
+                        NavigationLink("发音与答题体验") { PracticePreferences(store: store) }
+                    }
+                }
+                .navigationTitle("学习设置").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("完成") { showingAppearance = false }.accessibilityIdentifier("practice.settings.done") }
+            }
+            .tint(selectedAppearance.accent)
+            .presentationDetents([.medium, .large])
         }
         .interactiveDismissDisabled(nextLoading)
         .onChange(of: round?.progressCompleted, initial: true) { _, _ in
@@ -272,77 +298,48 @@ struct PracticeView: View {
         }
     }
 
-    @ViewBuilder
-    private func stageTitle(_ round: StudyRound) -> some View {
-        if let title = round.stageTitle {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(theme.accent)
-                .monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("practice.stage")
-        }
-    }
-
-    @ViewBuilder
     private func header(_ round: StudyRound) -> some View {
         let completed = round.progressCompleted
-        let percent = Int((Double(completed) / Double(max(1, round.progressTotal))) * 100)
-        if theme != .standard {
-            HStack(spacing: 16) {
-                Button {
-                    startTiming(nil)
-                    dismiss()
-                } label: {
-                    Label(round.mode.title, systemImage: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 32)
-                }
-                .buttonStyle(.glass)
-                .accessibilityLabel("返回今天")
-                VStack(spacing: 4) {
-                    Text("\(completed) / \(round.progressTotal)")
-                        .font(.subheadline.weight(.semibold)).monospacedDigit()
-                    ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
-                        .tint(theme.accent)
-                }
-                .frame(maxWidth: 110)
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 0)
-                stageTitle(round)
+        return HStack(spacing: 16) {
+            Button {
+                startTiming(nil)
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    .frame(width: 46, height: 46).contentShape(.circle)
             }
-            .padding(.horizontal, 20).padding(.vertical, 10)
-        } else {
-            VStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    Button {
-                        startTiming(nil)
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34, alignment: .leading)
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+            .accessibilityLabel("返回今天")
+            VStack(spacing: 7) {
+                HStack(spacing: 4) {
+                    if round.needsCorrection != true {
+                        Text(round.mode.title)
+                        if round.stageTitle != nil { Text("·").accessibilityHidden(true) }
                     }
-                    .accessibilityLabel("返回今天")
-                    Text("\(round.mode.title) · \(round.wordIDs.count) 词")
-                        .font(.headline)
-                    Spacer()
-                    stageTitle(round)
-                    Text("\(percent)%")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .accessibilityLabel("本组进度 \(percent)%")
+                    if let title = round.stageTitle {
+                        Text(title).accessibilityIdentifier("practice.stage")
+                    }
+                    Spacer(minLength: 2)
+                    Text("\(completed) / \(round.progressTotal)")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .minimumScaleFactor(0.82)
                 ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
                     .tint(theme.accent)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
-            .background(StudyTheme.background)
+            Button {
+                WordSpeech.shared.stop()
+                showingAppearance = true
+            } label: {
+                Image(systemName: "gearshape").font(.title3.weight(.medium))
+                    .frame(width: 46, height: 46).contentShape(.circle)
+            }
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+            .accessibilityLabel("学习设置").accessibilityIdentifier("practice.settings")
         }
+        .foregroundStyle(theme.ink)
+        .padding(.horizontal, 20).padding(.vertical, 9)
     }
 
     private func questionPages(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
@@ -360,42 +357,61 @@ struct PracticeView: View {
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        // The glass controls reserve their own height. Neither long choices nor scroll
-        // bounce can draw underneath the answer summary or its buttons.
-        VStack(spacing: 0) {
-            questionContent(round, prompt: prompt, word: word)
-                .clipped()
-            if let feedback = round.feedback {
-                VStack(spacing: 6) {
-                    if round.showMistakeTip {
-                        let choice = round.mistakenChoice
-                        let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
-                        MistakeTipView(word: word, choice: choice, pair: pair,
-                                       audio: store.state.allowsReplay)
-                    }
-                    if round.mode != .spelling {
-                        FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt)
-                    }
-                    feedbackBar(feedback, round: round)
+        // The cue uses the full page height, so feedback never moves a correct answer.
+        // A clipped scroll area handles large fonts, long meanings and the keyboard.
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                questionContent(round, prompt: prompt, word: word, height: proxy.size.height)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
+                if let feedback = round.feedback {
+                    feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
+                        .layoutPriority(1)
+                        .modifier(MistakeEntrance(play: round.showMistakeTip && mistakeEntranceID != nil))
+                        .id(mistakeEntranceID)
+                } else {
+                    actionBar(word, prompt: prompt)
+                        .padding(.bottom, proxy.size.height > 575 ? 42 : 5)
                 }
-                .padding(.top, 8)
-                .layoutPriority(1)
-                .modifier(MistakeEntrance(play: round.showMistakeTip && mistakeEntranceID != nil))
-                .id(mistakeEntranceID)
-            } else {
-                actionBar(word, prompt: prompt, compact: round.mode == .review)
-            }
+            }.frame(width: proxy.size.width, height: proxy.size.height)
         }
     }
 
-    private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        let showingBack = round.feedback?.correct == true && showsDetail(round, prompt: prompt, word: word)
+    private func feedbackPanel(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
+                               feedback: AnswerFeedback, height: CGFloat) -> some View {
+        VStack(spacing: 15) {
+            if round.showMistakeTip {
+                let choice = round.mistakenChoice
+                let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
+                MistakeTipView(word: word, choice: choice, pair: pair, audio: store.state.allowsReplay)
+                    .frame(maxHeight: min(246, max(82, height * 0.35)))
+            }
+            if round.mode != .spelling {
+                FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt) {
+                    feedbackBar(feedback, round: round)
+                }
+            } else {
+                feedbackBar(feedback, round: round)
+            }
+        }
+        .frame(maxWidth: 580)
+        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 7)
+        .frame(maxWidth: .infinity)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36)
+                .fill(theme.feedbackSurface).ignoresSafeArea(edges: .bottom)
+                .shadow(color: .black.opacity(0.055), radius: 15, y: -4)
+        }
+    }
+
+    private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord, height: CGFloat) -> some View {
+        let compact = round.showMistakeTip && prompt.kind != .spelling
+        let cueHeight = compact ? height * 0.19 : min(height * 0.45, max(138, height - 378))
         return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if showingBack {
-                    detailCard(word, status: round.correctFeedbackTitle)
-                } else {
-                    questionCard(prompt: prompt, word: word, feedback: round.feedback)
+            VStack(alignment: .leading, spacing: 12) {
+                Group {
+                    questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
+                        .frame(minHeight: prompt.kind == .spelling ? min(190, height * 0.28) : cueHeight)
                     if prompt.kind == .spelling {
                         spellingInput(feedback: round.feedback)
                     } else if hidden {
@@ -412,58 +428,65 @@ struct PracticeView: View {
                     } else {
                         optionGrid(prompt, word: word, feedback: round.feedback)
                     }
-                    if let feedback = round.feedback {
-                        Label(feedback.correct ? round.correctFeedbackTitle : "正确答案是 \(prompt.pictures == nil ? prompt.title(for: feedback.expected, word: word) : word.studyMeaning)",
+                }
+                if let feedback = round.feedback {
+                    if prompt.kind == .spelling {
+                        Label(feedback.correct ? round.correctFeedbackTitle : "正确答案是 \(word.text)",
                               systemImage: feedback.correct ? "checkmark.circle.fill" : "xmark.circle")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(feedback.correct ? theme.accent : Color.orange)
+                            .foregroundStyle(feedback.correct ? theme.correct : theme.incorrect)
                             .fixedSize(horizontal: false, vertical: true)
-                        if feedback.correct && round.mode == .review {
-                            memoryTip(word)
-                        }
-                        if prompt.kind == .spelling, !feedback.correct,
-                           let correction = word.spellingCorrection(feedback.response) {
+                        if !feedback.correct, let correction = word.spellingCorrection(feedback.response) {
                             Text(correction).font(.subheadline)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("practice.correction")
                         }
                     }
+                    if feedback.correct {
+                        if showsDetail(round, prompt: prompt, word: word) {
+                            detailCard(word, status: round.correctFeedbackTitle).padding(.top, 24)
+                        } else if round.mode == .review {
+                            memoryTip(word).padding(.top, 24)
+                        }
+                    } else if let sentence = word.example, prompt.kind != .spelling {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if prompt.kind != .sentence && prompt.kind != .sentencePicture {
+                                highlightedSentence(sentence, word: word.text)
+                            }
+                            if let translation = word.exampleTranslation {
+                                Text(translation).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }.padding(.top, 12)
+                    }
                 }
                 if round.feedback?.correct == true, let card = store.training.insights.cards[word.key], !card.note.isEmpty {
                     Label(card.note, systemImage: "note.text").font(.callout).foregroundStyle(.secondary)
                 }
-                if round.feedback?.correct == true && round.needsCorrection == true {
-                    Text("稍后独立答对这题才计入进度。").font(.subheadline).foregroundStyle(.secondary)
-                } else if round.feedback?.correct == true && round.feedback?.usedHint == true {
-                    Text("本题用过提示，稍后会再练一次。")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
             }
             .frame(maxWidth: 600)
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
+            .padding(.horizontal, 23)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .id(showingBack)
     }
 
-    private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
-        let leftAligned = theme == .sky
+    private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?, compact: Bool) -> some View {
+        let leftAligned = prompt.kind == .sentence || prompt.kind == .sentencePicture
         let alignment: HorizontalAlignment = leftAligned ? .leading : .center
         let cueAlignment: Alignment = leftAligned ? .leading : .center
-        let compact = prompt.kind == .meaning && theme != .standard
-        return VStack(alignment: alignment, spacing: compact ? 8 : (theme == .standard ? 14 : 20)) {
-            Text(instruction(prompt, word: word))
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            if store.state.showLearningPictures, prompt.kind != .pictureWord, word.imageURL != nil {
+        return VStack(alignment: alignment, spacing: compact ? 5 : 12) {
+            if !compact {
+                Text(instruction(prompt, word: word))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            if !compact, store.state.showLearningPictures, prompt.kind != .pictureWord, word.imageURL != nil {
                 media(word)
             }
             switch prompt.kind {
             case .pictureWord:
-                if store.state.showLearningPictures, word.imageURL != nil {
+                if !compact, store.state.showLearningPictures, word.imageURL != nil {
                     media(word, fallback: word.studyMeaning)
                 } else {
                     Text(word.studyMeaning).font(.title2.weight(.semibold))
@@ -499,10 +522,11 @@ struct PracticeView: View {
             case .sentence:
                 if let sentence = word.example, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     highlightedSentence(sentence, word: word.text)
-                        .font(theme == .standard ? .title2.weight(.semibold) : .largeTitle.weight(.bold))
+                        .font(.system(.largeTitle, design: theme == .ivory ? .serif : .default, weight: .bold))
+                        .tracking(-0.65).lineSpacing(2)
                         .multilineTextAlignment(leftAligned ? .leading : .center)
                         .fixedSize(horizontal: false, vertical: true)
-                    if (hintVisible || feedback?.correct == false), let translation = word.exampleTranslation {
+                    if hintVisible && feedback?.correct != false, let translation = word.exampleTranslation {
                         Text(translation).foregroundStyle(.secondary)
                     }
                 } else {
@@ -512,14 +536,14 @@ struct PracticeView: View {
                 EmptyView()
             case .meaning, .wordPicture:
                 Text(word.text)
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundStyle(theme == .ivory ? theme.emphasis : Color.primary)
-                    .multilineTextAlignment(leftAligned ? .leading : .center)
-                    .frame(maxWidth: .infinity, alignment: cueAlignment)
+                    .font(.system(size: compact ? 40 : 56, weight: .bold, design: theme == .ivory ? .serif : .default))
+                    .tracking(-1.2).minimumScaleFactor(0.53).lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
                 phoneticRow(word)
             }
             if (prompt.kind == .sentencePicture ||
-                ((prompt.kind == .meaning || prompt.kind == .wordPicture) && (hintVisible || feedback?.correct == false))),
+                ((prompt.kind == .meaning || prompt.kind == .wordPicture) && hintVisible && !compact)),
                let sentence = word.example {
                 VStack(alignment: .leading, spacing: 8) {
                     highlightedSentence(sentence, word: word.text)
@@ -534,10 +558,10 @@ struct PracticeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, compact ? 8 : 18)
-        .frame(maxWidth: .infinity, minHeight: theme == .standard || compact ? nil : 235, alignment: cueAlignment)
-        .background(theme == .standard ? Color(.systemBackground) : .clear, in: RoundedRectangle(cornerRadius: 22))
+        .foregroundStyle(theme.ink)
+        .padding(.horizontal, 7)
+        .padding(.vertical, compact ? 5 : 12)
+        .frame(maxWidth: .infinity, alignment: cueAlignment)
     }
 
     private func media(_ word: VocabularyWord, fallback: String? = nil) -> some View {
@@ -580,26 +604,14 @@ struct PracticeView: View {
     }
 
     private func phoneticRow(_ word: VocabularyWord) -> some View {
-        HStack(spacing: 8) {
-            if let phonetic = word.phoneticUS {
-                Text("美 \(phonetic)")
-            }
-            if store.state.allowsReplay {
-                Button {
-                    pronounce(word)
-                } label: {
-                    Image(systemName: "speaker.wave.2")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("播放单词发音")
-            }
-            if let phonetic = word.phoneticUK {
-                Text("英 \(phonetic)")
+        let preferred = accent == .uk ? word.phoneticUK : word.phoneticUS
+        let backup = accent == .uk ? word.phoneticUS : word.phoneticUK
+        return Group {
+            if let phonetic = preferred ?? backup ?? WordInsight.lookup(word.text).i, !phonetic.isEmpty {
+                Text(phonetic).font(.title3).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
             }
         }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: theme == .sky ? .leading : .center)
     }
 
     private func instruction(_ prompt: StudyPrompt, word: VocabularyWord) -> String {
@@ -652,7 +664,7 @@ struct PracticeView: View {
         if let span = Range(range, in: content) {
             content[span].foregroundColor = theme.emphasis
             content[span].inlinePresentationIntent = .stronglyEmphasized
-            if theme == .sky { content[span].backgroundColor = theme.accent.opacity(0.14) }
+            content[span].underlineStyle = .single
         }
         return Text(content)
     }
@@ -670,7 +682,6 @@ struct PracticeView: View {
                     }
                 }
             }
-            .padding(theme == .sky ? 12 : 0)
             if prompt.pictures != nil && store.state.showLearningPictures {
                 Button(useTextChoices ? "显示图片选项" : "显示文字选项") {
                     useTextChoices.toggle()
@@ -688,8 +699,9 @@ struct PracticeView: View {
         return Button {
             submitAnswer(choice)
         } label: {
-            let centered = theme != .standard
-            HStack(alignment: .center, spacing: centered ? 0 : 8) {
+            let compact = feedback?.correct == false && round?.showMistakeTip == true
+            let labelInk = isExpected ? theme.correct : (isMiss ? theme.incorrect : theme.ink)
+            HStack(spacing: 0) {
                 Group {
                     if let picture, !useTextChoices, store.state.showLearningPictures {
                         LearningImage(url: picture.url) { phase in
@@ -708,26 +720,24 @@ struct PracticeView: View {
                         Text(picture.map { StudyMeaning.compact($0.meaning) } ?? title ?? choice)
                     }
                 }
-                    .font(.body.weight(.medium))
-                    .multilineTextAlignment(centered ? .center : .leading)
-                    .foregroundStyle(.primary)
+                    .font(.system(size: compact ? 17 : 19, weight: .semibold, design: .default))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(labelInk)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+                    .frame(maxWidth: .infinity)
             }
-            // A mark is an overlay. Revealing it never narrows the label or
-            // invalidates the measured height shared by all four choices.
-            .padding(.horizontal, 14)
-            .padding(.vertical, 21)
-            .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity, alignment: .leading)
+            // The symbol occupies the padding. Never shrink the measured text on feedback.
+            .padding(.horizontal, 13)
+            .padding(.vertical, compact ? 17 : 21)
+            .frame(maxWidth: .infinity, minHeight: compact ? 70 : 98, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .studyTile(theme, corner: 16,
-                       fallback: isExpected ? theme.accent.opacity(0.12) :
-                         (isMiss ? Color.red.opacity(0.12) : Color(.secondarySystemGroupedBackground)),
-                       feedback: isMiss ? .red : (isExpected ? theme.accent : nil))
+            .studyTile(theme, corner: 23, fallback: Color(.secondarySystemGroupedBackground),
+                       feedback: isMiss ? theme.incorrect : (isExpected ? theme.correct : nil))
             .overlay(alignment: .topTrailing) {
                 let lit = isExpected || isMiss
-                let ink = isMiss ? Color.red : theme.accent
-                RoundedRectangle(cornerRadius: 16)
+                let ink = isMiss ? theme.incorrect : theme.correct
+                RoundedRectangle(cornerRadius: 23)
                     .strokeBorder(ink.opacity(lit ? 0.72 : 0), lineWidth: 1.4)
                     .overlay(alignment: .topTrailing) {
                         Image(systemName: isMiss ? "xmark.circle.fill" : "checkmark.circle.fill")
@@ -784,7 +794,7 @@ struct PracticeView: View {
         spellingFocused = false
     }
 
-    private func actionBar(_ word: VocabularyWord, prompt: StudyPrompt, compact: Bool) -> some View {
+    private func actionBar(_ word: VocabularyWord, prompt: StudyPrompt) -> some View {
         let hasHint: Bool
         switch prompt.kind {
         case .spelling: hasHint = true
@@ -795,54 +805,39 @@ struct PracticeView: View {
         case .sentenceWord: hasHint = true
         }
         let canPlay = store.state.allowsReplay && ![.pictureWord, .sentenceWord, .audioWord, .listening, .spelling].contains(prompt.kind)
-        let controls = HStack(spacing: compact ? 12 : 28) {
-            if hasHint {
-                practiceTool("提示", symbol: compact ? "lightbulb.max" : "lightbulb", compact: compact) {
-                    hintVisible = true
-                }
-                .disabled(hintVisible)
-            }
-            if canPlay {
-                practiceTool("发音", symbol: compact ? "speaker.wave.2.fill" : "speaker.wave.2", compact: compact) {
-                    if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
-                        WordSpeech.shared.say(sentence, audioURL: word.sentenceAudioURL)
-                    } else {
-                        pronounce(word)
+        return Group {
+            if hasHint || canPlay {
+                HStack(spacing: 12) {
+                    if hasHint {
+                        practiceTool("提示", symbol: "lightbulb.max") { hintVisible = true }
+                            .disabled(hintVisible)
+                    }
+                    if hasHint && canPlay { Divider().frame(height: 22) }
+                    if canPlay {
+                        practiceTool("发音", symbol: "speaker.wave.2.fill") {
+                            if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
+                                WordSpeech.shared.say(sentence, audioURL: word.sentenceAudioURL)
+                            } else {
+                                pronounce(word)
+                            }
+                        }
                     }
                 }
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(theme.accent)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .glassEffect(.regular, in: Capsule())
             }
         }
-        return Group {
-            if compact {
-                if hasHint || canPlay {
-                    controls.padding(.bottom, 4)
-                }
-            } else {
-                controls
-                    .padding(.horizontal, 42)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial)
-            }
-        }
-        .font(.system(size: 20, weight: .medium))
-        .foregroundStyle(theme.accent)
     }
 
-    private func practiceTool(_ title: String, symbol: String, compact: Bool,
-                              action: @escaping () -> Void) -> some View {
+    private func practiceTool(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            if compact {
-                Image(systemName: symbol)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            } else {
-                VStack(spacing: 3) {
-                    Image(systemName: symbol)
-                    Text(title).font(.caption)
-                }
-                .frame(maxWidth: .infinity)
-            }
+            Image(systemName: symbol)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
     }
 
@@ -873,14 +868,13 @@ struct PracticeView: View {
         } label: {
             Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
                 (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))
-                .font(.headline)
-                .frame(maxWidth: .infinity)
+                .font(.headline).foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(theme.solid, in: Capsule())
+                .contentShape(.capsule)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.plain)
         .accessibilityIdentifier("practice.advance")
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(.regularMaterial)
     }
 
     private func showsDetail(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> Bool {
@@ -918,10 +912,6 @@ struct PracticeView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("查看语法拆解")
                     .accessibilityIdentifier("answer.grammar")
-                    if store.state.allowsReplay {
-                        SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
-                            .buttonStyle(.glass)
-                    }
                     if let translation = word.exampleTranslation {
                         Text(translation).font(.subheadline).foregroundStyle(.secondary)
                     }

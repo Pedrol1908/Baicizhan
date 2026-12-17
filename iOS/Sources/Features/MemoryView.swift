@@ -5,62 +5,68 @@ struct MemoryHomeCard: View {
     let account: AccountSession
     let plan: AccountPlan
     let title: String
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.studyAppearance) private var theme
-    @State private var points: [MemoryPoint]?
-    @State private var error: String?
-
     var body: some View {
         NavigationLink {
             MemoryWordsView(account: account, bookID: plan.bookId)
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("艾宾浩斯记忆曲线", systemImage: "chart.xyaxis.line").font(.headline)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                }
-                Text("\(title) · 各记忆阶段词数").font(.subheadline).foregroundStyle(.secondary)
-                if let error {
-                    Text(error).font(.caption).foregroundStyle(.secondary)
-                } else if let points, !points.isEmpty {
-                    Chart(Array(points.suffix(14))) { point in
-                        ForEach(point.bands) { band in
-                            LineMark(x: .value("日期", point.date), y: .value("词数", band.words),
-                                     series: .value("阶段", band.id))
-                                .foregroundStyle(by: .value("阶段", band.id))
-                                .symbol(by: .value("阶段", band.id))
-                        }
-                    }
-                    .chartXScale(range: .plotDimension(startPadding: 16, endPadding: 16))
-                    .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                            AxisGridLine()
-                            AxisValueLabel {
-                                if let date = value.as(Date.self) {
-                                    Text(date, format: .dateTime.month(.twoDigits).day(.twoDigits))
-                                        .fixedSize()
-                                }
-                            }
-                        }
-                    }
-                    .frame(height: 130)
-                    if let last = points.last {
-                        Text("\(last.date.formatted(.dateTime.month().day())) · 已熟识 \(last.range100) 词")
-                            .font(.caption.monospacedDigit())
-                    }
-                } else if points != nil {
-                    Text("官方暂无历史曲线 · 查看逐词记录").font(.caption)
-                } else {
-                    ProgressView("读取官方曲线…").font(.caption)
-                }
+            HStack(spacing: 12) {
+                HomeCurveIcon()
+                Text("记忆曲线").font(.headline)
+                Spacer()
+                Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.secondary)
             }
-            .padding(18)
-            .background(theme.homeSurface(in: colorScheme), in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 18).frame(minHeight: 62)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityHint(Text(title + "的艾宾浩斯记忆曲线与逐词记录"))
         .accessibilityIdentifier("memory.history")
+    }
+}
+
+private struct MemoryHistoryChart: View {
+    let account: AccountSession
+    let plan: AccountPlan
+    @State private var points: [MemoryPoint]?
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let error {
+                Text(error).font(.caption).foregroundStyle(.secondary)
+            } else if let points, !points.isEmpty {
+                Chart(Array(points.suffix(14))) { point in
+                    ForEach(point.bands) { band in
+                        LineMark(x: .value("日期", point.date), y: .value("词数", band.words),
+                                 series: .value("阶段", band.id))
+                            .foregroundStyle(by: .value("阶段", band.id))
+                            .symbol(by: .value("阶段", band.id))
+                    }
+                }
+                .chartXScale(range: .plotDimension(startPadding: 16, endPadding: 16))
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                        AxisGridLine()
+                        AxisValueLabel {
+                            if let date = value.as(Date.self) {
+                                Text(date, format: .dateTime.month(.twoDigits).day(.twoDigits))
+                                    .fixedSize()
+                            }
+                        }
+                    }
+                }
+                .frame(height: 130)
+                if let last = points.last {
+                    Text("\(last.date.formatted(.dateTime.month().day())) · 已熟识 \(last.range100) 词")
+                        .font(.caption.monospacedDigit())
+                }
+            } else if points != nil {
+                Text("官方暂无历史曲线 · 查看逐词记录").font(.caption)
+            } else {
+                ProgressView("读取官方曲线…").font(.caption)
+            }
+        }
         .task(id: account.booksReadAt ?? plan.readAt) {
             do {
                 let history = try await account.memoryHistory(book: plan.bookId)
@@ -94,7 +100,6 @@ struct ReviewCalendarCard: View {
     let plan: AccountPlan
     let now: Date
     let startReview: (AccountPlan) -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let schedule = ReviewCalendar(plan: plan, at: now)
@@ -106,79 +111,73 @@ struct ReviewCalendarCard: View {
         }
     }
 
+    @Environment(\.studyAppearance) private var theme
+
+    private func weekday(_ id: Int) -> String {
+        let calendar = Calendar(identifier: .gregorian)
+        let parts = DateComponents(year: id / 10000, month: id / 100 % 100, day: id % 100)
+        guard let date = calendar.date(from: parts) else { return "—" }
+        return ["日", "一", "二", "三", "四", "五", "六"][calendar.component(.weekday, from: date) - 1]
+    }
+
     private func calendarCard(_ schedule: ReviewCalendar) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            NavigationLink {
-                MemoryWordsView(account: account, bookID: plan.bookId, filter: .due, startReview: startReview)
-            } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Label("今日到期词", systemImage: "calendar.badge.clock").font(.headline)
-                        Spacer()
-                        Text("\(schedule.today.topics.count) 词").monospacedDigit()
-                        Image(systemName: "chevron.right").font(.caption)
-                    }
-                    if schedule.overdueCount > 0 {
-                        Text("含 \(schedule.overdueCount) 个逾期词").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .accessibilityIdentifier("memory.due")
-            let extra = plan.extraRecallTopics(at: now)
-            if !extra.isEmpty && account.planIsCurrent {
-                NavigationLink {
-                    MemoryWordsView(account: account, bookID: plan.bookId, filter: .extra)
-                } label: {
-                    HStack {
-                        Label("加量回看", systemImage: "rectangle.stack")
-                        Spacer()
-                        Text("\(extra.count) 词").monospacedDigit()
-                        Image(systemName: "chevron.right").font(.caption)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .accessibilityIdentifier("memory.extra")
-            }
-            Divider()
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("未来 7 天复习日历").font(.headline)
+                Text("复习日历").font(.headline)
                 Spacer()
-                Text("预计 \(schedule.upcoming.reduce(0) { $0 + $1.topics.count }) 词")
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                NavigationLink {
+                    List(schedule.upcoming) { day in
+                        NavigationLink {
+                            MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
+                        } label: {
+                            LabeledContent("\(day.label) 周\(weekday(day.id))", value: "预计 \(day.topics.count) 词")
+                        }.accessibilityIdentifier("memory.day.\(day.id)")
+                    }
+                    .navigationTitle("未来 7 天")
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("未来 7 天")
+                        Image(systemName: "chevron.right")
+                    }.font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 30)
+                }.accessibilityIdentifier("memory.week")
             }
-            let compact = typeSize <= .large
-            let columns = compact ? 7 : (typeSize.isAccessibilitySize ? 2 : 4)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: columns), spacing: 12) {
-                ForEach(schedule.upcoming) { day in
+            HStack(spacing: 3) {
+                NavigationLink {
+                    MemoryWordsView(account: account, bookID: plan.bookId, filter: .due, startReview: startReview)
+                } label: {
+                    HomeWeekday(weekday: "今", date: schedule.today.id % 100, selected: true)
+                }.accessibilityLabel("今天，待复习 \(schedule.today.topics.count) 词")
+                ForEach(schedule.upcoming.prefix(6)) { day in
                     NavigationLink {
                         MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
                     } label: {
-                        VStack(spacing: 6) {
-                            Text(compact ? "\(day.id / 100 % 100)/\(day.id % 100)" : day.label)
-                                .font(.caption2).foregroundStyle(.secondary)
-                            Text("\(day.topics.count)")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(day.topics.isEmpty ? Color.secondary : Color.accentColor)
-                                .frame(minWidth: 32, minHeight: 32)
-                                .background(Color.accentColor.opacity(day.topics.isEmpty ? 0.04 : 0.10), in: Capsule())
-                        }
-                        .monospacedDigit()
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .contentShape(.rect)
+                        HomeWeekday(weekday: weekday(day.id), date: day.id % 100, selected: false)
                     }
                     .accessibilityLabel("\(day.label)，预计 \(day.topics.count) 个词")
                     .accessibilityIdentifier("memory.day.\(day.id)")
                 }
+            }.dynamicTypeSize(...DynamicTypeSize.xLarge)
+            Divider()
+            NavigationLink {
+                MemoryWordsView(account: account, bookID: plan.bookId, filter: .due, startReview: startReview)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "calendar").foregroundStyle(theme.accent)
+                    Text("今日待复习 \(schedule.today.topics.count) 词").font(.subheadline.weight(.medium))
+                    Spacer(minLength: 2)
+                    if schedule.overdueCount > 0 {
+                        Text("含逾期 \(schedule.overdueCount) 词").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .contentShape(.rect)
             }
-            Text("账号记录读取于 \(plan.readAt.formatted(date: .omitted, time: .standard))")
-                .font(.caption).foregroundStyle(.secondary)
+            .accessibilityIdentifier("memory.due")
         }
         .buttonStyle(.plain)
-        .padding(18)
-        .background { PlanCardFill(corner: 20) }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 7)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
     }
 }
 
@@ -243,6 +242,9 @@ struct MemoryWordsView: View {
                         .accessibilityIdentifier("memory.count")
                 }
                 if case .all = filter {
+                    DisclosureGroup("艾宾浩斯记忆曲线") {
+                        MemoryHistoryChart(account: account, plan: plan)
+                    }.accessibilityIdentifier("memory.chart")
                     Picker("筛选", selection: $scope) {
                         ForEach(MemoryScope.allCases) { option in Text(option.rawValue).tag(option) }
                     }

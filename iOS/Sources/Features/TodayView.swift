@@ -8,6 +8,10 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var phase
     @State private var preparing: StudyMode?
     @State private var retrying: UUID?
+    @State private var lookup = false
+    @State private var quick = false
+    @State private var login = false
+    @State private var planDetails = false
     let store: StudyStore
     let account: AccountSession
     let openRound: (UUID) -> Void
@@ -16,45 +20,32 @@ struct TodayView: View {
         NavigationStack {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    VStack(alignment: .leading, spacing: 20) {
-                        if theme != .standard {
-                            VStack(alignment: theme == .ivory ? .center : .leading, spacing: 4) {
-                                Text(context.date, format: .dateTime.month().day().weekday(.wide))
-                                    .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent)
-                                Text("今天").font(.largeTitle.bold())
-                            }
-                            .frame(maxWidth: .infinity, alignment: theme == .ivory ? .center : .leading)
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading(context.date)
+                        if !account.signedIn || account.plan?.book != nil {
+                            planBanner(on: context.date)
                         }
-                        if theme == .standard || account.signedIn {
-                            AccountPlanCard(account: account, now: context.date)
-                        }
-                        if !account.signedIn { todayCard(on: context.date) }
-                        actions(on: context.date)
-                        StudyTools(store: store, account: account)
+                        pendingActions()
                         if account.signedIn {
                             if let plan = account.plan, let book = plan.book {
-                                MemoryHomeCard(account: account, plan: plan, title: book.title)
-                                    .id(plan.bookId)
                                 ReviewCalendarCard(account: account, plan: plan, now: context.date) { current in
                                     startAccount(.review, plan: current)
                                 }
-
+                                MemoryHomeCard(account: account, plan: plan, title: book.title)
+                                    .id(plan.bookId)
+                            } else {
+                                AccountPlanCard(account: account, now: context.date)
                             }
-                            NavigationLink {
-                                ListeningLibrary(account: account)
-                            } label: {
-                                Label("四六级听力", systemImage: "headphones")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(18)
-                                    .background(theme.homeSurface(in: colorScheme), in: RoundedRectangle(cornerRadius: 20))
-                            }
+                        } else {
+                            guestCalendar(on: context.date)
                         }
-                        if theme != .standard && !account.signedIn {
-                            AccountPlanCard(account: account, now: context.date)
+                        shortcuts
+                        if account.signedIn, let plan = account.plan, plan.book != nil {
+                            supplementary(plan, now: context.date)
                         }
                     }
                     .frame(maxWidth: 600)
-                    .padding(20)
+                    .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 18)
                     .frame(maxWidth: .infinity)
                     .onChange(of: account.plan?.studyDay(at: context.date)) { _, day in
                         if let day, let plan = account.plan, day != plan.studyDay(at: plan.readAt) {
@@ -64,8 +55,18 @@ struct TodayView: View {
                 }
             }
             .background(theme.homeCanvas(in: colorScheme).ignoresSafeArea())
-            .navigationTitle(theme == .standard ? "今天" : "")
-            .toolbar(theme == .standard ? .automatic : .hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $lookup) { LookupSheet(store: store) }
+            .sheet(isPresented: $quick) { QuickStudySheet(store: store, account: account) }
+            .sheet(isPresented: $login) { AccountLoginView(account: account) }
+            .sheet(isPresented: $planDetails) {
+                NavigationStack {
+                    ScrollView { AccountPlanCard(account: account, now: .now).padding() }
+                        .navigationTitle("词书与计划").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("完成") { planDetails = false } }
+                }
+                .presentationDetents([.medium, .large])
+            }
             .task(id: phase == .active && account.signedIn && !practicePresented) {
                 guard phase == .active, account.signedIn, !practicePresented else { return }
                 while !Task.isCancelled {
@@ -82,44 +83,209 @@ struct TodayView: View {
         Task { await account.refresh() }
     }
 
-    private func todayCard(on day: Date) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("今日计划 · 本机")
-                .font(.headline)
-            if theme == .standard {
-                groupProgress(.learning, on: day)
-                groupProgress(.review, on: day)
-            } else {
-                let learning = store.state.groups(.learning, on: day)
-                let review = store.state.groups(.review, on: day)
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 24))
-                layout {
-                    PlanMeter(title: "新学", groups: PlanGroups(done: learning.done, total: learning.total))
-                    PlanMeter(title: "复习", groups: PlanGroups(done: review.done, total: review.total))
-                }
+    private func heading(_ date: Date) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(date, format: .dateTime.month().day().weekday(.wide))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text("今天").font(.largeTitle.bold())
             }
+            Spacer()
+            Button { lookup = true } label: {
+                Image(systemName: "magnifyingglass").font(.title3.weight(.medium))
+                    .frame(width: 44, height: 44).contentShape(.circle)
+            }
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+            .accessibilityLabel("查单词").accessibilityIdentifier("tools.lookup")
         }
-        .padding(22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { PlanCardFill(corner: 26) }
+        .padding(.horizontal, 3)
     }
 
-    private func groupProgress(_ mode: StudyMode, on day: Date) -> some View {
-        let groups = store.state.groups(mode, on: day)
-        return VStack(alignment: .leading, spacing: 6) {
-            LabeledContent(mode.title, value: "\(groups.done) / \(groups.total) 组")
-                .monospacedDigit()
-            ProgressView(value: Double(groups.done), total: Double(max(1, groups.total)))
-                .tint(theme.accent)
+    private func planBanner(on date: Date) -> some View {
+        let plan = account.signedIn ? account.plan : nil
+        let fresh = plan.map { $0.studyDay(at: date) == $0.studyDay(at: $0.readAt) && account.planIsCurrent } ?? true
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(alignment: .leading, spacing: 15) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(fresh ? "今日计划" : "上次计划").font(.title2.bold())
+                HStack(spacing: 4) {
+                    Text(plan?.book?.title ?? "本机词库").font(.subheadline.weight(.medium))
+                        .lineLimit(2).minimumScaleFactor(0.85)
+                    if account.signedIn {
+                        Button { planDetails = true } label: {
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                                .frame(width: 24,height: 24).contentShape(.rect)
+                        }.buttonStyle(.plain).accessibilityLabel("词书与计划")
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+            .padding(.trailing, typeSize.isAccessibilitySize ? 0 : 114)
+            .padding(.horizontal, 10)
+            layout {
+                planAction(.learning, plan: plan, on: date)
+                planAction(.review, plan: plan, on: date)
+            }
         }
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(.white)
+        .padding(12)
+        .background { PlanSky() }
+        .clipShape(RoundedRectangle(cornerRadius: 29, style: .continuous))
+        .shadow(color: theme.solid.opacity(colorScheme == .dark ? 0.06 : 0.19), radius: 12, y: 6)
     }
 
     @ViewBuilder
-    private func actions(on day: Date) -> some View {
-        if !account.signedIn {
-            localActions(on: day)
-        } else if let plan = account.plan, plan.book != nil {
+    private func planAction(_ mode: StudyMode, plan: AccountPlan?, on day: Date) -> some View {
+        if let plan, let book = plan.book {
+            let group = account.nextPracticeGroup(mode, in: store, at: day)
+            let active = group?.nativeRound != nil && group.flatMap { store.state.activeRound(for: $0) } != nil
+            meter(mode, groups: mode == .learning ? book.learning : book.review,
+                  enabled: group != nil && preparing == nil && !account.busy, continuing: active,
+                  caption: caption(mode, group: group, plan: plan, on: day)) {
+                startAccount(mode, plan: plan)
+            }
+        } else if !account.signedIn {
+            let groups = store.state.groups(mode, on: day)
+            let count = store.state.available(mode, now: day).count
+            let active = store.state.activeLocalRound(mode) != nil
+            meter(mode, groups: PlanGroups(done: groups.done, total: groups.total), enabled: active || count > 0,
+                  continuing: active, caption: "\(count) 词") {
+                if let id = store.begin(mode) { openRound(id) }
+            }
+        }
+    }
+
+    private func meter(_ mode: StudyMode, groups: PlanGroups?, enabled: Bool, continuing: Bool,
+                       caption: String, start: @escaping () -> Void) -> some View {
+        let loading = preparing == mode
+        let title = continuing ? "继续\(mode.title)" : mode.title
+        return Button(action: start) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 3)
+                    if loading { ProgressView().tint(.white) }
+                    else if enabled { Image(systemName: "chevron.right").font(.caption.bold()) }
+                    else if let groups, groups.total > 0, groups.done >= groups.total {
+                        Image(systemName: "checkmark.circle.fill").font(.subheadline)
+                    }
+                }
+                if let groups {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(groups.done)").font(.system(size: 32, weight: .semibold, design: .rounded))
+                        Text("/ \(groups.total) 组").font(.subheadline.weight(.medium))
+                    }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.66)
+                } else {
+                    Text("暂无任务").font(.headline).frame(minHeight: 38)
+                }
+                ProgressView(value: Double(groups?.done ?? 0), total: Double(max(1, groups?.total ?? 1)))
+                    .tint(.white).background(.white.opacity(0.17), in: Capsule())
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 15).padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.125), in: RoundedRectangle(cornerRadius: 21))
+            .overlay { RoundedRectangle(cornerRadius: 21).strokeBorder(.white.opacity(0.35), lineWidth: 1) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title + (groups.map { " \($0.done) / \($0.total) 组" } ?? " 暂无任务")))
+        .accessibilityHint(Text(caption))
+        .accessibilityIdentifier("practice.start.\(mode.rawValue)")
+        .disabled(!enabled)
+    }
+
+    private func guestCalendar(on day: Date) -> some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 12) {
+                HStack {
+                    Text("复习日历").font(.headline)
+                    Spacer()
+                    Text("未来 7 天").font(.caption).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 3) {
+                    ForEach(0..<7, id: \.self) { offset in
+                        let date = Calendar.current.date(byAdding: .day, value: offset, to: day) ?? day
+                        HomeWeekday(weekday: offset == 0 ? "今" : String(date.formatted(.dateTime.weekday(.narrow))),
+                                    date: Calendar.current.component(.day, from: date), selected: offset == 0)
+                    }
+                }.dynamicTypeSize(...DynamicTypeSize.xLarge)
+                Divider()
+                Button { login = true } label: {
+                    HStack {
+                        Label("登录查看今日计划", systemImage: "calendar")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.font(.subheadline.weight(.medium)).contentShape(.rect)
+                }.accessibilityLabel("登录查看今日计划")
+            }.padding(17).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+            Button { login = true } label: {
+                HStack(spacing: 12) {
+                    HomeCurveIcon()
+                    Text("记忆曲线").font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(17).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+            }.buttonStyle(.plain).accessibilityHint("登录后查看官方记忆记录")
+        }
+    }
+
+    private var shortcuts: some View {
+        HStack(spacing: 12) {
+            Button { quick = true } label: {
+                Label("刷词模式", systemImage: "bolt.fill").frame(maxWidth: .infinity, minHeight: 44)
+            }.accessibilityIdentifier("tools.quick")
+            Divider().frame(height: 17)
+            Button {
+                if let id = store.begin(.spelling) { openRound(id) }
+            } label: {
+                Label("拼写练习", systemImage: "textformat").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .accessibilityIdentifier("practice.start.spelling")
+            .disabled(store.state.words.isEmpty)
+        }
+        .font(.subheadline.weight(.semibold))
+    }
+
+    private func supplementary(_ plan: AccountPlan, now: Date) -> some View {
+        VStack(spacing: 14) {
+            let extra = plan.extraRecallTopics(at: now)
+            if !extra.isEmpty && account.planIsCurrent {
+                NavigationLink {
+                    MemoryWordsView(account: account, bookID: plan.bookId, filter: .extra)
+                } label: {
+                    HStack {
+                        Label("加量回看", systemImage: "rectangle.stack")
+                        Spacer()
+                        Text("\(extra.count) 词").monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                }.accessibilityIdentifier("memory.extra")
+            }
+            NavigationLink { ListeningLibrary(account: account) } label: {
+                HStack {
+                    Label("四六级听力", systemImage: "headphones")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption)
+                }
+            }
+            Button { planDetails = true } label: {
+                HStack {
+                    Label("词书进度与账号", systemImage: "person.crop.circle")
+                    Spacer()
+                    Text(plan.readAt, format: .dateTime.hour().minute()).font(.footnote)
+                    Image(systemName: "chevron.right").font(.caption)
+                }
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    @ViewBuilder
+    private func pendingActions() -> some View {
+        if account.signedIn, let plan = account.plan, plan.book != nil {
             ForEach(store.state.pendingSync.filter { $0.bookID == plan.bookId && $0.nativeRound != nil }) { receipt in
                 Button {
                     Task {
@@ -136,25 +302,8 @@ struct TodayView: View {
                 }
                 .disabled(account.busy || retrying != nil)
             }
-            accountActions(plan: plan, on: day)
-        } else if !account.busy && account.plan == nil {
+        } else if account.signedIn && !account.busy && account.plan == nil {
             Button("重新读取账号计划") { Task { await account.refresh() } }
-        }
-    }
-
-    private func accountActions(plan: AccountPlan, on day: Date) -> some View {
-        VStack(spacing: 10) {
-            ForEach([StudyMode.learning, .review], id: \.rawValue) { mode in
-                let group = account.nextPracticeGroup(mode, in: store, at: day)
-                let canResume = group?.nativeRound != nil &&
-                    group.flatMap { store.state.activeRound(for: $0) } != nil
-                action(mode, symbol: mode == .learning ? "book.pages" : "arrow.trianglehead.counterclockwise",
-                       caption: caption(mode, group: group, plan: plan, on: day),
-                       enabled: group != nil && preparing == nil && !account.busy,
-                       continuing: canResume, loading: preparing == mode) {
-                    if group != nil { startAccount(mode, plan: plan) }
-                }
-            }
         }
     }
 
@@ -184,65 +333,6 @@ struct TodayView: View {
         }
     }
 
-    private func localActions(on day: Date) -> some View {
-        let newWords = store.state.available(.learning, now: day).count
-        let review = store.state.available(.review, now: day).count
-        let learningActive = store.state.activeLocalRound(.learning) != nil
-        let reviewActive = store.state.activeLocalRound(.review) != nil
-        return VStack(spacing: 10) {
-            action(.learning, symbol: "book.pages", caption: "\(newWords) 个新词",
-                   enabled: newWords > 0 || learningActive, continuing: learningActive) {
-                if let id = store.begin(.learning) { openRound(id) }
-            }
-            action(.review, symbol: "arrow.trianglehead.counterclockwise", caption: "\(review) 词已到复习时间",
-                   enabled: review > 0 || reviewActive, continuing: reviewActive) {
-                if let id = store.begin(.review) { openRound(id) }
-            }
-            action(.spelling, symbol: "keyboard", caption: "根据释义拼出单词", enabled: !store.state.words.isEmpty) {
-                if let id = store.begin(.spelling) { openRound(id) }
-            }
-        }
-    }
-
-    private func action(_ mode: StudyMode, symbol: String, caption: String, enabled: Bool,
-                        continuing: Bool = false, loading: Bool = false, start: @escaping () -> Void) -> some View {
-        Button(action: start) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(theme.accent)
-                    .frame(width: 42, height: 42)
-                    .background(colorScheme == .dark && theme != .standard ? Color.primary.opacity(0.055) : theme.accent.opacity(0.11),
-                                in: RoundedRectangle(cornerRadius: 13))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(continuing ? "继续\(mode.title)" : mode.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text(caption)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 5)
-                if loading {
-                    ProgressView()
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(14)
-            .background { PlanCardFill(corner: 18) }
-            .contentShape(RoundedRectangle(cornerRadius: 18))
-            .opacity(enabled || loading ? 1 : 0.7)
-            .accessibilityElement(children: .combine)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("practice.start.\(mode.rawValue)")
-        .disabled(!enabled || loading)
-    }
 }
 
 struct PlanCardFill: View {

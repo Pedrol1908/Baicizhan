@@ -26,14 +26,21 @@ struct StarWord: View {
     let word: VocabularyWord
     let journal: TrainingJournal
     var identifier = "word.star"
+    var circular = false
     @Environment(\.studyAppearance) private var theme
     var body: some View {
         let selected = journal.insights.cards[word.key]?.saved == true
-        Button { journal.toggleStar(word) } label: {
+        let button = Button { journal.toggleStar(word) } label: {
             Image(systemName: selected ? "star.fill" : "star")
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                .frame(width: circular ? 48 : 44, height: circular ? 48 : 44).contentShape(.rect)
         }
-        .buttonStyle(.glass)
+        Group {
+            if circular {
+                button.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                button.buttonStyle(.glass)
+            }
+        }
         .tint(theme.accent)
         .accessibilityLabel(selected ? "移出重点词本" : "加入重点词本")
         .accessibilityIdentifier(identifier)
@@ -118,6 +125,10 @@ struct WordInsightSheet: View {
                                 Label("查看语法拆解", systemImage: "text.magnifyingglass").font(.subheadline)
                             }
                         }.accessibilityIdentifier("word.grammar")
+                        if store.state.allowsReplay {
+                            SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                                .buttonStyle(.borderless)
+                        }
                     }
                 }
                 LexicalSections(word: word, entry: entry, lookup: { dictionary = $0 })

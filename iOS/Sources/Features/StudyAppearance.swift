@@ -24,8 +24,35 @@ enum StudyAppearance: String, CaseIterable {
     var accent: Color {
         switch self {
         case .standard: StudyTheme.accent
-        case .sky: Self.adaptive(0x145FB6, 0x91C8FF)
+        case .sky: Self.adaptive(0x0561DA, 0x91C8FF)
         case .ivory: Self.adaptive(0xA74017, 0xFFB491)
+        }
+    }
+
+    var ink: Color {
+        switch self {
+        case .standard: .primary
+        case .sky: Self.adaptive(0x122844, 0xF2F5FA)
+        case .ivory: Self.adaptive(0x322B25, 0xFAF8F4)
+        }
+    }
+
+    var feedbackSurface: Color {
+        switch self {
+        case .standard: Color(.systemBackground)
+        case .sky: Self.adaptive(0xF9FCFF, 0x212327)
+        case .ivory: Self.adaptive(0xFFFDF9, 0x272521)
+        }
+    }
+
+    var correct: Color { Self.adaptive(0x007C63, 0x56D8B5) }
+    var incorrect: Color { Self.adaptive(0xBD4420, 0xFF9A76) }
+
+    var solid: Color {
+        switch self {
+        case .standard: return StudyTheme.accent
+        case .sky: return Color(red: 0.03, green: 0.39, blue: 0.91)
+        case .ivory: return Color(red: 0.66, green: 0.36, blue: 0.12)
         }
     }
 
@@ -61,6 +88,10 @@ enum StudyAppearance: String, CaseIterable {
     }
 
     func homeCanvas(in scheme: ColorScheme) -> LinearGradient {
+        if self == .sky && scheme == .light {
+            return LinearGradient(colors: [Self.adaptive(0xC9E6FF, 0x171819), Self.adaptive(0xEAF5FF, 0x191B1F)],
+                                  startPoint: .topLeading, endPoint: .center)
+        }
         guard self == .sky, scheme == .dark else { return canvas }
         return LinearGradient(colors: [Color(.secondarySystemBackground), Color(.systemBackground)],
                               startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -75,7 +106,7 @@ enum StudyAppearance: String, CaseIterable {
     }
 
     var tile: Color {
-        self == .ivory ? Self.adaptive(0xE3CBA4, 0x625C56) : Self.adaptive(0x77B9F5, 0x52575C)
+        self == .ivory ? Self.adaptive(0xEFC277, 0x534E47) : Self.adaptive(0x73BDF9, 0x393B40)
     }
 }
 
@@ -91,8 +122,8 @@ extension View {
         if theme == .standard {
             background(fallback, in: shape)
         } else {
-            background((feedback ?? theme.tile).opacity(feedback == nil ? 0.15 : 0.20), in: shape)
-                .glassEffect(.clear.tint((feedback ?? theme.tile).opacity(0.16)).interactive(), in: shape)
+            background((feedback ?? theme.tile).opacity(feedback == nil ? 0.21 : 0.08), in: shape)
+                .glassEffect(.clear.tint((feedback ?? theme.tile).opacity(feedback == nil ? 0.13 : 0.04)).interactive(), in: shape)
         }
     }
 }
