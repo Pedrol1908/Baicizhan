@@ -15,7 +15,7 @@ struct ContextSense: Decodable, Identifiable {
     static let byWord = Dictionary(uniqueKeysWithValues: all.map { ($0.word, $0) })
 }
 
-struct ContextScore: Codable {
+struct ContextScore: Codable, Sendable {
     var attempts = 0
     var correct = 0
     var missed = false

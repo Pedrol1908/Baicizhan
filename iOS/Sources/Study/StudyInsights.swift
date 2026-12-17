@@ -36,7 +36,7 @@ struct AnswerClock {
     }
 }
 
-struct StudyMoment: Codable {
+struct StudyMoment: Codable, Sendable {
     let promptID: UUID
     let wordID: UUID
     let wordKey: String
@@ -107,13 +107,13 @@ struct GroupReport {
     }
 }
 
-struct PersonalCard: Codable {
+struct PersonalCard: Codable, Sendable {
     let word: VocabularyWord
     var note = ""
     var saved = false
 }
 
-struct StudyInsights: Codable {
+struct StudyInsights: Codable, Sendable {
     var cards: [String: PersonalCard] = [:]
     var rounds: [UUID: [StudyMoment]] = [:]
     var partial: [UUID: Int] = [:]
@@ -149,8 +149,14 @@ struct StudyInsights: Codable {
     }
 
     func previousMistake(word: String, excluding prompt: UUID? = nil) -> StudyMoment? {
-        rounds.values.lazy.flatMap { $0 }.filter { $0.wordKey == word && $0.mistaken != nil &&
-            (prompt == nil || $0.promptID != prompt) }.max { $0.when < $1.when }
+        var latest: StudyMoment?
+        for rows in rounds.values {
+            for row in rows.reversed() where row.mistaken != nil && row.wordKey == word && row.promptID != prompt {
+                if let known = latest, known.when >= row.when { continue }
+                latest = row
+            }
+        }
+        return latest
     }
 }
 

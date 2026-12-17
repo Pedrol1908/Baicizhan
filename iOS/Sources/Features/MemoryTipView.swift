@@ -126,7 +126,7 @@ struct MistakeTipView: View {
                 HStack(alignment: .top, spacing: 14) {
                     term(word.text, gloss: word.studyMeaning, correct: true)
                     Divider()
-                    term(choice.word, gloss: pair?.otherGloss ?? choice.meaning, correct: false)
+                    term(choice.word, gloss: choice.meaning ?? choice.title, correct: false)
                 }.fixedSize(horizontal: false, vertical: true)
             } else {
                 term(word.text, gloss: word.studyMeaning, correct: true)
@@ -140,9 +140,11 @@ struct MistakeTipView: View {
             Label(correct ? "正确" : "你选了", systemImage: correct ? "checkmark.circle.fill" : "xmark.circle")
                 .foregroundStyle(correct ? theme.accent : Color.secondary)
                 .font(.caption.weight(.semibold))
-            Text(text).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
-            if let gloss, let first = gloss.split(separator: "；").first {
-                Text(String(first)).font(.subheadline).foregroundStyle(.secondary)
+            DifferenceWord(word: text, other: correct ? choice?.word : word.text)
+                .font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+            if let gloss {
+                Text(StudyMeaning.contrast(gloss, against: correct ? (choice?.meaning ?? choice?.title) : word.studyMeaning))
+                    .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)

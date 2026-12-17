@@ -17,6 +17,45 @@ enum StudyMeaning {
         return VocabularyWord(text: headword, meaning: glosses.prefix(4).joined(separator: "；"))
     }
 
+    /// Compare whole senses, not the joined label. A part of speech, subject
+    /// tag or qualifier must not turn a repeated translation into a new choice.
+    static func senseKeys(_ text: String) -> Set<String> {
+        var keys = Set<String>()
+        for part in text.components(separatedBy: CharacterSet(charactersIn: "；;，,、。/\n\r")) {
+            var gloss = VocabularyWord.normalized(part)
+            guard !gloss.isEmpty else { continue }
+            if gloss.contains(".") || gloss.contains("【") || gloss.contains("[") || gloss.contains("(") || gloss.contains("（") {
+                gloss = gloss.replacingOccurrences(
+                    of: #"【[^】]*】|\[[^\]]*\]|\([^()]*\)|（[^（）]*）"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                    .replacingOccurrences(of: #"^(?:(?:adj|adv|prep|conj|pron|art|num|aux|det|int|vt|vi|[nvar])\.\s*)+"#,
+                                          with: "", options: .regularExpression)
+            }
+            let key = gloss.filter { !$0.isWhitespace && !$0.isPunctuation }
+            guard !key.isEmpty else { continue }
+            // Only collapse high-confidence equivalents for option selection.
+            switch key {
+            case "描绘", "描写", "描述", "刻画", "描摹": keys.insert("描写")
+            case "提高", "提升": keys.insert("提升")
+            case "允许", "准许", "许可": keys.insert("允许")
+            case "购买", "买", "购入": keys.insert("购买")
+            case "开始", "开端": keys.insert("开始")
+            case "结束", "终止": keys.insert("结束")
+            default: keys.insert(key)
+            }
+        }
+        return keys
+    }
+
+    /// Keep the original card intact. For an old confusion pair prefer a
+    /// distinguishing sense on each side instead of truncating both to one.
+    static func contrast(_ meaning: String, against other: String?) -> String {
+        guard let other else { return meaning }
+        let shared = senseKeys(other)
+        let pieces = meaning.components(separatedBy: "；")
+        return pieces.first(where: { !senseKeys($0).isEmpty && senseKeys($0).isDisjoint(with: shared) }) ?? meaning
+    }
+
     static func compact(_ raw: String, word: String = "", limit: Int = 4) -> String {
         let scores = counts[VocabularyWord.normalized(word)] ?? [:]
         let separators = CharacterSet(charactersIn: ";；,，、\n\r。")

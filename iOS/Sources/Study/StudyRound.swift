@@ -73,7 +73,8 @@ struct PictureChoice: Identifiable, Codable, Sendable {
                 let candidate = shuffled[index]
                 let repeated = choices.contains {
                     $0.id == candidate.id || $0.imageKey == candidate.imageKey ||
-                        VocabularyWord.normalized($0.meaning) == VocabularyWord.normalized(candidate.meaning)
+                        VocabularyWord.normalized($0.meaning) == VocabularyWord.normalized(candidate.meaning) ||
+                        !StudyMeaning.senseKeys($0.meaning).isDisjoint(with: StudyMeaning.senseKeys(candidate.meaning))
                 }
                 if !repeated, let complete = select(choices + [candidate], from: index + 1) { return complete }
             }

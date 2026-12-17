@@ -63,7 +63,10 @@ struct ContrastPanel: View {
                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             DifferenceWord(word: term, other: other).font(.title3.bold())
             if let phonetic = ipa ?? entry.i { Text(phonetic).font(.footnote).foregroundStyle(.secondary) }
-            if let meaning { Text(String(meaning.split(separator: "；").first ?? "")).font(.subheadline) }
+            if let meaning {
+                Text(StudyMeaning.contrast(meaning, against: correct ? pair.otherGloss : pair.meaning))
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
             if let first = entry.p?.first { Text(first).font(.caption).foregroundStyle(.secondary) }
         }
         .fixedSize(horizontal: false, vertical: true)

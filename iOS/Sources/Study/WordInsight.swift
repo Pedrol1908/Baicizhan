@@ -14,6 +14,9 @@ struct WordInsight: Decodable {
         return entries
     }()
 
+    // Do not decode the entire lexicon on the first answer's render pass.
+    static func prepare() { _ = entries.count }
+
     static func lookup(_ text: String) -> Self {
         let key = VocabularyWord.normalized(text)
         var entry = entries[key] ?? Self()

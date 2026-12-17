@@ -50,8 +50,8 @@ struct ConfusionQuestion {
     }
 }
 
-struct TrainingRecords: Codable {
-    struct Daily: Codable {
+struct TrainingRecords: Codable, Sendable {
+    struct Daily: Codable, Sendable {
         var attempts = 0
         var correct = 0
         var categories: [String: Int] = [:]
@@ -114,19 +114,21 @@ final class TrainingJournal {
     var error: String?
 
     init(file: URL) {
+        PracticeWrites.flush()
         self.file = file
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do { records = try JSONDecoder().decode(TrainingRecords.self, from: Data(contentsOf: file)) }
         catch { readable = false; self.error = "本机训练记录暂时无法读取，原文件已保留。" }
     }
 
-    func update(_ edit: (inout TrainingRecords) -> Void) {
+    func update(backgroundSave: Bool = false, _ edit: (inout TrainingRecords) -> Void) {
         guard readable else { return }
         var copy = records
         edit(&copy)
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(copy).write(to: file, options: .atomic)
+            try PracticeWrites.save(copy, to: file, background: backgroundSave) { [weak self] in
+                self?.error = "本机训练记录保存失败。"
+            }
             records = copy
         } catch { self.error = "本机训练记录保存失败。" }
     }

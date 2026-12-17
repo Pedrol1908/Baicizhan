@@ -119,10 +119,12 @@ struct StudyOptionPlanner {
         let choice: StudyChoice
         let keys: Set<StudyChoice.Key>
         let rotation: Set<StudyChoice.Key>
+        let senses: Set<String>
         init(_ card: VocabularyWord, english: Bool) {
             choice = StudyChoice(card, english: english)
             keys = choice.keys
             rotation = choice.rotationKeys
+            senses = StudyMeaning.senseKeys(english ? (choice.meaning ?? "") : choice.title)
         }
     }
 
@@ -169,12 +171,14 @@ struct StudyOptionPlanner {
                        preferred: [VocabularyWord]) -> [StudyChoice] {
         let answer = StudyChoice(target, english: english)
         let answerKeys = answer.keys
+        let answerSenses = StudyMeaning.senseKeys(english ? target.meaning : answer.title)
         let profile = profiles[target.id]
         let priority = profile?.priority(for: answer)
         var ranked: [(item: Candidate, rank: OptionHistory.Rank)] = []
         func include(_ item: Candidate, source: Int) {
             guard !item.choice.word.isEmpty, !item.keys.contains(.title("")),
-                  answerKeys.isDisjoint(with: item.keys) else { return }
+                  answerKeys.isDisjoint(with: item.keys),
+                  answerSenses.isDisjoint(with: item.senses) else { return }
             let score = priority?(item.choice, source) ?? source
             ranked.append((item, history.rank(item.rotation, target: target.id, source: score)))
         }
@@ -193,8 +197,13 @@ struct StudyOptionPlanner {
         func select() -> [StudyChoice] {
             var result = [answer]
             var used = answerKeys
+            var meanings = answerSenses
             // Keep spare options for a retry inserted mid-round.
             for entry in ranked.sorted(by: { $0.rank < $1.rank }) where used.isDisjoint(with: entry.item.keys) {
+                // Reserve senses for spares as well. Reordering a delayed retry
+                // must never reintroduce a second correct-looking answer.
+                guard meanings.isDisjoint(with: entry.item.senses) else { continue }
+                meanings.formUnion(entry.item.senses)
                 used.formUnion(entry.item.keys)
                 result.append(entry.item.choice)
                 if result.count == 1 + 3 * (OptionHistory.window + 1) { break }

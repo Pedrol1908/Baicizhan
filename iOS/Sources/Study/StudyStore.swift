@@ -14,6 +14,7 @@ final class StudyStore {
     init(stateURL: URL = URL.applicationSupportDirectory
         .appending(path: "VocabularyPractice", directoryHint: .isDirectory)
         .appending(path: "progress.json"), initialWords: [VocabularyWord] = StarterDeck.words) {
+        PracticeWrites.flush()
         self.stateURL = stateURL
         training = TrainingJournal(file: stateURL.deletingPathExtension().appendingPathExtension("training.json"))
         do {
@@ -71,14 +72,17 @@ final class StudyStore {
     }
 
     func answer(_ value: String, roundID: UUID, elapsedMilliseconds: Int = 0, usedHint: Bool = false,
-                responseMS: Int? = nil) {
+                responseMS: Int? = nil, backgroundSave: Bool = false) {
+        guard let current = state.round, current.id == roundID, current.feedback == nil else { return }
         let before = state.round
-        perform { $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint) }
+        perform(backgroundSave: backgroundSave) {
+            $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
+        }
         guard let before, before.id == roundID, before.feedback == nil, before.mode != .spelling,
               let prompt = before.current, let round = state.round, round.id == roundID,
               round.current?.id == prompt.id, round.feedback != nil,
               let word = state.word(withID: prompt.wordID, in: roundID) else { return }
-        training.update { data in
+        training.update(backgroundSave: backgroundSave) { data in
             if let picked = round.mistakenChoice {
                 data.register(word, choice: picked, english: prompt.kind.selectsEnglish)
             }
@@ -96,8 +100,8 @@ final class StudyStore {
     }
 
     @discardableResult
-    func advance(roundID: UUID) -> StudyReceipt? {
-        perform { $0.advance(roundID: roundID, now: .now) } ?? nil
+    func advance(roundID: UUID, backgroundSave: Bool = false) -> StudyReceipt? {
+        perform(backgroundSave: backgroundSave) { $0.advance(roundID: roundID, now: .now) } ?? nil
     }
 
     func markSynced(_ receiptID: UUID, synced: Bool) {
@@ -164,7 +168,7 @@ final class StudyStore {
     }
 
     @discardableResult
-    private func perform<Result>(_ action: (inout StudyState) -> Result) -> Result? {
+    private func perform<Result>(backgroundSave: Bool = false, _ action: (inout StudyState) -> Result) -> Result? {
         guard !unreadable else {
             alert = "请先恢复原有学习记录，再保存新的进度。"
             return nil
@@ -172,9 +176,11 @@ final class StudyStore {
         var next = state
         let result = action(&next)
         do {
-            let directory = stateURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(next).write(to: stateURL, options: .atomic)
+            // A completed receipt can trigger account sync as soon as it is
+            // observed. Publish it only after all pending saves have committed.
+            try PracticeWrites.save(next, to: stateURL, background: backgroundSave && next.round != nil) { [weak self] in
+                self?.alert = "这次作答尚未保存到设备，请检查储存空间。下一次保存会重试。"
+            }
             state = next
             return result
         } catch {

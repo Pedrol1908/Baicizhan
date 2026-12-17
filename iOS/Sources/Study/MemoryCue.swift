@@ -12,6 +12,7 @@ enum MemoryCue {
     }
 
     static let contrasts: [Contrast] = [
+        .init("depiction", "description", "两个词都可指描写。depiction 常指画面或作品中的呈现，description 常指用语言描述。联想一幅画和一段解说。")
         .init("affect", "effect", "affect 常作动词，指产生影响。effect 常作名词，指影响或结果。记 affect sleep 和 have an effect on sleep。"),
         .init("adapt", "adopt", "用 adapt to 表示适应新环境，用 adopt a plan 表示采纳计划。盯住中间的 a 和 o。"),
         .init("economic", "economical", "economic growth 说的是经济增长。economical 后面多了 al，想一辆省油的车。"),

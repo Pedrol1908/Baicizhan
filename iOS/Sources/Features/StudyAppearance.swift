@@ -33,6 +33,19 @@ enum StudyAppearance: String, CaseIterable {
         self == .ivory ? Self.adaptive(0xA32124, 0xFFAAA5) : accent
     }
 
+    // Keep lesson surfaces quiet, independent of the Today page.
+    var practiceCanvas: LinearGradient {
+        switch self {
+        case .standard: return canvas
+        case .sky:
+            return LinearGradient(colors: [Self.adaptive(0xDCEEFF, 0x191B1E), Self.adaptive(0xEBF5FE, 0x131416)],
+                                  startPoint: .top, endPoint: .bottom)
+        case .ivory:
+            return LinearGradient(colors: [Self.adaptive(0xFBF4E9, 0x1C1B19), Self.adaptive(0xFFFAF3, 0x161513)],
+                                  startPoint: .top, endPoint: .bottom)
+        }
+    }
+
     var canvas: LinearGradient {
         let colors: [Color]
         switch self {
@@ -61,7 +74,9 @@ enum StudyAppearance: String, CaseIterable {
         self == .ivory ? Self.adaptive(0xFFFCF9, 0x302B28) : Self.adaptive(0xFCFDFF, 0x212F40)
     }
 
-    var tile: Color { Self.adaptive(0xCBDBEE, 0x405970) }
+    var tile: Color {
+        self == .ivory ? Self.adaptive(0xE3CBA4, 0x625C56) : Self.adaptive(0x77B9F5, 0x52575C)
+    }
 }
 
 extension EnvironmentValues {
@@ -76,8 +91,8 @@ extension View {
         if theme == .standard {
             background(fallback, in: shape)
         } else {
-            background((feedback ?? theme.tile).opacity(feedback == nil ? 0.33 : 0.20), in: shape)
-                .glassEffect(.regular.tint((feedback ?? theme.tile).opacity(0.29)).interactive(), in: shape)
+            background((feedback ?? theme.tile).opacity(feedback == nil ? 0.15 : 0.20), in: shape)
+                .glassEffect(.clear.tint((feedback ?? theme.tile).opacity(0.16)).interactive(), in: shape)
         }
     }
 }

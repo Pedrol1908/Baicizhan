@@ -64,7 +64,12 @@ private struct ChoiceGridLayout: Layout {
 struct QuestionTurn: Equatable {
     let destination: UUID
     let reduceMotion: Bool
-    var duration: TimeInterval { reduceMotion ? 0.18 : 0.48 }
+    var duration: TimeInterval { reduceMotion ? 0.10 : 0.19 }
+
+    init(destination: UUID, reduceMotion: Bool) {
+        self.destination = destination
+        self.reduceMotion = reduceMotion
+    }
 
     init?(from before: StudyRound, to after: StudyRound?, reduceMotion: Bool) {
         guard before.feedback?.correct == true, let old = before.current,
@@ -75,7 +80,7 @@ struct QuestionTurn: Equatable {
     }
 
     var animation: Animation {
-        reduceMotion ? .easeOut(duration: duration) : .timingCurve(0.32, 0.05, 0.22, 1, duration: duration)
+        reduceMotion ? .easeOut(duration: duration) : .timingCurve(0.17, 0.74, 0.26, 1, duration: duration)
     }
 }
 
@@ -149,7 +154,7 @@ struct PracticeView: View {
                     ContentUnavailableView("练习无法继续", systemImage: "exclamationmark.circle")
                 }
             }
-            .background(theme.canvas.ignoresSafeArea())
+            .background(theme.practiceCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
         }
         .tint(theme.accent)
@@ -177,11 +182,15 @@ struct PracticeView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { WordSpeech.shared.stop() }
+            if phase != .active {
+                WordSpeech.shared.stop()
+                PracticeWrites.flush()
+            }
         }
         .onDisappear {
             live.end()
             startTiming(nil)
+            PracticeWrites.flush()
             WordSpeech.shared.stop()
         }
         .task(id: visiblePromptID) {
@@ -244,11 +253,11 @@ struct PracticeView: View {
         guard let id = visiblePromptID else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
-                     responseMS: reaction.milliseconds())
+                     responseMS: reaction.milliseconds(), backgroundSave: true)
         // Immediate corrections reuse the question ID. Only a new mistake starts a new entrance.
         mistakeEntranceID = round?.showMistakeTip == true ? UUID() : nil
         if round?.current?.id == id, let feedback = round?.feedback {
-            // Fire once after persistence succeeds, never on restoration or redraw.
+            // Fire on an accepted tap only, never on restoration or redraw.
             if answerTouch {
                 if feedback.correct {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -339,22 +348,15 @@ struct PracticeView: View {
     private func questionPages(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
         let reduced = turn?.reduceMotion ?? reduceMotion
         let transition: AnyTransition = reduced ? .opacity :
-            .asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading))
+            .asymmetric(insertion: .offset(x: 32).combined(with: .opacity),
+                        removal: .offset(x: -24).combined(with: .opacity))
         return ZStack {
             practice(round, prompt: prompt, word: word)
                 .id(prompt.id)
                 .transition(transition)
         }
-        .animation(turn?.animation, value: prompt.id)
         .allowsHitTesting(turn == nil)
         .accessibilityHidden(turn != nil)
-        .task(id: turn) {
-            guard let active = turn else { return }
-            // Keep the audio, recall countdown and answer clocks on the same start signal.
-            do { try await Task.sleep(for: .seconds(active.duration)) } catch { return }
-            guard !Task.isCancelled, turn == active else { return }
-            turn = nil
-        }
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
@@ -852,8 +854,22 @@ struct PracticeView: View {
             hintVisible = false
             mistakeEntranceID = nil
             useTextChoices = false
-            store.advance(roundID: roundID)
-            turn = QuestionTurn(from: round, to: self.round, reduceMotion: reduceMotion)
+            // No timer after the tap. Only a real page transition holds input,
+            // audio, and the next answer clock until SwiftUI finishes it.
+            guard feedback.correct, round.prompts.indices.contains(round.position + 1) else {
+                store.advance(roundID: roundID, backgroundSave: true)
+                return
+            }
+            let destination = round.prompts[round.position + 1].id
+            let effect = QuestionTurn(destination: destination, reduceMotion: reduceMotion)
+            withAnimation(effect.animation, completionCriteria: .logicallyComplete) {
+                store.advance(roundID: roundID, backgroundSave: true)
+                turn = QuestionTurn(from: round, to: self.round, reduceMotion: reduceMotion)
+            } completion: {
+                // A corrected card can replace the queued retry with a fresh ID.
+                // No other advance is accepted until this completion runs.
+                turn = nil
+            }
         } label: {
             Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
                 (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))

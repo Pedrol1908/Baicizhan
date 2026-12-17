@@ -28,14 +28,106 @@ final class ExperienceTests: XCTestCase {
         let library = [target, neighbor] + Array(StarterDeck.words.prefix(2))
         var round = StudyRound(mode: .review, words: [target], library: library)
         let card = try XCTUnwrap(round.current)
-        XCTAssertEqual(card.title(for: target.meaning, word: target), "n. 水、液体、浅绿色")
+        // An older explicit plan still expands its labels, while new groups
+        // substitute a different card instead of offering two meanings of water.
+        let legacy = StudyPrompt(wordID: target.id, kind: .meaning, stage: 0,
+                                 plan: library.map { StudyChoice($0, english: false) })
+        XCTAssertEqual(legacy.title(for: target.meaning, word: target), "n. 水、液体、浅绿色")
+        XCTAssertEqual(legacy.title(for: neighbor.meaning, word: target), "n. 水、液体、溶液")
+        XCTAssertFalse(card.choices.contains(neighbor.meaning))
+        XCTAssertEqual(card.title(for: target.meaning, word: target), "n. 水、液体")
         XCTAssertEqual(card.visibleChoices(for: target).count, 4)
-        round.answer(neighbor.meaning, word: target)
+        round.answer(try XCTUnwrap(card.distractors.first).value, word: target)
+        XCTAssertEqual(round.feedback?.correct, false)
         round.advance()
         let restored = try JSONDecoder().decode(StudyRound.self, from: JSONEncoder().encode(round))
         XCTAssertEqual(restored.current?.labels, card.labels)
         XCTAssertEqual(Set(restored.current?.choices ?? []), Set(card.choices))
         XCTAssertEqual(restored.progressCompleted, 0)
+    }
+
+    func testDepictionAndDescriptionNeverCompeteForTheSameMeaning() throws {
+        let word = VocabularyWord(text: "depiction", meaning: "n. 描写；刻画", topicID: 1)
+        let similar = [
+            VocabularyWord(text: "description", meaning: "n. 描写；说明", topicID: 2),
+            VocabularyWord(text: "depict", meaning: "vt. 【文学】描绘（事物）", topicID: 3),
+            VocabularyWord(text: "describe", meaning: "描述", topicID: 4)
+        ]
+        let pool = StudyOptionPool(similar: [1: similar])
+        let cards = [word] + similar + Array(StarterDeck.words.prefix(7))
+        for mode in [StudyMode.learning, .review] {
+            for style in [DistractorStyle.confusable, .random] {
+                var round = StudyRound(mode: mode, words: [word], library: cards, topics: [1],
+                                       distractorStyle: style, optionPool: pool)
+                XCTAssertEqual(round.topics, [1])
+                let first = try XCTUnwrap(round.current)
+                round.answer(try XCTUnwrap(first.distractors.first).value, word: word)
+                round.advance()
+                XCTAssertEqual(Set(round.current?.choices ?? []), Set(first.choices))
+                XCTAssertEqual(round.progressCompleted, 0)
+                for prompt in round.prompts {
+                    XCTAssertEqual(prompt.visibleChoices(for: word).count, 4)
+                    XCTAssertFalse(prompt.distractors.contains { [2,3,4].contains(Int($0.topic ?? -1)) })
+                }
+            }
+        }
+        XCTAssertEqual(StudyMeaning.contrast("n. 描写；说明", against: "n. 描写"), "说明")
+    }
+
+    func testTwoWrongOptionsCannotShareAnIndividualTranslation() throws {
+        let target = VocabularyWord(text: "road", meaning: "道路", topicID: 1)
+        let a = VocabularyWord(text: "lift", meaning: "v. 举起、提升", topicID: 2)
+        let b = VocabularyWord(text: "raise", meaning: "vt. 提高；增加", topicID: 3)
+        let cards = [target, a, b] + Array(StarterDeck.words.prefix(8))
+        let round = StudyRound(mode: .review, words: [target], library: cards,
+                               optionPool: .init(similar: [1: [a,b]]))
+        let question = try XCTUnwrap(round.current)
+        XCTAssertEqual(question.choices.count, 4)
+        XCTAssertEqual(question.distractors.filter { $0.word == "raise" || $0.word == "lift" }.count, 1)
+        XCTAssertEqual(StudyMeaning.senseKeys("n. 【文】描写；v. 描绘（风景）"), ["描写"])
+        XCTAssertTrue(StudyMeaning.senseKeys("借入").isDisjoint(with: StudyMeaning.senseKeys("借出")))
+    }
+
+    func testSpellingContrastFromSavedConfusionRemainsLetterSpecific() {
+        XCTAssertEqual(WordInsight.changedLetters("depiction", "description"), [3,4])
+        XCTAssertEqual(WordInsight.changedLetters("description", "depiction"), [2,4,5,6])
+        XCTAssertEqual(WordInsight.changedLetters("affect", "effect"), [0])
+        let pair = Confusion(id: "depiction|description", target: "depiction", meaning: "n. 描写",
+                             wrong: "description", wrongMeaning: "n. 描写")
+        XCTAssertTrue(pair.cue.contains("画面"))
+        XCTAssertTrue(pair.cue.contains("语言"))
+    }
+
+    @MainActor func testPracticeWritesSurviveRapidAnswersReopeningAndSettlement() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "practice.json")
+        let cards = Array(StarterDeck.words.prefix(4))
+        let store = StudyStore(stateURL: file, initialWords: cards)
+        let session = try XCTUnwrap(store.begin(.learning))
+        let first = try XCTUnwrap(store.state.round?.current)
+        let miss = try XCTUnwrap(first.distractors.first)
+        store.answer(miss.value, roundID: session, backgroundSave: true)
+        store.answer(miss.value, roundID: session, backgroundSave: true)
+        store.advance(roundID: session, backgroundSave: true)
+        let active = StudyStore(stateURL: file)
+        XCTAssertEqual(active.training.records.pairs.values.first?.mistakes, 1)
+        XCTAssertEqual(active.state.round?.attempts, 1)
+        XCTAssertEqual(active.state.round?.needsCorrection, true)
+        for _ in 0..<18 {
+            guard let question = active.state.round?.current else { break }
+            let card = try XCTUnwrap(active.state.word(withID: question.wordID, in: session))
+            active.answer(question.kind.selectsEnglish ? card.text : card.meaning, roundID: session, backgroundSave: true)
+            if active.state.round?.needsCorrection == true {
+                XCTAssertEqual(active.state.round?.progressCompleted, 0)
+            }
+            active.advance(roundID: session, backgroundSave: true)
+        }
+        let settled = try JSONDecoder().decode(StudyState.self, from: Data(contentsOf: file))
+        XCTAssertNil(settled.round)
+        XCTAssertEqual(settled.receipts.count, 1)
+        XCTAssertEqual(settled.receipts.first?.attempts, 14)
+        XCTAssertEqual(StudyStore(stateURL: file).training.insights.rounds[session]?.count, 14)
     }
 
     private func moment(_ word: VocabularyWord, _ wrong: String? = nil, ms: Int = 700,

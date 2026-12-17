@@ -42,6 +42,35 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testReviewSkipsDuplicateSensesAndKeepsSpellingContrast() throws {
+        continueAfterFailure = false
+        let word = Word(text: "depiction", meaning: "n. 描写；描绘", phoneticUS: "/dɪˈpɪkʃn/")
+        let fixture = Fixture(words: [word, Word(text: "description", meaning: "n. 描写；说明"),
+                                      Word(text: "deception", meaning: "n. 欺骗"),
+                                      Word(text: "adapt", meaning: "v. 适应"),
+                                      Word(text: "return", meaning: "v. 归还")],
+                              progress: [word.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "-study.appearance", "sky", "-study.recallDelay", "off"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        let wrong = choices.matching(NSPredicate(format: "label CONTAINS %@", "欺骗")).firstMatch
+        XCTAssertTrue(wrong.waitForExistence(timeout: 8))
+        XCTAssertEqual(choices.count, 4)
+        XCTAssertEqual(choices.matching(NSPredicate(format: "label CONTAINS %@", "描写")).count, 1)
+        capture(app, name: "sense-choices")
+        wrong.tap()
+        XCTAssertTrue(app.buttons["practice.advance"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["deception"].firstMatch.waitForExistence(timeout: 6))
+        capture(app, name: "letter-contrast")
+    }
+
+    @MainActor
     func testLongReviewDefinitionsStayAboveFeedbackControls() throws {
         continueAfterFailure = false
         let target = Word(text: "fatal", meaning: "adj. 致命的；毁灭性的；灾难性的；造成严重后果的",
