@@ -48,6 +48,65 @@ struct PairPlayback: View {
     }
 }
 
+/// Both words share the same three rows. Extra lines in either gloss grow
+/// downwards without moving its heading or the highlighted spelling.
+struct MistakeWordGrid: View {
+    let target: String
+    let wrong: String
+    let meaning: String?
+    let otherGloss: String?
+    @Environment(\.studyAppearance) private var theme
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 5) {
+            GridRow(alignment: .top) {
+                heading(correct: true)
+                heading(correct: false)
+            }
+            GridRow(alignment: .firstTextBaseline) {
+                spelling(target, against: wrong)
+                spelling(wrong, against: target)
+            }
+            GridRow(alignment: .top) {
+                gloss(meaning, against: otherGloss, correct: true)
+                gloss(otherGloss, against: meaning, correct: false)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .overlay { Rectangle().fill(.quaternary).frame(width: 1).accessibilityHidden(true) }
+    }
+
+    private func heading(correct: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .accessibilityHidden(true)
+            Text(correct ? "正确词" : "误选词")
+                .accessibilityIdentifier(correct ? "contrast.target.title" : "contrast.wrong.title")
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(correct ? theme.correct : theme.incorrect)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func spelling(_ term: String, against other: String) -> some View {
+        DifferenceWord(word: term, other: other)
+            .font(.system(size: 21, weight: .bold))
+            .foregroundStyle(theme.ink)
+            .minimumScaleFactor(0.72)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func gloss(_ text: String?, against other: String?, correct: Bool) -> some View {
+        let distinct = text.map { StudyMeaning.contrast($0, against: other) } ?? ""
+        return Text(StudyMeaning.tile(distinct))
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(correct ? "contrast.target.gloss" : "contrast.wrong.gloss")
+    }
+}
+
 struct ContrastPanel: View {
     let pair: Confusion
     let audio: Bool
@@ -55,32 +114,38 @@ struct ContrastPanel: View {
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: compact ? .center : .top, spacing: 10) {
-                side(pair.target, other: pair.wrong, meaning: pair.meaning, ipa: pair.targetIPA, correct: true)
-                Divider()
-                side(pair.wrong, other: pair.target, meaning: pair.otherGloss, ipa: pair.wrongIPA, correct: false)
-                if compact && audio { PairPlayback(pair: pair, compact: true) }
+        if compact {
+            HStack(alignment: .center, spacing: 8) {
+                MistakeWordGrid(target: pair.target, wrong: pair.wrong, meaning: pair.meaning,
+                                otherGloss: pair.otherGloss)
+                if audio { PairPlayback(pair: pair, compact: true).fixedSize() }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            if audio && !compact { PairPlayback(pair: pair).frame(maxWidth: .infinity) }
+        } else {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .top, spacing: 10) {
+                    side(pair.target, other: pair.wrong, meaning: pair.meaning, ipa: pair.targetIPA, correct: true)
+                    Divider()
+                    side(pair.wrong, other: pair.target, meaning: pair.otherGloss, ipa: pair.wrongIPA, correct: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if audio { PairPlayback(pair: pair).frame(maxWidth: .infinity) }
+            }
         }
     }
 
     private func side(_ term: String, other: String, meaning: String?, ipa: String?, correct: Bool) -> some View {
         let entry = WordInsight.lookup(term)
         return VStack(alignment: .leading, spacing: 3) {
-            Label(correct ? (compact ? "正确词" : "原正确词") : (compact ? "误选词" : "原误选词"),
-                  systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+            Label(correct ? "原正确词" : "原误选词", systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.caption.weight(.medium)).foregroundStyle(correct ? theme.correct : theme.incorrect)
             DifferenceWord(word: term, other: other).font(.title2.bold())
-                .foregroundStyle(theme.ink).lineLimit(2).minimumScaleFactor(0.72)
-            if !compact, let phonetic = ipa ?? entry.i { Text(phonetic).font(.footnote).foregroundStyle(.secondary) }
+                .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
+            if let phonetic = ipa ?? entry.i { Text(phonetic).font(.footnote).foregroundStyle(.secondary) }
             if let meaning {
                 Text(StudyMeaning.contrast(meaning, against: correct ? pair.otherGloss : pair.meaning))
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
-            if !compact, let first = entry.p?.first { Text(first).font(.caption).foregroundStyle(.secondary) }
+            if let first = entry.p?.first { Text(first).font(.caption).foregroundStyle(.secondary) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)

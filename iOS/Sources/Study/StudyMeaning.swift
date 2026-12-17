@@ -56,6 +56,19 @@ enum StudyMeaning {
         return pieces.first(where: { !senseKeys($0).isEmpty && senseKeys($0).isDisjoint(with: shared) }) ?? meaning
     }
 
+    /// The full gloss stays available in the word sheet and in the saved answer.
+    static func tile(_ label: String, limit: Int = 2) -> String {
+        let cleaned = label.replacingOccurrences(of: "\u{200B}", with: "")
+            .replacingOccurrences(of: "．", with: ".")
+        let concise = cleaned.contains("尤指") ? cleaned.replacingOccurrences(
+            of: #"[（(]尤指[^（）()]+[）)]\s*(?=\p{Han})"#, with: "", options: .regularExpression
+        ) : cleaned
+        if !concise.contains("；") && !concise.contains(";") && !concise.contains("\n")
+            && !concise.contains("、") && !concise.contains("，") { return concise }
+        let result = compact(concise, limit: limit)
+        return result.isEmpty ? label : result
+    }
+
     static func compact(_ raw: String, word: String = "", limit: Int = 4) -> String {
         let scores = counts[VocabularyWord.normalized(word)] ?? [:]
         let separators = CharacterSet(charactersIn: ";；,，、\n\r。")

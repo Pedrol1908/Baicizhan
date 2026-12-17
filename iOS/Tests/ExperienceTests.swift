@@ -2,6 +2,35 @@ import XCTest
 @testable import VocabularyPractice
 
 final class ExperienceTests: XCTestCase {
+    func testCompactReviewLabelsKeepSavedAnswerKeysAndDistinctSenses() throws {
+        let carton = VocabularyWord(text: "carton", meaning: "n.（尤指装食品和液体的）硬纸盒；n. 纸板箱；n. 塑料箱")
+        let values = [carton.meaning, "n. 卡特尔（操纵价格或商品供应的企业集团）", "n. 卡通（片）；n. 动画片；n. 漫画；n. 连环漫画",
+                      "n. 碳；n. 复写纸；n. 【物】碳"]
+        let original = Dictionary(uniqueKeysWithValues: values.map { ($0, $0) })
+        let prompt = StudyPrompt(wordID: carton.id, kind: .meaning, choices: values, labels: original)
+        let loaded = try JSONDecoder().decode(StudyPrompt.self, from: JSONEncoder().encode(prompt))
+        let displayed = loaded.displayLabels(for: carton)
+        XCTAssertEqual(displayed[values[0]], "n. 硬纸盒、纸板箱")
+        XCTAssertEqual(displayed[values[1]], values[1])
+        XCTAssertEqual(displayed[values[2]], "n. 卡通（片）、动画片")
+        XCTAssertEqual(displayed[values[3]], "n. 碳、复写纸")
+        XCTAssertEqual(loaded.choices, values)
+        XCTAssertEqual(loaded.labels, original)
+        XCTAssertEqual(loaded.retry().displayLabels(for: carton), displayed)
+        let ambiguous = ["n. 水；液体；浅绿色", "n. 水；液体；溶液"]
+        let old = StudyPrompt(wordID: carton.id, kind: .meaning, choices: ambiguous,
+                              labels: Dictionary(uniqueKeysWithValues: ambiguous.map { ($0, $0) }))
+        XCTAssertEqual(Set(old.displayLabels(for: carton).values), ["n. 水、液体、浅绿色", "n. 水、液体、溶液"])
+    }
+
+    @MainActor
+    func testLongChoicesTakeSpaceFromTheCueBeforeTheyScroll() {
+        XCTAssertEqual(PracticePromptLayout.cueHeight(ideal: 310, minimum: 155, grid: 208, available: 532), 310)
+        XCTAssertEqual(PracticePromptLayout.cueHeight(ideal: 310, minimum: 155, grid: 280, available: 532), 240)
+        XCTAssertEqual(PracticePromptLayout.cueHeight(ideal: 140, minimum: 88, grid: 228, available: 344), 104)
+        XCTAssertEqual(PracticePromptLayout.cueHeight(ideal: 310, minimum: 155, grid: 570, available: 532), 155)
+    }
+
     func testGroupedMeaningsOnlyChangeTheDisplay() throws {
         let fatal = VocabularyWord(text: "fatal", meaning: "adj. 致命的；adj. 毁灭性的；灾难性的；严重的；无效的")
         XCTAssertEqual(fatal.studyMeaning, "adj. 致命的、毁灭性的、灾难性的、严重的")

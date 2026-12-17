@@ -42,6 +42,80 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testIvoryLongChoicesClearToolsAndBothContrastColumnsAlign() throws {
+        continueAfterFailure = false
+        let carton = Word(text: "carton", meaning: "n.（尤指装食品和液体的）硬纸盒；n. 纸板箱；n. 塑料箱",
+                          example: "She opened a carton of milk.", phoneticUS: "/ˈkɑːtn/")
+        let substantial = Word(text: "substantial", meaning: "adj. 可观的；adj. 显著的；adj. 重要的；adj. 真实的",
+                               example: "They provided substantial discounts.", phoneticUS: "/səbˈstænʃl/")
+        let suites = [
+            [carton, Word(text: "cartel", meaning: "n. 卡特尔（操纵价格或商品供应的企业集团）"),
+             Word(text: "cartoon", meaning: "n. 卡通（片）；n. 动画片；n. 漫画；n. 连环漫画"),
+             Word(text: "carbon", meaning: "n. 碳；n. 复写纸；n. 【物】碳")],
+            [substantial, Word(text: "subsidiary", meaning: "adj. 次要的；adj. 附属的；n. 子公司；n. 【财】子公司"),
+             Word(text: "prove", meaning: "v. 证实"), Word(text: "subtraction", meaning: "n. 去除；n. 减法；n. 【数】减法")]
+        ]
+        for words in suites {
+            let word = words[0]
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                    "-study.appearance", "ivory", "-study.recallDelay", "off"]
+            let fixture = Fixture(words: words, progress: [word.id: Due()])
+            app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+            app.launch()
+            let start = app.buttons["practice.start.review"]
+            XCTAssertTrue(start.waitForExistence(timeout: 12))
+            start.tap()
+            let choices = app.buttons.matching(identifier: "practice.choice")
+            XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 8))
+            let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+            func assertFitsBeforeTapping() {
+                assertAligned(choices)
+                let hint = app.buttons["提示"]
+                let sound = app.buttons["发音"]
+                XCTAssertTrue(hint.isHittable && sound.isHittable)
+                let top = min(hint.frame.minY, sound.frame.minY)
+                for button in choices.allElementsBoundByIndex {
+                    XCTAssertTrue(button.isHittable)
+                    XCTAssertLessThanOrEqual(button.frame.maxY, viewport.frame.maxY + 1)
+                    XCTAssertLessThanOrEqual(button.frame.maxY + 12, top)
+                }
+            }
+            assertFitsBeforeTapping()
+            if word.text == "carton" {
+                XCTAssertTrue(choices.matching(NSPredicate(format: "label == %@", "n. 硬纸盒、纸板箱")).firstMatch.exists)
+                capture(app, name: "ivory-carton")
+            } else {
+                let wrong = choices.matching(NSPredicate(format: "label CONTAINS %@", "次要的")).firstMatch
+                XCTAssertTrue(wrong.isHittable)
+                wrong.tap()
+                let advance = app.buttons["practice.advance"]
+                XCTAssertTrue(advance.waitForExistence(timeout: 8))
+                assertAligned(choices, minimumHeight: 70)
+                let target = app.staticTexts["contrast.target.title"].firstMatch
+                let error = app.staticTexts["contrast.wrong.title"].firstMatch
+                XCTAssertTrue(target.exists && error.exists)
+                XCTAssertEqual(target.frame.minY, error.frame.minY, accuracy: 1)
+                let a = app.staticTexts["contrast.target.gloss"].firstMatch
+                let b = app.staticTexts["contrast.wrong.gloss"].firstMatch
+                XCTAssertTrue(a.exists && b.exists)
+                XCTAssertEqual(a.frame.minY, b.frame.minY, accuracy: 1)
+                XCTAssertTrue(app.staticTexts["subsidiary"].firstMatch.exists)
+                for button in choices.allElementsBoundByIndex {
+                    XCTAssertLessThanOrEqual(button.frame.maxY, viewport.frame.maxY + 1)
+                    XCTAssertLessThan(button.frame.maxY, target.frame.minY)
+                }
+                capture(app, name: "ivory-contrast")
+                advance.tap()
+                XCTAssertTrue(advance.waitForNonExistence(timeout: 6))
+                assertFitsBeforeTapping()
+                capture(app, name: "ivory-retry")
+            }
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testReviewSkipsDuplicateSensesAndKeepsSpellingContrast() throws {
         continueAfterFailure = false
         let word = Word(text: "depiction", meaning: "n. 描写；描绘", phoneticUS: "/dɪˈpɪkʃn/")

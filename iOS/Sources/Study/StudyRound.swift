@@ -178,6 +178,22 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         return choice == word.meaning ? word.studyMeaning : StudyMeaning.compact(choice)
     }
 
+    /// Some saved rounds predate grouped meanings and contain repeated part-of-speech
+    /// prefixes. Adapt only the display. Keep the original answer and correction keys.
+    func displayLabels(for word: VocabularyWord) -> [String: String] {
+        guard !kind.selectsEnglish, kind != .spelling else { return [:] }
+        let visible = visibleChoices(for: word)
+        let originals = visible.map { title(for: $0, word: word) }
+        for limit in [2, 4] {
+            let shortened = originals.map { StudyMeaning.tile($0, limit: limit) }
+            let keys = shortened.map { VocabularyWord.normalized(Self.choiceKey($0)) }
+            if !keys.contains(""), Set(keys).count == visible.count {
+                return Dictionary(uniqueKeysWithValues: zip(visible, shortened))
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: zip(visible, originals))
+    }
+
     static func choiceKey(_ label: String) -> String {
         label.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }

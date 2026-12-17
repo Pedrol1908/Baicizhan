@@ -122,11 +122,8 @@ struct MistakeTipView: View {
             if let pair {
                 ContrastPanel(pair: pair, audio: audio, compact: true)
             } else if let choice {
-                HStack(alignment: .top, spacing: 14) {
-                    term(word.text, gloss: word.studyMeaning, correct: true)
-                    Divider()
-                    term(choice.word, gloss: choice.meaning ?? choice.title, correct: false)
-                }.fixedSize(horizontal: false, vertical: true)
+                MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
+                                otherGloss: choice.meaning ?? choice.title)
             } else {
                 term(word.text, gloss: word.studyMeaning, correct: true)
             }

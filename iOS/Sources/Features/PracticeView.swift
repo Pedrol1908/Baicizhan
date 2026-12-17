@@ -60,6 +60,44 @@ private struct ChoiceGridLayout: Layout {
     }
 }
 
+/// Size the two rows of choices before allocating optional space to the cue.
+/// A long answer takes space from the blank area above it, not from the tools.
+struct PracticePromptLayout: Layout {
+    let preferredCue: CGFloat
+    let availableHeight: CGFloat
+    private let spacing: CGFloat = 12
+
+    static func cueHeight(ideal: CGFloat, minimum: CGFloat, grid: CGFloat, available: CGFloat,
+                          spacing: CGFloat = 12) -> CGFloat {
+        max(minimum, min(ideal, available - grid - spacing))
+    }
+
+    private func measure(_ width: CGFloat, _ subviews: Subviews) -> (cue: CGFloat, options: CGFloat) {
+        guard subviews.count == 2 else { return (0, 0) }
+        let proposal = ProposedViewSize(width: width, height: nil)
+        let minimum = subviews[0].sizeThatFits(proposal).height.rounded(.up)
+        let grid = subviews[1].sizeThatFits(proposal).height.rounded(.up)
+        let height = Self.cueHeight(ideal: preferredCue, minimum: minimum, grid: grid,
+                                    available: availableHeight, spacing: spacing)
+        return (height, grid)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 600
+        let amounts = measure(width, subviews)
+        return CGSize(width: width, height: amounts.cue + spacing + amounts.options)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let amounts = measure(bounds.width, subviews)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: amounts.cue))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + amounts.cue + spacing),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: amounts.options))
+    }
+}
+
 /// A turn belongs to an accepted advance, not just a redraw of the current question.
 struct QuestionTurn: Equatable {
     let destination: UUID
@@ -361,9 +399,13 @@ struct PracticeView: View {
         // A clipped scroll area handles large fonts, long meanings and the keyboard.
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                questionContent(round, prompt: prompt, word: word, height: proxy.size.height)
-                    .frame(maxHeight: .infinity)
-                    .clipped()
+                GeometryReader { viewport in
+                    questionContent(round, prompt: prompt, word: word, height: proxy.size.height,
+                                    visibleHeight: viewport.size.height)
+                        .frame(width: viewport.size.width, height: viewport.size.height)
+                        .clipped()
+                }
+                .padding(.bottom, 14)
                 if let feedback = round.feedback {
                     feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
                         .layoutPriority(1)
@@ -404,30 +446,36 @@ struct PracticeView: View {
         }
     }
 
-    private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord, height: CGFloat) -> some View {
+    private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
+                                 height: CGFloat, visibleHeight: CGFloat) -> some View {
         let compact = round.showMistakeTip && prompt.kind != .spelling
-        let cueHeight = compact ? height * 0.19 : min(height * 0.45, max(138, height - 378))
+        // Reserve the regular answer panel before tapping so a correct tap doesn't shift the choices.
+        let safeHeight = max(0, compact ? visibleHeight : min(visibleHeight, height - 164))
+        let ideal = prompt.kind == .spelling ? min(190, height * 0.28) : height * (compact ? 0.19 : 0.45)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Group {
+                PracticePromptLayout(preferredCue: ideal, availableHeight: safeHeight - 8) {
                     questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
-                        .frame(minHeight: prompt.kind == .spelling ? min(190, height * 0.28) : cueHeight)
-                    if prompt.kind == .spelling {
-                        spellingInput(feedback: round.feedback)
-                    } else if hidden {
-                        Button("显示选项", systemImage: "eye") { revealedID = prompt.id }
-                            .buttonStyle(.glassProminent).controlSize(.large)
-                            .frame(maxWidth: .infinity).padding(.vertical, 32)
-                            .accessibilityIdentifier("review.reveal")
-                            .task(id: visiblePromptID) {
-                                guard delay == .timed, visiblePromptID == prompt.id else { return }
-                                do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                                guard !Task.isCancelled, visiblePromptID == prompt.id else { return }
-                                revealedID = prompt.id
-                            }
-                    } else {
-                        optionGrid(prompt, word: word, feedback: round.feedback)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        if prompt.kind == .spelling {
+                            spellingInput(feedback: round.feedback)
+                        } else if hidden {
+                            Button("显示选项", systemImage: "eye") { revealedID = prompt.id }
+                                .buttonStyle(.glassProminent).controlSize(.large)
+                                .frame(maxWidth: .infinity).padding(.vertical, 32)
+                                .accessibilityIdentifier("review.reveal")
+                                .task(id: visiblePromptID) {
+                                    guard delay == .timed, visiblePromptID == prompt.id else { return }
+                                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                                    guard !Task.isCancelled, visiblePromptID == prompt.id else { return }
+                                    revealedID = prompt.id
+                                }
+                        } else {
+                            optionGrid(prompt, word: word, feedback: round.feedback)
+                        }
                     }
+                    .frame(maxWidth: .infinity)
                 }
                 if let feedback = round.feedback {
                     if prompt.kind == .spelling {
@@ -677,8 +725,9 @@ struct PracticeView: View {
                         option(String(picture.id), feedback: feedback, picture: picture)
                     }
                 } else {
+                    let labels = prompt.displayLabels(for: word)
                     ForEach(prompt.visibleChoices(for: word), id: \.self) { choice in
-                        option(choice, feedback: feedback, title: prompt.title(for: choice, word: word))
+                        option(choice, feedback: feedback, title: labels[choice] ?? choice)
                     }
                 }
             }
@@ -709,19 +758,18 @@ struct PracticeView: View {
                             case .success(let image):
                                 image.resizable().scaledToFit().frame(height: 104)
                             case .failure:
-                                Text(StudyMeaning.compact(picture.meaning))
+                                Text(StudyMeaning.tile(StudyMeaning.compact(picture.meaning)))
                             case .empty:
                                 ProgressView().frame(height: 104)
                             @unknown default:
-                                Text(StudyMeaning.compact(picture.meaning))
+                                Text(StudyMeaning.tile(StudyMeaning.compact(picture.meaning)))
                             }
                         }
                     } else {
-                        Text(picture.map { StudyMeaning.compact($0.meaning) } ?? title ?? choice)
+                        Text(picture.map { StudyMeaning.tile(StudyMeaning.compact($0.meaning)) } ?? title ?? choice)
                     }
                 }
                     .font(.system(size: compact ? 17 : 19, weight: .semibold, design: .default))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(labelInk)
                     .fixedSize(horizontal: false, vertical: true)
@@ -729,7 +777,8 @@ struct PracticeView: View {
             }
             // The symbol occupies the padding. Never shrink the measured text on feedback.
             .padding(.horizontal, 13)
-            .padding(.vertical, compact ? 17 : 21)
+            .padding(.top, 22)
+            .padding(.bottom, compact ? 12 : 17)
             .frame(maxWidth: .infinity, minHeight: compact ? 70 : 98, maxHeight: .infinity)
             .contentShape(Rectangle())
             .studyTile(theme, corner: 23, fallback: Color(.secondarySystemGroupedBackground),
@@ -753,7 +802,7 @@ struct PracticeView: View {
         }
         .buttonStyle(AnswerTileStyle(animate: animate))
         .disabled(feedback != nil)
-        .accessibilityLabel(Text(picture.map { StudyMeaning.compact($0.meaning) } ?? title ?? choice))
+        .accessibilityLabel(Text(picture.map { StudyMeaning.tile(StudyMeaning.compact($0.meaning)) } ?? title ?? choice))
         .accessibilityValue(isExpected ? "正确答案" : (isMiss ? "答错" : ""))
         .accessibilityIdentifier("practice.choice")
     }
