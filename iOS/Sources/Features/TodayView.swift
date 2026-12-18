@@ -250,7 +250,7 @@ struct TodayView: View {
         Button {
             if let id = store.begin(.spelling) { openRound(id) }
         } label: {
-            Image(systemName: "textformat").frame(width: 44, height: 44).contentShape(.circle)
+            Image(systemName: "keyboard").frame(width: 44, height: 44).contentShape(.circle)
         }
         .glassEffect(.regular.interactive(), in: Circle())
         .accessibilityLabel("拼写练习").accessibilityIdentifier("practice.start.spelling")

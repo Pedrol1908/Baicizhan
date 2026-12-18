@@ -28,7 +28,11 @@ enum IPAStress {
                 var i = nucleus + 1
                 if i < limit && pairs.contains(String(chars[nucleus...i])) { i += 1 }
                 while i < limit && "ːˑ:".contains(chars[i]) { i += 1 }
-                if let next = (i..<limit).first(where: { vowel(chars[$0]) }) {
+                // Some dictionaries omit the schwa before syllabic /l/ or
+                // /n/ (e.g. /ˈfeɪtl/ and /səbˈstænʃl/).
+                let syllabic = limit - i >= 2 && "ln".contains(chars[limit - 1]) &&
+                    "tdszʃʒvfkgɡbp".contains(chars[limit - 2]) ? limit - 1 : nil
+                if let next = (i..<limit).first(where: { vowel(chars[$0]) }) ?? syllabic {
                     end = next
                     if next > i && chars[next - 1] != "ŋ" {
                         end -= 1
@@ -50,7 +54,15 @@ enum SentenceMatch {
     static func english(_ text: String, word: String) -> [Range<String.Index>] {
         let key = VocabularyWord.normalized(word)
         guard !text.isEmpty, !key.isEmpty else { return [] }
-        let pattern = #"(?<!\p{L})"# + NSRegularExpression.escapedPattern(for: key) + #"(?!\p{L})"#
+        // Prefer the forward inflection table as iOS' lemma model can be
+        // unavailable offline. A past participle need not have its own entry.
+        let forms = WordInsight.lookup(key).f ?? [:]
+        var variants = Set([key])
+        for field in ["p","d","s","3","i","r","t"] {
+            if let form = forms[field], !form.isEmpty { variants.insert(form) }
+        }
+        let alternatives = variants.sorted().map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+        let pattern = #"(?<!\p{L})(?:"# + alternatives + #")(?!\p{L})"#
         if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
             let hits = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
             if !hits.isEmpty { return hits }

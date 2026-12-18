@@ -10,6 +10,8 @@ final class LearningAnalysisTests: XCTestCase {
             String(zip(text, IPAStress.levels(text)).compactMap { $0.1 == level ? $0.0 : nil })
         }
         XCTAssertEqual(marked("/səbˈstænʃəl/"), "ˈstæn")
+        XCTAssertEqual(marked("/səbˈstænʃl/"), "ˈstæn")
+        XCTAssertEqual(marked("/ˈfeɪtl/"), "ˈfeɪ")
         XCTAssertEqual(marked("əˈdæpt"), "ˈdæpt")
         XCTAssertEqual(marked("/ˌɪnfɝˈmeɪʃən/"), "ˈmeɪ")
         XCTAssertEqual(marked("ˌɪn.fəˈmeɪ.ʃən", 1), "ˌɪn")
@@ -22,6 +24,7 @@ final class LearningAnalysisTests: XCTestCase {
         let hits = SentenceMatch.english(sentence, word: "drift")
         XCTAssertEqual(hits.map { String(sentence[$0]) }, ["Drift","drift"])
         XCTAssertFalse(SentenceMatch.english("They adapted quickly.", word: "adapt").isEmpty)
+        XCTAssertEqual(SentenceMatch.english("Adapt, adapting and adapted.", word: "adapt").count, 3)
         let text = "云在天空中漂移。"
         let match = try XCTUnwrap(SentenceMatch.chinese(text, gloss: "n. 趋势；vi. 漂移（随风）"))
         XCTAssertEqual(String(text[match]), "漂移")

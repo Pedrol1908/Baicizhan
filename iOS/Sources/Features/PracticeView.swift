@@ -456,7 +456,7 @@ struct PracticeView: View {
                         .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 .font(.subheadline.weight(.semibold)).monospacedDigit()
-                .minimumScaleFactor(0.82)
+                .lineLimit(1).minimumScaleFactor(0.72)
                 ProgressView(value: Double(completed), total: Double(max(1, round.progressTotal)))
                     .tint(round.needsCorrection == true ? .orange : (round.current?.isRetry == true ? .teal : theme.accent))
                     .animation(subdued ? nil : .easeOut(duration: 0.25), value: completed)
@@ -558,12 +558,21 @@ struct PracticeView: View {
         let compact = round.showMistakeTip && prompt.kind != .spelling
         // Reserve the regular answer panel before tapping so a correct tap doesn't shift the choices.
         let safeHeight = max(0, compact ? visibleHeight : min(visibleHeight, height - 164))
+        let narrowFeedback = compact && (height < 575 || typeSize.isAccessibilitySize)
         let ideal = prompt.kind == .spelling ? min(190, height * 0.28) : height * (compact ? 0.19 : 0.45)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                PracticePromptLayout(preferredCue: ideal, availableHeight: safeHeight - 8) {
-                    questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                PracticePromptLayout(preferredCue: narrowFeedback ? 36 : ideal, availableHeight: safeHeight - 8) {
+                    if narrowFeedback {
+                        // The analysis directly below already repeats the word and its sense.
+                        Text(prompt.kind == .pictureWord ? word.studyMeaning : word.text)
+                            .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.72)
+                            .foregroundStyle(theme.ink)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     VStack(spacing: 0) {
                         if prompt.kind == .spelling {
                             spellingInput(feedback: round.feedback)
@@ -835,7 +844,7 @@ struct PracticeView: View {
             }
             // The symbol occupies the padding. Never shrink the measured text on feedback.
             .padding(.horizontal, 12)
-            .padding(.top, dense ? 18 : 22)
+            .padding(.top, dense || compact ? 18 : 22)
             .padding(.bottom, (dense || compact) ? 12 : 16)
             .frame(maxWidth: .infinity, minHeight: compact ? 70 : (dense ? 80 : 98), maxHeight: .infinity)
             .contentShape(Rectangle())

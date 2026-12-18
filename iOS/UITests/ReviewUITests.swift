@@ -86,6 +86,9 @@ final class ReviewUITests: XCTestCase {
             XCTAssertLessThan(viewport.frame.maxY, target.frame.minY)
             XCTAssertTrue(advance.isHittable)
             XCTAssertLessThan(target.frame.maxY, advance.frame.minY)
+            for option in choices.allElementsBoundByIndex {
+                XCTAssertLessThanOrEqual(option.frame.maxY, viewport.frame.maxY + 1)
+            }
             capture(app, name: "mistake-" + size)
             advance.tap()
             XCTAssertTrue(advance.waitForNonExistence(timeout: 5))
@@ -123,9 +126,17 @@ final class ReviewUITests: XCTestCase {
         capture(app, name: "paired-context")
         next.tap()
         XCTAssertTrue(next.waitForNonExistence(timeout: 6))
+        // The training list may have minimized the tab bar. Exercise the
+        // Files entry independently at the root, just as on a cold launch.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["设置"].waitForExistence(timeout: 12))
         app.tabBars.buttons["设置"].tap()
         let backup = app.buttons["settings.backup"].firstMatch
-        for _ in 0..<4 where !backup.isHittable { app.swipeUp() }
+        for _ in 0..<4 {
+            if backup.exists && backup.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(backup.isHittable)
         backup.tap()
         XCTAssertTrue(app.buttons["backup.json"].waitForExistence(timeout: 6))
