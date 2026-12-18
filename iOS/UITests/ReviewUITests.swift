@@ -169,6 +169,7 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(full.label.contains("改编"))
         capture(app, name: "full-gloss")
         app.buttons["practice.closeGloss"].tap()
+        XCTAssertTrue(full.waitForNonExistence(timeout: 6))
         XCTAssertTrue(correct.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertFalse(app.buttons["practice.advance"].exists)
         correct.tap()
@@ -472,6 +473,8 @@ final class ReviewUITests: XCTestCase {
         let manual = app.switches["practice.manualVoice"]
         XCTAssertTrue(automatic.waitForExistence(timeout: 5))
         automatic.switches.firstMatch.exists ? automatic.switches.firstMatch.tap() : automatic.tap()
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: automatic)
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed)
         XCTAssertEqual(automatic.value as? String, "0")
         XCTAssertEqual(manual.value as? String, "1")
         XCTAssertTrue(app.switches["practice.adaptive"].exists)
