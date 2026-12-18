@@ -3,6 +3,22 @@ import Foundation
 struct WordSource: Decodable, Sendable {
     let zh: String?
     let use: String?
+    let pos: String?
+
+    // Match an explicit part of speech without inferring a sense from frequency.
+    func usage(for gloss: String) -> String? {
+        guard let use, let pos else { return nil }
+        let tags = ["adj": "adj", "a": "adj", "n": "noun", "v": "verb",
+                    "vt": "verb", "vi": "verb", "adv": "adv", "r": "adv"]
+        let head = gloss.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let i = head.firstIndex(of: ".") {
+            let prefix = String(head[..<i])
+            if !prefix.isEmpty, prefix.count <= 5, prefix.allSatisfy({ $0.isASCII && $0.isLetter }) {
+                guard tags[prefix] == pos else { return nil }
+            }
+        }
+        return use
+    }
 
     private static func load<T: Decodable>(_ file: String) -> [String: T] {
         guard let url = Bundle.main.url(forResource: file, withExtension: "json"),

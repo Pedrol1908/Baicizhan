@@ -12,6 +12,7 @@ struct Confusion: Identifiable, Codable, Sendable {
     var wrongBritishAudio: String?
     var lastMiss, previousMiss: Date?
     var reason: String?
+    var targetExample: String?
     var pinned: Bool?
     var mistakes = 0
     var passes = 0
@@ -84,6 +85,7 @@ struct TrainingRecords: Codable, Sendable {
         pair.wrongAudio = choice.us ?? pair.wrongAudio
         pair.targetBritishAudio = word.audioUK ?? pair.targetBritishAudio
         pair.wrongBritishAudio = choice.uk ?? pair.wrongBritishAudio
+        pair.targetExample = word.example
         pair.previousMiss = pair.lastMiss
         pair.lastMiss = .now
         if let kind { pair.reason = MissReason.classify(word, picked: choice, kind: kind) }

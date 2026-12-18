@@ -16,6 +16,19 @@ final class StudyUpgradeTests: XCTestCase {
         XCTAssertNotNil(Bundle.main.url(forResource: "MorphyNet-LICENSE", withExtension: "txt"))
     }
 
+    func testContrastDoesNotReplaceTheQuestionWithADifferentPartOfSpeech() throws {
+        let source = try XCTUnwrap(WordSource.lookup("substantial"))
+        XCTAssertEqual(source.pos, "adj")
+        XCTAssertNotNil(source.usage(for: "adj. 重要的"))
+        XCTAssertNil(source.usage(for: "n. 重要材料"))
+        let entry = VocabularyWord(text: "substantial", meaning: "adj. 可观的", example: source.use)
+        var data = TrainingRecords()
+        data.register(entry, choice: StudyChoice(second, english: false), english: false)
+        let pair = try XCTUnwrap(data.ranked.first)
+        XCTAssertEqual(pair.meaning, entry.studyMeaning)
+        XCTAssertEqual(pair.targetExample, source.use)
+    }
+
     @MainActor func testContextMatchesWholeTokens() {
         XCTAssertNil(PaperExamples.find("adapt", in: ["They adapted the story."]))
         XCTAssertEqual(PaperExamples.find("ADAPT", in: ["We adapt to change."]), "We adapt to change.")

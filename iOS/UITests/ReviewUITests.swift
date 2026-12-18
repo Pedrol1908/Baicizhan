@@ -181,6 +181,8 @@ final class ReviewUITests: XCTestCase {
                 app.buttons["word.insight"].firstMatch.tap()
                 let pin = app.buttons["pair.priority"].firstMatch
                 XCTAssertTrue(pin.waitForExistence(timeout: 8))
+                XCTAssertTrue(app.staticTexts["本题词卡例句"].firstMatch.waitForExistence(timeout: 5))
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "重要材料")).firstMatch.exists)
                 capture(app, name: "comparison-details")
                 pin.tap()
                 XCTAssertTrue(pin.label.contains("已加入"))

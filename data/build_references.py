@@ -69,6 +69,7 @@ with zipfile.ZipFile(source / "wn.zip") as archive:
                 for example in examples:
                     if 12 <= len(example) <= 160 and re.search(r"\b" + re.escape(word) + r"\b", example, re.I):
                         notes[word].setdefault("use", example)
+                        notes[word].setdefault("pos", part)
                         break
 for name, data in [("WordSources", notes), ("MorphyNet", roots)]:
     (assets / (name + ".json")).write_bytes((json.dumps(data, sort_keys=True, ensure_ascii=False,

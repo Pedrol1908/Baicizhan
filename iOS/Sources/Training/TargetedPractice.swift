@@ -78,8 +78,13 @@ struct DrillItem: Identifiable, Sendable {
                 } else if focus == .synonyms, let synonym = entry.s?.first(where: {
                     WordSource.lookup($0)?.zh != nil && VocabularyWord.normalized($0) != word.key
                 }) {
-                    let examples = [WordSource.lookup(word.key)?.use, WordSource.lookup(synonym)?.zh,
-                                    WordSource.lookup(synonym)?.use].compactMap { $0 }
+                    var examples: [String] = []
+                    if let sentence = WordSource.lookup(word.key)?.usage(for: word.studyMeaning) {
+                        examples.append("WordNet · " + sentence)
+                    }
+                    let other = WordSource.lookup(synonym)
+                    if let gloss = other?.zh { examples.append("ECDICT · " + synonym + "\n" + gloss) }
+                    if let sentence = other?.use { examples.append("WordNet · " + sentence) }
                     result.append(Self(word: word, second: synonym, details: examples.joined(separator: "\n")))
                 }
                 if result.count == 20 { break }

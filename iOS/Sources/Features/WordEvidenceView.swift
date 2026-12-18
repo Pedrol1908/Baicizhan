@@ -119,7 +119,7 @@ struct ContrastDetails: View {
             context(reverse ? pair.wrong : pair.target)
             context(reverse ? pair.target : pair.wrong)
         } header: { Text("对照用法") }
-        footer: { Text("例句摘自 Princeton WordNet，搭配来自内置学习词典。不同语境可能对应不同义项。") }
+        footer: { Text("保留原题释义。词卡例句优先，WordNet 补充用例与本题可能属于不同义项。") }
     }
 
     private func context(_ word: String) -> some View {
@@ -127,10 +127,22 @@ struct ContrastDetails: View {
         let source = WordSource.lookup(word)
         return VStack(alignment: .leading, spacing: 6) {
             Text(word).font(.headline)
-            if let meaning = source?.zh { Text(StudyMeaning.compact(meaning, limit: 2)).foregroundStyle(.secondary) }
-            if let phrases = entry.p { Text(phrases.prefix(2).joined(separator: "\n")).font(.subheadline) }
-            if let example = source?.use { ReadAlong(sentence: example, playable: playable) }
-            if source?.use == nil && entry.p == nil { Text("暂无可核对的用例").foregroundStyle(.secondary) }
+            let original = VocabularyWord.normalized(pair.target) == VocabularyWord.normalized(word)
+            let gloss = original ? pair.meaning : pair.otherGloss
+            if let gloss { Text(gloss).foregroundStyle(.secondary) }
+            if let phrases = entry.p {
+                Text("学习词典 · 常用搭配").font(.caption).foregroundStyle(.secondary)
+                Text(phrases.prefix(2).joined(separator: "\n")).font(.subheadline)
+            }
+            if original, let sentence = pair.targetExample, !sentence.isEmpty {
+                Text("本题词卡例句").font(.caption).foregroundStyle(.secondary)
+                ReadAlong(sentence: sentence, playable: playable)
+            } else if let gloss, let example = source?.usage(for: gloss) {
+                Text("WordNet · 其他语境").font(.caption).foregroundStyle(.secondary)
+                ReadAlong(sentence: example, playable: playable)
+            } else if entry.p == nil {
+                Text("暂无可核对的用例").foregroundStyle(.secondary)
+            }
         }
     }
 }
