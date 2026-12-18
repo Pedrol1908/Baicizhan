@@ -95,6 +95,9 @@ struct TrainingHome: View {
                         entry("熟词僻义", "text.magnifyingglass", "语境辨义 · 错题重练", "context") {
                             ContextPractice(journal: journal)
                         }
+                        entry("专项强化", "scope", "犹豫 · 听辨 · 回忆", "targeted") {
+                            TargetedPractice(words: practiceWords, journal: journal, audio: store.state.allowsReplay)
+                        }
                     }
                     Text("英语训练记录只保存在当前账号的本机空间，不提交到官方学习计划。")
                         .font(.caption).foregroundStyle(.secondary)

@@ -10,10 +10,13 @@ struct Confusion: Identifiable, Codable, Sendable {
     var wrongAudio: String?
     var targetBritishAudio: String?
     var wrongBritishAudio: String?
+    var lastMiss, previousMiss: Date?
+    var reason: String?
+    var pinned: Bool?
     var mistakes = 0
     var passes = 0
     var misses = 0
-    var priority: Int { max(1, 3 * mistakes + 3 * misses - 2 * passes) }
+    var priority: Int { max(1, (pinned == true ? 6 : 0) + 3 * mistakes + 3 * misses - 2 * passes) }
     var repetitions: Int { min(5, max(1, (priority + 1) / 3)) }
     var attempts: Int { passes + misses }
     var otherGloss: String? {
@@ -61,9 +64,14 @@ struct TrainingRecords: Codable, Sendable {
     var pairs: [String: Confusion] = [:]
     var favorites = Set<String>()
     var insights: StudyInsights?
+    var shelves: [String: Set<String>]?
+    var issues: [IssueNote]?
+    var spellingSlips: [String: Int]?
+    var bookSamples: [BookSample]?
+    var lastSync: Date?
     var senseScores: [String: ContextScore]?
 
-    mutating func register(_ word: VocabularyWord, choice: StudyChoice, english: Bool) {
+    mutating func register(_ word: VocabularyWord, choice: StudyChoice, english: Bool, kind: QuestionKind? = nil) {
         guard word.key != choice.word, !choice.word.isEmpty else { return }
         let id = Confusion.key(word, choice)
         let detail = english ? choice.meaning : choice.title
@@ -76,6 +84,9 @@ struct TrainingRecords: Codable, Sendable {
         pair.wrongAudio = choice.us ?? pair.wrongAudio
         pair.targetBritishAudio = word.audioUK ?? pair.targetBritishAudio
         pair.wrongBritishAudio = choice.uk ?? pair.wrongBritishAudio
+        pair.previousMiss = pair.lastMiss
+        pair.lastMiss = .now
+        if let kind { pair.reason = MissReason.classify(word, picked: choice, kind: kind) }
         pair.mistakes += 1
         pairs[id] = pair
     }

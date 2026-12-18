@@ -52,8 +52,10 @@ struct PracticePreferences: View {
                     }
                 }.disabled(cleared)
             } footer: {
-                Text("按图片与读音开关提前加载。图片和音频只缓存在内存中，缓存目标上限为 32 MB。")
+                Text("按图片与读音开关提前加载。低电量模式暂停预加载。图片和音频只缓存在内存中，目标上限为 32 MB。")
             }
+            ExtraPreferences()
+            DiagnosticsSection(journal: store.training, cleared: cleared)
         }
         .navigationTitle("发音与答题体验")
         .navigationBarTitleDisplayMode(.inline)
@@ -65,7 +67,7 @@ struct AnswerTileStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(animate && configuration.isPressed ? 0.965 : 1)
-            .animation(animate ? .snappy(duration: 0.19, extraBounce: 0.10) : nil,
+            .animation(animate ? .snappy(duration: 0.10, extraBounce: 0.05) : nil,
                        value: configuration.isPressed)
     }
 }

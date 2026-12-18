@@ -403,9 +403,20 @@ struct WordMemoryDetail: View {
                     Section("百词斩账号记录") {
                         if let record = plan.selection.records[topic] {
                             recordContent(record)
+                            if let state = WordMastery.official(record, today: plan.selection.today) {
+                                LabeledContent("记忆阶段", value: state.level)
+                            }
+                            if plan.selection.due.contains(topic),
+                               let late = StudyTimeline.overdue(record, through: plan.selection.today) {
+                                LabeledContent("已逾期", value: "\(late) 天")
+                            }
                         } else {
                             Text("此词暂无官方学习记录").foregroundStyle(.secondary)
                         }
+                    }
+                    if let owner = account.profileStore,
+                       let local = owner.state.words.first(where: { $0.bookID == bookID && $0.topicID == topic }) {
+                        HistoryRows(word: local, journal: owner.training)
                     }
                 }
                 .task(id: retry) {

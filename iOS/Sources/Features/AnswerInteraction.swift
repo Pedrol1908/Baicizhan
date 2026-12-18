@@ -1,0 +1,219 @@
+import SwiftUI
+import AudioToolbox
+
+/// Keep the accessibility button and keyboard activation. A completed hold consumes
+/// the touch that started it, even if its presentation is dismissed immediately.
+struct HoldAction: ViewModifier {
+    let title: String
+    let active: Bool
+    let action: () -> Void
+    @Binding var held: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.48, maximumDistance: 12)
+                    .onEnded { _ in held = true; action() })
+                .accessibilityAction(named: Text(title), action)
+        } else { content }
+    }
+}
+
+struct StudyHeadword: View {
+    let word: VocabularyWord
+    let enabled: Bool
+    @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
+    @AppStorage("study.speed") private var speed = 1.0
+    var body: some View {
+        Text(word.text)
+            .contentShape(.rect)
+            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+                .onEnded { event in
+                    guard enabled else { return }
+                    switch event {
+                    case .first: speak(0.70)
+                    case .second: speak(Float(speed))
+                    }
+                })
+            .accessibilityHint(enabled ? "轻点发音，长按慢速发音" : "")
+            .accessibilityAction { if enabled { speak(Float(speed)) } }
+            .accessibilityAction(named: "慢速发音") { if enabled { speak(0.70) } }
+    }
+
+    private func speak(_ rate: Float) {
+        WordSpeech.shared.say(word.text, audioURL: accent.recording(word), language: accent.language, speed: rate)
+    }
+}
+
+struct StressMark: View {
+    let text: String
+    @Environment(\.studyAppearance) private var theme
+    var body: some View {
+        var value = AttributedString()
+        var after = false
+        for symbol in text {
+            var part = AttributedString(String(symbol))
+            if symbol == "ˈ" || after {
+                part.foregroundColor = theme.accent
+                part.inlinePresentationIntent = .stronglyEmphasized
+            }
+            value.append(part)
+            after = symbol == "ˈ"
+        }
+        return Text(value)
+    }
+}
+
+struct AccentLine: View {
+    let word: VocabularyWord
+    let playable: Bool
+    @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
+
+    var body: some View {
+        let us = word.phoneticUS ?? WordInsight.lookup(word.text).i
+        if us != nil || word.phoneticUK != nil {
+            Button {
+                accent = accent == .us ? .uk : .us
+                if playable { WordSpeech.shared.sayWord(word, accent: accent) }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(accent == .us ? "美" : "英").font(.caption.bold()).foregroundStyle(.secondary)
+                    StressMark(text: (accent == .us ? us : word.phoneticUK) ?? "暂无音标")
+                        .font(.title3).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, minHeight: 36).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityIdentifier("practice.phonetic")
+             .accessibilityHint("切换英美口音")
+        }
+    }
+}
+
+struct GlossPreview: Identifiable {
+    let id = UUID()
+    let text: String
+
+    static func safe(_ raw: String) -> String? {
+        // Whitelist Chinese, typography, numbers and known POS. No English
+        // examples, bracketed spelling, links or the identity of the option.
+        let cleaned = raw.replacingOccurrences(of: #"(?i)\b(adj|adv|vt|vi|prep|conj|pron|n|v|a|r)\."#,
+                                               with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[^\p{Han}，；、。（）【】！？…\s0-9;,.]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"（\s*）|【\s*】"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.range(of: #"\p{Han}"#, options: .regularExpression) == nil ? nil : cleaned
+    }
+}
+
+struct MeaningLabel: View {
+    let text: String
+    let fontSize: CGFloat
+    var body: some View {
+        var rich = AttributedString()
+        let parts = text.components(separatedBy: "；")
+        for (index, value) in parts.enumerated() {
+            if index > 0 { rich.append(AttributedString(text.count > 11 ? "\n" : "；")) }
+            var part = value.trimmingCharacters(in: .whitespaces)
+            if let span = part.range(of: #"^(adj|adv|vt|vi|prep|conj|pron|num|aux|int|det|art|[nvar])\.\s*"#,
+                                     options: [.regularExpression,.caseInsensitive]) {
+                var tag = AttributedString(part[span].trimmingCharacters(in: .whitespaces) + "\u{00A0}")
+                tag.font = .system(size: fontSize * 0.73, weight: .medium)
+                tag.foregroundColor = .secondary
+                rich.append(tag)
+                part.removeSubrange(span)
+            }
+            let groups = part.components(separatedBy: "、")
+            for (i, group) in groups.enumerated() {
+                if i > 0 { rich.append(AttributedString(part.count > 7 && groups.count == 2 ? "\n" : "、")) }
+                var term = group
+                if term.count >= 2, term.last?.isASCII == false {
+                    term.insert("\u{2060}", at: term.index(before: term.endIndex))
+                }
+                rich.append(AttributedString(term))
+            }
+        }
+        return Text(rich)
+    }
+}
+
+struct ShakeTile: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 4 * sin(amount * .pi * 4), y: 0))
+    }
+}
+
+struct ReadAlong: View {
+    let sentence: String
+    let playable: Bool
+    @State private var term: String?
+    @State private var system = false
+    var body: some View {
+        Text(Self.links(sentence))
+            .tint(.primary)
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == "studyword" else { return .discarded }
+                term = url.lastPathComponent
+                return .handled
+            })
+            .sheet(isPresented: Binding(get: { term != nil }, set: { if !$0 { term = nil } })) {
+                if let term {
+                    let key = VocabularyWord.normalized(term)
+                    let entry = WordInsight.lookup(key)
+                    let exact = WordSource.lookup(key)
+                    let lemma = entry.f?["0"]
+                    let gloss = exact?.zh ?? lemma.flatMap { WordSource.lookup($0)?.zh }
+                    NavigationStack {
+                        List {
+                            if let ipa = entry.i { StressMark(text: ipa) }
+                            if let lemma { Text("原形  \(lemma)") }
+                            if let gloss {
+                                Text(gloss)
+                                Text("ECDICT" + (exact?.zh == nil ? " · 原形释义" : "")).font(.caption).foregroundStyle(.secondary)
+                            } else { Text("内置词典暂未收录") }
+                            if playable {
+                                Button("发音", systemImage: "speaker.wave.2") { WordSpeech.shared.say(term) }
+                            }
+                            Button("系统词典") { system = true }
+                        }
+                        .navigationTitle(term)
+                        .toolbar { Button("完成") { self.term = nil } }
+                        .sheet(isPresented: $system) { DictionaryPage(term: term) }
+                    }.presentationDetents([.medium, .large])
+                     .onDisappear { WordSpeech.shared.stop() }
+                }
+            }
+    }
+
+    static func links(_ sentence: String) -> AttributedString {
+        var value = AttributedString(sentence)
+        for token in sentence.split(whereSeparator: { !$0.isLetter && $0 != "'" && $0 != "’" }) {
+            if let span = Range(token.startIndex..<token.endIndex, in: value) {
+                value[span].link = URL(string: "studyword://lookup/" + String(token))
+            }
+        }
+        return value
+    }
+}
+
+struct AutoTurnKey: Equatable {
+    let id: UUID
+    let delay: Double
+    static func make(_ round: StudyRound?, accepted: UUID?, enabled: Bool, paused: Bool, delay: Double) -> Self? {
+        guard enabled, !paused, let round, let id = round.current?.id, accepted == id,
+              round.feedback?.correct == true, round.position + 1 < round.prompts.count else { return nil }
+        return Self(id: id, delay: min(5, max(0, delay)))
+    }
+}
+
+struct FinishMotion: ViewModifier {
+    let reduced: Bool
+    @State private var visible = false
+    func body(content: Content) -> some View {
+        content.scaleEffect(visible || reduced ? 1 : 0.92, anchor: .leading)
+            .opacity(visible || reduced ? 1 : 0.35)
+            .onAppear { withAnimation(.spring(duration: 0.45)) { visible = true } }
+    }
+}

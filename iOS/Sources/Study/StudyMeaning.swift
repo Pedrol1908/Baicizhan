@@ -57,7 +57,24 @@ enum StudyMeaning {
     }
 
     /// The full gloss stays available in the word sheet and in the saved answer.
+    private static let tileCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 256
+        cache.totalCostLimit = 256 * 1024
+        return cache
+    }()
+
     static func tile(_ label: String, limit: Int = 2) -> String {
+        let key = "\(limit)|\(label)" as NSString
+        if let hit = tileCache.object(forKey: key) { return hit as String }
+        let value = uncachedTile(label, limit: limit)
+        tileCache.setObject(value as NSString, forKey: key, cost: 2 * (key.length + value.utf16.count))
+        return value
+    }
+
+    static func resetTiles() { tileCache.removeAllObjects() }
+
+    static func uncachedTile(_ label: String, limit: Int = 2) -> String {
         let cleaned = label.replacingOccurrences(of: "\u{200B}", with: "")
             .replacingOccurrences(of: "．", with: ".")
         let concise = cleaned.contains("尤指") ? cleaned.replacingOccurrences(

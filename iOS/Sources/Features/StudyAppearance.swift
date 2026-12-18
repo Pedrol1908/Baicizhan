@@ -24,8 +24,8 @@ enum StudyAppearance: String, CaseIterable {
     var accent: Color {
         switch self {
         case .standard: StudyTheme.accent
-        case .sky: Self.adaptive(0x0561DA, 0x91C8FF)
-        case .ivory: Self.adaptive(0xA74017, 0xFFB491)
+        case .sky: Self.adaptive(0x0561DA, 0x8BB9E6)
+        case .ivory: Self.adaptive(0xA74017, 0xE8AA8F)
         }
     }
 
@@ -45,8 +45,8 @@ enum StudyAppearance: String, CaseIterable {
         }
     }
 
-    var correct: Color { Self.adaptive(0x007C63, 0x56D8B5) }
-    var incorrect: Color { Self.adaptive(0xBD4420, 0xFF9A76) }
+    var correct: Color { Self.adaptive(0x007C63, 0x71CDB2) }
+    var incorrect: Color { Self.adaptive(0xBD4420, 0xE99D82) }
 
     var solid: Color {
         switch self {
@@ -65,10 +65,10 @@ enum StudyAppearance: String, CaseIterable {
         switch self {
         case .standard: return canvas
         case .sky:
-            return LinearGradient(colors: [Self.adaptive(0xDCEEFF, 0x191B1E), Self.adaptive(0xEBF5FE, 0x131416)],
+            return LinearGradient(colors: [Self.adaptive(0xDCEEFF, 0x161719), Self.adaptive(0xEBF5FE, 0x131416)],
                                   startPoint: .top, endPoint: .bottom)
         case .ivory:
-            return LinearGradient(colors: [Self.adaptive(0xFBF4E9, 0x1C1B19), Self.adaptive(0xFFFAF3, 0x161513)],
+            return LinearGradient(colors: [Self.adaptive(0xFBF4E9, 0x181716), Self.adaptive(0xFFFAF3, 0x161513)],
                                   startPoint: .top, endPoint: .bottom)
         }
     }
@@ -106,7 +106,7 @@ enum StudyAppearance: String, CaseIterable {
     }
 
     var tile: Color {
-        self == .ivory ? Self.adaptive(0xEFC277, 0x534E47) : Self.adaptive(0x73BDF9, 0x393B40)
+        self == .ivory ? Self.adaptive(0xEFC277, 0x534E47) : Self.adaptive(0x73BDF9, 0x3B4045)
     }
 }
 

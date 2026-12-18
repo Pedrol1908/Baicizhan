@@ -48,7 +48,7 @@ jobs:
             -resultBundlePath PracticeTests.xcresult \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build-test.log | awk '/Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
+            2>&1 | tee build-test.log | awk '/LABEL_BENCHMARK|PRACTICE_TURN_MS|Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
 
       - name: Publish test log tail
         if: always()
@@ -63,6 +63,7 @@ jobs:
       - name: Export practice screen previews
         if: always() && hashFiles('iOS/PracticeTests.xcresult/Info.plist') != ''
         run: |
+          xcrun xcresulttool get test-results summary --path PracticeTests.xcresult > test-summary.json
           xcrun xcresulttool export attachments --path PracticeTests.xcresult --output-path test-attachments
           python3 - <<'PY'
           import json, pathlib, re, shutil
@@ -77,7 +78,7 @@ jobs:
                   filename = obj.get("exportedFileName")
                   if filename:
                       for value in obj.values():
-                          match = re.search(r"preview-(ivory-carton|ivory-contrast|ivory-retry|appearance-sheet|sentence-correct-ivory|sentence-correct|full-week|corrected|sense-choices|letter-contrast|overflow-top|overflow-bottom|context-question|context-solution|review-before|cue-expanded|experience-settings|review-footer-scrolled|review-footer|insight-terms|insight-branches|insight-main|insight-detail|insight-grammar|insight-report|insight-delay|insight-focus|cue-learning|cue-review|cue-book|cue-drill|training-home|training-reader|training-quiz|training-tools|training-speaking|distractor-settings|backlog-home|backlog-calendar|backlog-due|quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          match = re.search(r"preview-(full-gloss|today-summary|data-center|targeted-menu|reverse-answer|auto-turn|ivory-carton|ivory-contrast|ivory-retry|appearance-sheet|sentence-correct-ivory|sentence-correct|full-week|corrected|sense-choices|letter-contrast|overflow-top|overflow-bottom|context-question|context-solution|review-before|cue-expanded|experience-settings|review-footer-scrolled|review-footer|insight-terms|insight-branches|insight-main|insight-detail|insight-grammar|insight-report|insight-delay|insight-focus|cue-learning|cue-review|cue-book|cue-drill|training-home|training-reader|training-quiz|training-tools|training-speaking|distractor-settings|backlog-home|backlog-calendar|backlog-due|quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
                           if match:
                               shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
                               break
@@ -92,6 +93,15 @@ jobs:
         with:
           name: VocabularyPractice-screen-previews
           path: iOS/practice-previews/*.png
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VocabularyPractice-test-results
+          path: |
+            iOS/test-summary.json
+            iOS/build-test.log
           retention-days: 14
 
       - name: Build and package unsigned IPA
@@ -113,7 +123,10 @@ jobs:
           test -f "$APP/PlugIns/VocabularyWidgets.appex/VocabularyWidgets"
           test -f "$APP/DailyReadings.json"
           test -f "$APP/ReadingLexicon.json"
-          test -f "$APP/StudyLexicon.json"
+          test -s "$APP/StudyLexicon.json"
+          test -s "$APP/WordSources.json"
+          test -s "$APP/MorphyNet.json"
+          test -s "$APP/MorphyNet-LICENSE.txt"
           test -f "$APP/ContextSenses.json"
           test -f "$APP/StudyLexicon-LICENSE.txt"
           mkdir -p Payload

@@ -148,6 +148,7 @@ final class AccountSession {
             let counts = try await OfficialLibraryService(read: client.read).bookProgress()
             guard !Task.isCancelled, profileStore === owner else { return }
             bookProgress = counts
+            owner.training.update(backgroundSave: true) { $0.sample(counts, at: .now) }
             progressUnavailable = false
             booksReadAt = .now
         } catch {
@@ -409,6 +410,9 @@ final class AccountSession {
             refreshedPlan = false
             async let books: Void = refreshBooks(afterWrite: true)
             store.markSynced(saved.id, synced: true)
+            if store.state.receipts.contains(where: { $0.id == saved.id && $0.synced == true }) {
+                store.training.update(backgroundSave: true) { $0.lastSync = .now }
+            }
             guard store.state.receipts.first(where: { $0.id == saved.id })?.synced == true else {
                 syncReport = "服务器已确认，本机同步标记尚未保存。"
                 return false

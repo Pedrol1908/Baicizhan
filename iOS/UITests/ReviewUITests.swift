@@ -42,6 +42,78 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testHoldDoesNotSubmitThenAutoAdvanceOnlyOnce() throws {
+        continueAfterFailure = false
+        let first = Word(text: "adapt", meaning: "适应；适合；改编")
+        let next = Word(text: "adopt", meaning: "采用")
+        let words = [first,next,Word(text: "cloud", meaning: "云"),Word(text: "apple",meaning: "苹果")]
+        let fixture = Fixture(words: words, progress: [first.id: Due(), next.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)", "-AppleLocale","zh_CN", "-study.autoNext","YES",
+                                "-study.holdSeconds","0", "-study.appearance","sky", "-study.recallDelay","off"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let correct = app.buttons.matching(identifier: "practice.choice").matching(NSPredicate(format: "label CONTAINS %@", "适应")).firstMatch
+        XCTAssertTrue(correct.waitForExistence(timeout: 8))
+        correct.press(forDuration: 0.85)
+        let full = app.staticTexts["practice.fullGloss"].firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 6))
+        XCTAssertFalse(full.label.contains("adapt"))
+        XCTAssertTrue(full.label.contains("改编"))
+        capture(app, name: "full-gloss")
+        app.buttons["practice.closeGloss"].tap()
+        XCTAssertTrue(correct.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(app.buttons["practice.advance"].exists)
+        correct.tap()
+        XCTAssertTrue(app.staticTexts["adopt"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["practice.advance"].exists)
+        capture(app, name: "auto-turn")
+        app.buttons["返回今天"].tap()
+        app.tabBars.buttons["今天"].tap()
+        let summary = app.buttons["today.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        summary.tap()
+        capture(app, name: "today-summary")
+        app.tabBars.buttons["进度"].tap()
+        let dashboard = app.buttons["progress.dashboard"]
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 6))
+        dashboard.tap()
+        XCTAssertTrue(app.navigationBars["学习数据中心"].waitForExistence(timeout: 6))
+        capture(app, name: "data-center")
+    }
+
+    @MainActor
+    func testTargetedRecallIsIndependent() throws {
+        continueAfterFailure = false
+        let fixture = Fixture(words: [Word(text: "adapt", meaning: "适应")], progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)", "-AppleLocale","zh_CN"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let tab = app.tabBars.buttons["英语训练"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 12))
+        tab.tap()
+        let entry = app.buttons["training.targeted"]
+        for _ in 0..<5 where !entry.isHittable { app.swipeUp() }
+        XCTAssertTrue(entry.isHittable)
+        entry.tap()
+        let reverse = app.buttons["drill.逆向回忆"]
+        XCTAssertTrue(reverse.waitForExistence(timeout: 6))
+        capture(app, name: "targeted-menu")
+        reverse.tap()
+        let show = app.buttons["drill.show"]
+        XCTAssertTrue(show.waitForExistence(timeout: 6))
+        show.tap()
+        XCTAssertTrue(app.buttons["drill.yes"].waitForExistence(timeout: 6))
+        capture(app, name: "reverse-answer")
+        app.buttons["drill.yes"].tap()
+        XCTAssertTrue(app.staticTexts["仅计入本机专项训练"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testIvoryLongChoicesClearToolsAndBothContrastColumnsAlign() throws {
         continueAfterFailure = false
         let carton = Word(text: "carton", meaning: "n.（尤指装食品和液体的）硬纸盒；n. 纸板箱；n. 塑料箱",

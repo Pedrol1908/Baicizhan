@@ -13,7 +13,7 @@ struct DifferenceWord: View {
             var part = AttributedString(String(letter))
             if changed.contains(index) {
                 part.foregroundColor = theme.emphasis
-                part.backgroundColor = theme.accent.opacity(0.16)
+                part.backgroundColor = theme.accent.opacity(0.10)
                 part.inlinePresentationIntent = .stronglyEmphasized
             }
             line.append(part)
@@ -27,10 +27,14 @@ struct StarWord: View {
     let journal: TrainingJournal
     var identifier = "word.star"
     var circular = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @AppStorage("study.motionLevel") private var motion = 2
+    @State private var shelves = false
+    @State private var held = false
     @Environment(\.studyAppearance) private var theme
     var body: some View {
         let selected = journal.insights.cards[word.key]?.saved == true
-        let button = Button { journal.toggleStar(word) } label: {
+        let button = Button { if !held { journal.toggleStar(word) } } label: {
             Image(systemName: selected ? "star.fill" : "star")
                 .frame(width: circular ? 48 : 44, height: circular ? 48 : 44).contentShape(.rect)
         }
@@ -44,6 +48,11 @@ struct StarWord: View {
         .tint(theme.accent)
         .accessibilityLabel(selected ? "移出重点词本" : "加入重点词本")
         .accessibilityIdentifier(identifier)
+        .modifier(HoldAction(title: "选择收藏词本", active: true, action: { shelves = true }, held: $held))
+        .sheet(isPresented: $shelves, onDismiss: { held = false }) {
+            WordShelves(word: word, journal: journal).presentationDetents([.medium, .large])
+        }
+        .symbolEffect(.bounce, options: .speed(2), value: selected && !reduced && motion == 2)
     }
 }
 
@@ -68,6 +77,8 @@ struct WordInsightSheet: View {
     let word: VocabularyWord
     let store: StudyStore
     var mastery: WordMastery?
+    var comparison: Confusion?
+    var question: StudyPrompt?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.studyAppearance) private var theme
     @Environment(\.scenePhase) private var phase
@@ -81,11 +92,13 @@ struct WordInsightSheet: View {
         let journal = store.training
         NavigationStack {
             List {
+                if let comparison {
+                    ContrastDetails(pair: comparison, journal: journal, playable: store.state.allowsReplay)
+                }
                 Section {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(word.text).font(.largeTitle.bold())
-                                .onLongPressGesture { journal.toggleStar(word) }
+                            StudyHeadword(word: word, enabled: store.state.allowsReplay).font(.largeTitle.bold())
                             if let ipa = word.phoneticUS ?? entry.i { Text(ipa).foregroundStyle(.secondary) }
                             Text(word.studyMeaning).fixedSize(horizontal: false, vertical: true)
                         }
@@ -118,13 +131,10 @@ struct WordInsightSheet: View {
                 } header: { Text("我的助记") }
                 if let sentence = word.example, !sentence.isEmpty {
                     Section("词卡例句") {
-                        Button { grammar = true } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(sentence).foregroundStyle(.primary)
-                                if let zh = word.exampleTranslation { Text(zh).foregroundStyle(.secondary) }
-                                Label("查看语法拆解", systemImage: "text.magnifyingglass").font(.subheadline)
-                            }
-                        }.accessibilityIdentifier("word.grammar")
+                        ReadAlong(sentence: sentence, playable: store.state.allowsReplay)
+                        if let zh = word.exampleTranslation { Text(zh).foregroundStyle(.secondary) }
+                        Button("查看语法拆解", systemImage: "text.magnifyingglass") { grammar = true }
+                            .accessibilityIdentifier("word.grammar")
                         if store.state.allowsReplay {
                             SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
                                 .buttonStyle(.borderless)
@@ -133,11 +143,35 @@ struct WordInsightSheet: View {
                 }
                 LexicalSections(word: word, entry: entry, lookup: { dictionary = $0 })
                 MistakeHistory(journal: journal, word: word, audio: store.state.allowsReplay)
+                HistoryRows(word: word, journal: journal)
+                PaperExamples(word: word.text, playable: store.state.allowsReplay)
+                if let question {
+                    let notes = IssueNote.suspect(word, labels: Array(question.displayLabels(for: word).values))
+                    if !notes.isEmpty {
+                        Section("资源自检") { ForEach(notes, id: \.self) { Text($0) } }
+                    }
+                }
                 Section { Button("打开系统词典") { dictionary = word.text } }
             }
             .navigationTitle("单词详解")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("完成") { dismiss() }.accessibilityIdentifier("insight.done") }
+            .toolbar {
+                if let question {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            ForEach(["释义重复","图片错误","干扰项异常","发音异常","其他问题"], id: \.self) { reason in
+                                Button(reason) { journal.update { $0.flag(word, prompt: question, reason: reason) } }
+                            }
+                        } label: {
+                            let saved = journal.records.issues?.contains { $0.id == question.id } == true
+                            Label(saved ? "已在本机记录" : "反馈题目", systemImage: saved ? "flag.fill" : "flag")
+                        }.accessibilityIdentifier("question.report")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }.accessibilityIdentifier("insight.done")
+                }
+            }
             .sheet(isPresented: $noteOpen) {
                 NoteEditor(word: word, journal: journal)
             }
@@ -177,6 +211,7 @@ private struct LexicalSections: View {
 
     var body: some View {
         Section("构词与词形") {
+            Derivation(word: word)
             if let parts = entry.m {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 6) {
@@ -195,7 +230,7 @@ private struct LexicalSections: View {
             }
             if !entry.forms.isEmpty {
                 ForEach(entry.forms, id: \.self) { form in Text(form).font(.subheadline) }
-            } else if entry.m == nil {
+            } else if entry.m == nil && WordSource.roots[word.key] == nil {
                 Text("暂无可靠的构词或变形记录。").foregroundStyle(.secondary)
             }
         }
@@ -227,11 +262,6 @@ private struct LexicalSections: View {
                 relation("同根与派生", entry.d, "point.3.connected.trianglepath.dotted", .teal)
             } header: { Text("词汇关系图") }
               footer: { Text("点词查义。关系来自不同义项与词性，请结合例句辨别。") }
-        }
-        if case .available = SystemLanguageModel.default.availability {
-            Section("更多用法") {
-                LocalExplanation(prompt: "根据这个词和释义，给出两到三个常用英语搭配及中文。若构词明确，解释词根词缀，列举词形和同根词。不要推测不存在的词源。单词 \(word.text.prefix(80))，释义 \(word.studyMeaning.prefix(150))", label: "补充搭配与构词")
-            }
         }
     }
 
@@ -346,14 +376,23 @@ struct FocusLibrary: View {
     let store: StudyStore
     @State private var selected: VocabularyWord?
     @State private var notes = false
+    @State private var shelf = ""
     var body: some View {
-        let records = store.training.insights.cards.values.filter { notes ? !$0.note.isEmpty : $0.saved }
+        let records = store.training.insights.cards.values.filter {
+            notes ? !$0.note.isEmpty : ($0.saved && (shelf.isEmpty || store.training.records.shelves?[shelf]?.contains($0.word.key) == true))
+        }
             .sorted { $0.word.key < $1.word.key }
         List {
             Picker("类型", selection: $notes) {
                 Text("重点词").tag(false)
                 Text("个人助记").tag(true)
             }.pickerStyle(.segmented)
+            if !notes, let shelves = store.training.records.shelves {
+                Picker("词本", selection: $shelf) {
+                    Text("全部").tag("")
+                    ForEach(shelves.keys.sorted(), id: \.self) { Text($0).tag($0) }
+                }
+            }
             if records.isEmpty {
                 ContentUnavailableView(notes ? "还没有个人助记" : "还没有重点词", systemImage: "star",
                     description: Text("在学习或复习揭晓后打开「单词详解」，写助记或点星标。也可以长按词库里的单词。"))

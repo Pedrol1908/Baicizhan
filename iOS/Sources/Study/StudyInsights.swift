@@ -47,6 +47,10 @@ struct StudyMoment: Codable, Sendable {
     let mistaken: String?
     let ms: Int?
     var guessed = false
+    var correction: Bool?
+    var activeMS: Int?
+    var mode: StudyMode?
+    var reason: String?
 
     var hesitant: Bool { first && correct && !hinted && (ms ?? 0) > 5000 }
     var independent: Bool { first && correct && !hinted && !guessed }
@@ -137,7 +141,11 @@ struct StudyInsights: Codable, Sendable {
         }
         let moment = StudyMoment(promptID: prompt.id, wordID: word.id, wordKey: word.key, when: .now,
                                  correct: result.correct, hinted: result.usedHint == true, first: first,
-                                 mistaken: after.mistakenChoice?.word, ms: timing)
+                                 mistaken: after.mistakenChoice?.word, ms: timing,
+                                 correction: before.needsCorrection == true,
+                                 activeMS: elapsed.flatMap { $0 + carry > 0 ? min(3_600_000, $0 + carry) : nil },
+                                 mode: before.mode,
+                                 reason: result.correct ? nil : MissReason.classify(word, picked: after.mistakenChoice, kind: prompt.kind))
         rounds[before.id, default: []].append(moment)
     }
 

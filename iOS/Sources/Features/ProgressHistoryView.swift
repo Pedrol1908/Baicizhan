@@ -7,6 +7,11 @@ struct ProgressHistoryView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink {
+                    StudyDashboard(store: store, account: account)
+                } label: {
+                    Label("学习数据中心", systemImage: "chart.xyaxis.line")
+                }.accessibilityIdentifier("progress.dashboard")
                 if account.signedIn {
                     Section {
                         if let entries = account.bookProgress {

@@ -61,7 +61,7 @@ struct MemoryTipView: View {
 /// Animate the whole bottom inset, using its measured height even for long definitions.
 /// This changes the presentation transform only. The question never animates or scrolls.
 struct MistakePanelSlide: GeometryEffect {
-    static let duration: TimeInterval = 0.60
+    static let duration: TimeInterval = 0.35
     var animatableData: CGFloat
     let reduceMotion: Bool
 
@@ -81,15 +81,16 @@ struct MistakePanelSlide: GeometryEffect {
 
 struct MistakeEntrance: ViewModifier {
     let play: Bool
+    @AppStorage("study.motionLevel") private var level = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
     @State private var ready = false
 
     @ViewBuilder func body(content: Content) -> some View {
-        if play {
+        if play && level > 0 {
             content
-                .modifier(MistakePanelSlide(animatableData: entered ? 1 : 0, reduceMotion: reduceMotion))
-                .opacity(reduceMotion && !entered ? 0 : 1)
+                .modifier(MistakePanelSlide(animatableData: entered ? 1 : 0, reduceMotion: reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled))
+                .opacity((reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled) && !entered ? 0 : 1)
                 .allowsHitTesting(ready)
                 .accessibilityHidden(!ready)
                 .task {

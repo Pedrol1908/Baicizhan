@@ -78,13 +78,22 @@ final class StudyStore {
         perform(backgroundSave: backgroundSave) {
             $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
         }
-        guard let before, before.id == roundID, before.feedback == nil, before.mode != .spelling,
+        guard let before, before.id == roundID, before.feedback == nil,
               let prompt = before.current, let round = state.round, round.id == roundID,
               round.current?.id == prompt.id, round.feedback != nil,
               let word = state.word(withID: prompt.wordID, in: roundID) else { return }
+        if prompt.kind == .spelling {
+            if round.feedback?.correct == false, let slip = MissReason.letters(word.text, typed: value) {
+                training.update(backgroundSave: backgroundSave) { data in
+                    if data.spellingSlips == nil { data.spellingSlips = [:] }
+                    data.spellingSlips?[slip, default: 0] += 1
+                }
+            }
+            return
+        }
         training.update(backgroundSave: backgroundSave) { data in
             if let picked = round.mistakenChoice {
-                data.register(word, choice: picked, english: prompt.kind.selectsEnglish)
+                data.register(word, choice: picked, english: prompt.kind.selectsEnglish, kind: prompt.kind)
             }
             if data.insights == nil { data.insights = StudyInsights() }
             data.insights?.record(before: before, after: round, word: word, elapsed: responseMS)

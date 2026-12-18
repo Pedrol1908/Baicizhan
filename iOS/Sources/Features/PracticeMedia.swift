@@ -76,6 +76,27 @@ actor PracticeMedia {
     }()
     private var flights: [PracticeAsset: Task<Data, Error>] = [:]
     private var generation = 0
+    private var keys = Set<PracticeAsset>()
+    private var failed = 0
+
+    func usage() -> PracticeUsage {
+        var bytes = PracticeUsage()
+        bytes.failed = failed
+        for key in keys {
+            guard let data = cache.object(forKey: key.cacheKey) else { continue }
+            switch key {
+            case .audio: bytes.sounds += data.length
+            case .image: bytes.images += data.length
+            }
+        }
+        for name in ["StudyLexicon", "ReadingLexicon", "WordSources", "MorphyNet", "ExamSenseCounts"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "json"),
+               let count = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                bytes.dictionary += count
+            }
+        }
+        return bytes
+    }
     static let maximumItemBytes = 6 * 1024 * 1024
 
     init(fetch: Fetch? = nil) {
@@ -96,6 +117,8 @@ actor PracticeMedia {
     func reset() {
         generation += 1
         cache.removeAllObjects()
+        keys.removeAll()
+        StudyMeaning.resetTiles()
         for flight in flights.values { flight.cancel() }
         flights.removeAll()
     }
@@ -129,13 +152,19 @@ actor PracticeMedia {
             }
             let control = http.value(forHTTPHeaderField: "Cache-Control")?.lowercased() ?? ""
             if generation == token && !control.contains("no-store") {
+                if keys.count >= 96 { keys = keys.filter { cache.object(forKey: $0.cacheKey) != nil } }
+                keys.insert(item)
                 cache.setObject(data as NSData, forKey: item.cacheKey, cost: data.count)
             }
             return data
         }
         flights[item] = task
         defer { if generation == token { flights[item] = nil } }
-        return try await task.value
+        do { return try await task.value }
+        catch {
+            if generation == token && !Task.isCancelled { failed += 1 }
+            throw error
+        }
     }
 
     func warm(_ items: [PracticeAsset]) async {

@@ -1,0 +1,11 @@
+MorphyNet — English derivations, based on English Wiktionary contributors.
+Khuyagbaatar Batsuren, Gábor Bella and Fausto Giunchiglia, 2021.
+https://aclanthology.org/2021.sigmorphon-1.5/
+https://github.com/kbatsuren/MorphyNet/blob/378144f64df58c78db5245af19d16a511ccecf3a/eng/eng.derivational.v1.tsv
+https://en.wiktionary.org/
+The adapted data in MorphyNet.json is distributed under CC BY-SA 3.0.
+https://creativecommons.org/licenses/by-sa/3.0/
+Changes: selected unambiguous, spelling-preserving derivations for the study vocabulary.
+Joined up to two consecutive source relations and exported as prefix/base/suffix.
+Other data in WordSources.json: ECDICT translations and Princeton WordNet 3.0 usage examples.
+See StudyLexicon-LICENSE.txt for their notices.

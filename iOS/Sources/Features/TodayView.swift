@@ -26,6 +26,11 @@ struct TodayView: View {
                             planBanner(on: context.date)
                         }
                         pendingActions()
+                        PlanSummary(store: store, account: account, date: context.date) { mode in
+                            if let plan = account.plan, account.signedIn {
+                                startAccount(mode, plan: plan)
+                            } else if !account.signedIn, let id = store.begin(mode) { openRound(id) }
+                        }
                         if account.signedIn {
                             if let plan = account.plan, let book = plan.book {
                                 ReviewCalendarCard(account: account, plan: plan, now: context.date) { current in

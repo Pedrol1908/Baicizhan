@@ -140,7 +140,7 @@ struct ContrastPanel: View {
                 .font(.caption.weight(.medium)).foregroundStyle(correct ? theme.correct : theme.incorrect)
             DifferenceWord(word: term, other: other).font(.title2.bold())
                 .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
-            if let phonetic = ipa ?? entry.i { Text(phonetic).font(.footnote).foregroundStyle(.secondary) }
+            if let phonetic = ipa ?? entry.i { StressMark(text: phonetic).font(.footnote).foregroundStyle(.secondary) }
             if let meaning {
                 Text(StudyMeaning.contrast(meaning, against: correct ? pair.otherGloss : pair.meaning))
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
@@ -182,9 +182,10 @@ struct FeedbackActions<Next: View>: View {
     let word: VocabularyWord
     let round: StudyRound
     let prompt: StudyPrompt
+    @Binding var panel: Bool
     @ViewBuilder let next: () -> Next
     @Environment(\.studyAppearance) private var theme
-    @State private var panel = false
+    @AppStorage("study.leftHand") private var leftHand = false
     @State private var expanded = false
 
     private var verdict: String {
@@ -241,23 +242,20 @@ struct FeedbackActions<Next: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.font(.subheadline.weight(.semibold))
             }
-            HStack(spacing: 11) {
+            HStack(spacing: 12) {
+                if leftHand { next() }
                 Button { panel = true } label: {
                     Image(systemName: "book").frame(width: 48, height: 48).contentShape(.circle)
                 }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
                 StarWord(word: word, journal: journal, circular: true)
-                next()
+                if !leftHand { next() }
             }
             .font(.system(size: 20, weight: .medium))
             .foregroundStyle(theme.accent)
         }
-        .sheet(isPresented: $panel) {
-            WordInsightSheet(word: word, store: store, mastery: mastery)
-                .presentationDetents([.fraction(0.74), .large])
-                .presentationDragIndicator(.visible)
-        }
+        .accessibilityAction(named: "展开单词详解") { panel = true }
     }
 
     private func details(_ row: StudyMoment?, mastery: WordMastery?) -> String {

@@ -237,7 +237,7 @@ struct ConfusionView: View {
     }
 }
 
-private struct ConfusionSession: View {
+struct ConfusionSession: View {
     let journal: TrainingJournal
     @Environment(\.studyAppearance) private var theme
     @State private var questions: [ConfusionQuestion]
