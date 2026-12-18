@@ -115,20 +115,43 @@ struct MistakeTipView: View {
     let word: VocabularyWord
     let choice: StudyChoice?
     let pair: Confusion?
-    let audio: Bool
+    let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
+            Button(action: expand) {
+                HStack(spacing: 6) {
+                    Text(pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("展开辨析")
+                    Image(systemName: "chevron.up").font(.caption2.bold())
+                }
+                .font(.caption.bold()).foregroundStyle(theme.accent)
+                .frame(minHeight: 24).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
             if let pair {
-                ContrastPanel(pair: pair, audio: audio, compact: true)
+                MistakeWordGrid(target: word.text, wrong: pair.wrong, meaning: word.studyMeaning,
+                                otherGloss: pair.otherGloss)
             } else if let choice {
                 MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
                                 otherGloss: choice.meaning ?? choice.title)
             } else {
                 term(word.text, gloss: word.studyMeaning, correct: true)
             }
-            MemoryTipView(text: MemoryCue.tip(for: word, against: choice?.word), count: pair?.mistakes, word: word)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(MemoryCue.tip(for: word, against: choice?.word))
+                    .font(.subheadline).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("memory.tip")
+                if let pair, let left = WordInsight.lookup(word.text).p?.first,
+                   let right = WordInsight.lookup(pair.wrong).p?.first {
+                    Divider()
+                    Text(left).foregroundStyle(theme.correct)
+                    Text(right).foregroundStyle(theme.incorrect)
+                }
+            }
+            .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(11)
+            .background(theme.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 14))
         }.padding(.vertical, 6)
     }
 

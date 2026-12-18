@@ -10,6 +10,7 @@ final class ReviewUITests: XCTestCase {
         var imageURL: String? = nil
         var phoneticUS: String? = nil
         var phoneticUK: String? = nil
+        var exampleTranslation: String? = nil
     }
 
     private struct Due: Encodable {
@@ -39,6 +40,98 @@ final class ReviewUITests: XCTestCase {
             _ = keyboard.waitForExistence(timeout: 3)
         }
         field.typeText(text)
+    }
+
+    @MainActor
+    func testCompactAndAccessibilityLayoutsKeepReviewControlsReachable() throws {
+        continueAfterFailure = false
+        let word = Word(text: "adapt", meaning: "适应", example: "People adapt to change.", phoneticUS: "/əˈdæpt/")
+        let fixture = Fixture(words: [word, Word(text: "adopt", meaning: "采用"),
+            Word(text: "forget", meaning: "忘记"), Word(text: "build", meaning: "建造")], progress: [word.id: Due()])
+        for size in ["compact", "large"] {
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages","(zh-Hans)", "-AppleLocale","zh_CN", "-study.appearance","sky",
+                                    "-study.recallDelay","off", "-study.autoNext","NO"]
+            app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+            app.launchEnvironment["PRACTICE_LAYOUT"] = size
+            app.launch()
+            let start = app.buttons["practice.start.review"]
+            XCTAssertTrue(start.waitForExistence(timeout: 12))
+            start.tap()
+            let choices = app.buttons.matching(identifier: "practice.choice")
+            let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+            let wrong = choices.matching(NSPredicate(format: "label == %@", "采用")).firstMatch
+            XCTAssertTrue(wrong.waitForExistence(timeout: 8))
+            XCTAssertEqual(choices.count, 4)
+            XCTAssertLessThanOrEqual(viewport.frame.width, size == "compact" ? 321 : 376)
+            for label in ["提示", "发音"] {
+                let control = app.buttons[label].firstMatch
+                XCTAssertTrue(control.isHittable)
+                XCTAssertLessThanOrEqual(viewport.frame.maxY, control.frame.minY)
+            }
+            if !wrong.isHittable { viewport.swipeUp() }
+            XCTAssertTrue(wrong.isHittable)
+            for option in choices.allElementsBoundByIndex {
+                XCTAssertGreaterThanOrEqual(option.frame.minX, viewport.frame.minX - 1)
+                XCTAssertLessThanOrEqual(option.frame.maxX, viewport.frame.maxX + 1)
+            }
+            capture(app, name: "layout-" + size)
+            wrong.tap()
+            let advance = app.buttons["practice.advance"]
+            XCTAssertTrue(advance.waitForExistence(timeout: 8))
+            let target = app.staticTexts["contrast.target.title"].firstMatch
+            let mistake = app.staticTexts["contrast.wrong.title"].firstMatch
+            XCTAssertTrue(target.exists && mistake.exists)
+            XCTAssertEqual(target.frame.minY, mistake.frame.minY, accuracy: 1)
+            XCTAssertLessThan(viewport.frame.maxY, target.frame.minY)
+            XCTAssertTrue(advance.isHittable)
+            XCTAssertLessThan(target.frame.maxY, advance.frame.minY)
+            capture(app, name: "mistake-" + size)
+            advance.tap()
+            XCTAssertTrue(advance.waitForNonExistence(timeout: 5))
+            let right = choices.matching(NSPredicate(format: "label == %@", "适应")).firstMatch
+            if !right.isHittable { viewport.swipeUp() }
+            right.tap()
+            XCTAssertTrue(advance.waitForExistence(timeout: 8))
+            XCTAssertTrue(advance.isHittable)
+            XCTAssertLessThan(viewport.frame.maxY, advance.frame.minY)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testPairedExamplesAndBackupEntry() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = Fixture(words: [Word(text: "address", meaning: "地址")], progress: [:])
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)", "-AppleLocale","zh_CN"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let training = app.tabBars.buttons["英语训练"]
+        XCTAssertTrue(training.waitForExistence(timeout: 12))
+        training.tap()
+        let entry = app.buttons["training.contexts"]
+        for _ in 0..<5 where !entry.isHittable { app.swipeUp() }
+        XCTAssertTrue(entry.isHittable)
+        entry.tap()
+        let choices = app.buttons.matching(identifier: "contexts.choice")
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(choices.count, 4)
+        choices.firstMatch.tap()
+        let next = app.buttons["contexts.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        capture(app, name: "paired-context")
+        next.tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 6))
+        app.tabBars.buttons["设置"].tap()
+        let backup = app.buttons["settings.backup"].firstMatch
+        for _ in 0..<4 where !backup.isHittable { app.swipeUp() }
+        XCTAssertTrue(backup.isHittable)
+        backup.tap()
+        XCTAssertTrue(app.buttons["backup.json"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["backup.csv"].isHittable)
+        XCTAssertTrue(app.buttons["backup.import"].isHittable)
+        capture(app, name: "backup")
     }
 
     @MainActor
@@ -83,6 +176,14 @@ final class ReviewUITests: XCTestCase {
         dashboard.tap()
         XCTAssertTrue(app.navigationBars["学习数据中心"].waitForExistence(timeout: 6))
         capture(app, name: "data-center")
+        let analysis = app.buttons["analysis.open"].firstMatch
+        XCTAssertTrue(analysis.waitForExistence(timeout: 6))
+        analysis.tap()
+        let word = app.buttons["analysis.word"].firstMatch
+        XCTAssertTrue(word.waitForExistence(timeout: 8))
+        word.tap()
+        XCTAssertTrue(app.staticTexts["analysis.now"].firstMatch.waitForExistence(timeout: 6))
+        capture(app, name: "ability-detail")
     }
 
     @MainActor
@@ -884,7 +985,7 @@ final class ReviewUITests: XCTestCase {
     @MainActor
     func testThemeSelectionPersistsAndStylesHomeAndPractice() throws {
         continueAfterFailure = false
-        let drift = Word(text: "drift", meaning: "漂移", example: "Clouds drift across the sky.")
+        let drift = Word(text: "drift", meaning: "漂移", example: "Clouds drift across the sky.", exampleTranslation: "云在天空中漂移。")
         let gather = Word(text: "gather", meaning: "收集", example: "We gather shells.")
         let fold = Word(text: "fold", meaning: "折叠", example: "Fold the paper.")
         let borrow = Word(text: "borrow", meaning: "借入", example: "Can I borrow a pen?")
@@ -938,6 +1039,7 @@ final class ReviewUITests: XCTestCase {
             } else {
                 choices.matching(NSPredicate(format: "label == %@", "漂移")).firstMatch.tap()
                 XCTAssertTrue(app.staticTexts["answer.insight"].waitForExistence(timeout: 6))
+                XCTAssertTrue(app.staticTexts["example.translation"].firstMatch.waitForExistence(timeout: 6))
                 capture(app, name: "sentence-correct-ivory")
             }
             app.buttons["返回今天"].tap()

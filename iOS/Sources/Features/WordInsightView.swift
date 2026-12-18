@@ -4,6 +4,7 @@ import FoundationModels
 struct DifferenceWord: View {
     let word: String
     let other: String?
+    var highlight: Color? = nil
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
@@ -12,8 +13,8 @@ struct DifferenceWord: View {
         for (index, letter) in word.enumerated() {
             var part = AttributedString(String(letter))
             if changed.contains(index) {
-                part.foregroundColor = theme.emphasis
-                part.backgroundColor = theme.accent.opacity(0.10)
+                part.foregroundColor = highlight ?? theme.emphasis
+                part.backgroundColor = (highlight ?? theme.accent).opacity(0.12)
                 part.inlinePresentationIntent = .stronglyEmphasized
             }
             line.append(part)
@@ -99,7 +100,7 @@ struct WordInsightSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
                             StudyHeadword(word: word, enabled: store.state.allowsReplay).font(.largeTitle.bold())
-                            if let ipa = word.phoneticUS ?? entry.i { Text(ipa).foregroundStyle(.secondary) }
+                            if let ipa = word.phoneticUS ?? entry.i { StressMark(text: ipa).foregroundStyle(.secondary) }
                             Text(word.studyMeaning).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
@@ -131,13 +132,23 @@ struct WordInsightSheet: View {
                 } header: { Text("我的助记") }
                 if let sentence = word.example, !sentence.isEmpty {
                     Section("词卡例句") {
-                        ReadAlong(sentence: sentence, playable: store.state.allowsReplay)
-                        if let zh = word.exampleTranslation { Text(zh).foregroundStyle(.secondary) }
+                        ExampleText(sentence: sentence, word: word, revealed: true,
+                                    interactive: true, playable: store.state.allowsReplay)
                         Button("查看语法拆解", systemImage: "text.magnifyingglass") { grammar = true }
                             .accessibilityIdentifier("word.grammar")
                         if store.state.allowsReplay {
                             SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
                                 .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                Section("本机学习") {
+                    NavigationLink("记忆预测与五项能力") {
+                        SingleWordAnalysis(word: word, journal: journal)
+                    }.accessibilityIdentifier("word.analysis")
+                    if ContextSense.byWord[word.key] != nil {
+                        NavigationLink("多语境辨义") {
+                            ContextPairs(journal: journal, preferred: [word.key], only: word.key)
                         }
                     }
                 }

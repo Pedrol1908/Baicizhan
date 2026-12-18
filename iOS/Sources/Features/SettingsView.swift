@@ -60,6 +60,11 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink {
+                        BackupCenter(journal: store.training)
+                    } label: {
+                        Label("学习数据导出与备份", systemImage: "externaldrive.badge.icloud")
+                    }.accessibilityIdentifier("settings.backup")
+                    NavigationLink {
                         StudyReminderView()
                     } label: {
                         Label("每日学习提醒", systemImage: "bell")

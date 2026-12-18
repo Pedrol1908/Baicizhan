@@ -13,7 +13,7 @@ enum DrillFocus: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var hint: String {
         switch self {
-        case .hesitate: "无提示、答对但首答超过 5 秒"
+        case .hesitate: "独立首答超过同题型个人阈值，样本不足时使用 5 秒"
         case .guess: "主动标记为蒙对的词"
         case .evening: "今天答错、犹豫或标记蒙对的词"
         case .risk: "最近 3 次首答中至少 2 次未独立答对或犹豫"

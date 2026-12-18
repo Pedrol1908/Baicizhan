@@ -33,6 +33,19 @@ struct VocabularyPracticeApp: App {
     }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+private struct TestPracticeViewport: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        let fixture = reviewUIFixture != nil ? ProcessInfo.processInfo.environment["PRACTICE_LAYOUT"] : nil
+        switch fixture {
+        case "compact": content.frame(width: 320, height: 530).clipped()
+        case "large": content.dynamicTypeSize(.accessibility1).frame(width: 375, height: 615).clipped()
+        default: content
+        }
+    }
+}
+#endif
+
 extension EnvironmentValues {
     @Entry var practicePresented = false
 }
@@ -140,6 +153,9 @@ private struct AccountTabs: View {
             PracticeView(store: store, account: account, roundID: item.id) { next in
                 presentation = RoundPresentation(id: next)
             }
+            #if DEBUG && targetEnvironment(simulator)
+            .modifier(TestPracticeViewport())
+            #endif
         }
         .environment(\.studyAppearance, appearance)
         .alert("操作未完成", isPresented: Binding(

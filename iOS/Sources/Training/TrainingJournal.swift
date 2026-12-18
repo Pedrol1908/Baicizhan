@@ -71,6 +71,8 @@ struct TrainingRecords: Codable, Sendable {
     var bookSamples: [BookSample]?
     var lastSync: Date?
     var senseScores: [String: ContextScore]?
+    var spellings: [SpellingSample]?
+    var contextPractice: [String: SkillCount]?
 
     mutating func register(_ word: VocabularyWord, choice: StudyChoice, english: Bool, kind: QuestionKind? = nil) {
         guard word.key != choice.word, !choice.word.isEmpty else { return }
@@ -134,6 +136,40 @@ final class TrainingJournal {
         catch { readable = false; self.error = "本机训练记录暂时无法读取，原文件已保留。" }
     }
 
+    var backupScope: String {
+        let folder = file.deletingLastPathComponent()
+        let namespace = folder.deletingLastPathComponent().lastPathComponent == "Accounts"
+            ? "account/" + folder.lastPathComponent : "guest"
+        return StudyArchive.fingerprint(Data(namespace.utf8))
+    }
+
+    func restore(_ backup: StudyArchive) throws {
+        guard readable else { throw StudyArchive.Issue.unreadable }
+        guard backup.profile == backupScope else { throw StudyArchive.Issue.mismatch }
+        var restored = StudyArchive.snapshot(backup.records)
+        restored.lastSync = records.lastSync
+        restored.bookSamples = records.bookSamples
+        if let partial = records.insights?.partial, !partial.isEmpty {
+            if restored.insights == nil { restored.insights = StudyInsights() }
+            restored.insights?.partial = partial
+        }
+        PracticeWrites.flush()
+        // Keep one protected rollback copy before replacing the journal.
+        let undo = file.appendingPathExtension("previous")
+        try PracticeWrites.save(records, to: undo, background: false) {}
+        try PracticeWrites.save(restored, to: file, background: false) {}
+        records = restored
+    }
+
+    func undoRestore() throws {
+        guard readable else { throw StudyArchive.Issue.unreadable }
+        PracticeWrites.flush()
+        let previous = try JSONDecoder().decode(TrainingRecords.self,
+            from: Data(contentsOf: file.appendingPathExtension("previous")))
+        try PracticeWrites.save(previous, to: file, background: false) {}
+        records = previous
+    }
+
     func update(backgroundSave: Bool = false, _ edit: (inout TrainingRecords) -> Void) {
         guard readable else { return }
         var copy = records
@@ -147,7 +183,7 @@ final class TrainingJournal {
     }
 
     func log(_ category: String, correct: Int = 0, count: Int = 0, article: String? = nil, pair: String? = nil,
-             sense: String? = nil) {
+             sense: String? = nil, context: String? = nil) {
         let day = ReadingLibrary.day()
         update { log in
             var daily = log.days[day] ?? TrainingRecords.Daily()
@@ -156,6 +192,10 @@ final class TrainingJournal {
             daily.categories[category, default: 0] += 1
             log.days[day] = daily
             if let article { log.finished[article] = day }
+            if let context {
+                if log.contextPractice == nil { log.contextPractice = [:] }
+                log.contextPractice?[context, default: SkillCount()].add(correct == 1)
+            }
             if let sense {
                 var score = log.senseScores?[sense] ?? ContextScore()
                 score.attempts += 1

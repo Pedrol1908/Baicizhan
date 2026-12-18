@@ -19,20 +19,25 @@ enum StudyMeaning {
 
     /// Compare whole senses, not the joined label. A part of speech, subject
     /// tag or qualifier must not turn a repeated translation into a new choice.
+    static func literalSenses(_ text: String) -> Set<String> {
+        var keys = Set<String>()
+        let source = text.replacingOccurrences(of: "．", with: ".")
+            .replacingOccurrences(of: #"【[^】]*】|\[[^\]]*\]|\([^()]*\)|（[^（）]*）"#,
+                                  with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)(?<![a-z])(?:adj|adv|prep|conj|pron|art|num|aux|det|int|vt|vi|[nvar])\.\s*"#,
+                                  with: ";", options: .regularExpression)
+        for part in source.components(separatedBy: CharacterSet(charactersIn: "；;，,、。/\n\r|")) {
+            let key = VocabularyWord.normalized(part).filter { !$0.isWhitespace && !$0.isPunctuation }
+            if !key.isEmpty { keys.insert(key) }
+        }
+        return keys
+    }
+
     static func senseKeys(_ text: String) -> Set<String> {
         var keys = Set<String>()
-        for part in text.components(separatedBy: CharacterSet(charactersIn: "；;，,、。/\n\r")) {
-            var gloss = VocabularyWord.normalized(part)
-            guard !gloss.isEmpty else { continue }
-            if gloss.contains(".") || gloss.contains("【") || gloss.contains("[") || gloss.contains("(") || gloss.contains("（") {
-                gloss = gloss.replacingOccurrences(
-                    of: #"【[^】]*】|\[[^\]]*\]|\([^()]*\)|（[^（）]*）"#, with: "", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespaces)
-                    .replacingOccurrences(of: #"^(?:(?:adj|adv|prep|conj|pron|art|num|aux|det|int|vt|vi|[nvar])\.\s*)+"#,
-                                          with: "", options: .regularExpression)
-            }
-            let key = gloss.filter { !$0.isWhitespace && !$0.isPunctuation }
-            guard !key.isEmpty else { continue }
+        for gloss in literalSenses(text) {
+            // Keep polarity, direction and degree. No fuzzy substring matches.
+            let key = gloss.hasSuffix("的") && gloss.count >= 3 ? String(gloss.dropLast()) : gloss
             // Only collapse high-confidence equivalents for option selection.
             switch key {
             case "描绘", "描写", "描述", "刻画", "描摹": keys.insert("描写")
@@ -41,6 +46,31 @@ enum StudyMeaning {
             case "购买", "买", "购入": keys.insert("购买")
             case "开始", "开端": keys.insert("开始")
             case "结束", "终止": keys.insert("结束")
+            case "增加", "增多", "增添": keys.insert("增加")
+            case "减少", "减小", "减低", "降低": keys.insert("减少")
+            case "显著", "显着", "明显": keys.insert("明显")
+            case "重要", "要紧", "至关重要": keys.insert("重要")
+            case "巨额", "巨大", "庞大": keys.insert("巨大")
+            case "提供", "供给", "供应": keys.insert("提供")
+            case "维持", "保持": keys.insert("维持")
+            case "援助", "帮助", "协助", "帮忙": keys.insert("帮助")
+            case "需求", "需要": keys.insert("需要")
+            case "防止", "预防": keys.insert("预防")
+            case "阻止", "阻拦", "制止": keys.insert("阻止")
+            case "影响", "对产生影响", "对有影响": keys.insert("影响")
+            case "迅速", "快速", "飞快": keys.insert("快速")
+            case "准确", "精确": keys.insert("准确")
+            case "适应", "适应于": keys.insert("适应")
+            case "挑选", "选择", "选取": keys.insert("选择")
+            case "获得", "取得", "得到", "获取": keys.insert("获得")
+            case "完成", "达成": keys.insert("完成")
+            case "改进", "改善", "改良": keys.insert("改善")
+            case "拒绝", "回绝", "谢绝": keys.insert("拒绝")
+            case "保护", "防护": keys.insert("保护")
+            case "考虑", "思考", "思索": keys.insert("思考")
+            case "建立", "创立", "创建": keys.insert("建立")
+            case "发现", "发觉", "察觉": keys.insert("发现")
+            case "购买者", "买方", "买主": keys.insert("买方")
             default: keys.insert(key)
             }
         }

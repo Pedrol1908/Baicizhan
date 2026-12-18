@@ -53,15 +53,14 @@ struct StressMark: View {
     @Environment(\.studyAppearance) private var theme
     var body: some View {
         var value = AttributedString()
-        var after = false
-        for symbol in text {
+        let levels = IPAStress.levels(text)
+        for (index, symbol) in text.enumerated() {
             var part = AttributedString(String(symbol))
-            if symbol == "ˈ" || after {
-                part.foregroundColor = theme.accent
-                part.inlinePresentationIntent = .stronglyEmphasized
+            if levels[index] != 0 {
+                part.foregroundColor = theme.accent.opacity(levels[index] == 2 ? 1 : 0.74)
+                if levels[index] == 2 { part.inlinePresentationIntent = .stronglyEmphasized }
             }
             value.append(part)
-            after = symbol == "ˈ"
         }
         return Text(value)
     }
@@ -154,10 +153,12 @@ struct ShakeTile: GeometryEffect {
 struct ReadAlong: View {
     let sentence: String
     let playable: Bool
+    var focus: String? = nil
+    @Environment(\.studyAppearance) private var theme
     @State private var term: String?
     @State private var system = false
     var body: some View {
-        Text(Self.links(sentence))
+        Text(ExampleText.style(Self.links(sentence), text: sentence, focus: focus, tint: theme.emphasis))
             .tint(.primary)
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "studyword" else { return .discarded }

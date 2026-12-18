@@ -11,7 +11,7 @@ permissions:
 jobs:
   ipa:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 80
     defaults:
       run:
         working-directory: iOS
@@ -78,7 +78,7 @@ jobs:
                   filename = obj.get("exportedFileName")
                   if filename:
                       for value in obj.values():
-                          match = re.search(r"preview-(comparison-details|full-gloss|today-summary|data-center|targeted-menu|reverse-answer|auto-turn|ivory-carton|ivory-contrast|ivory-retry|appearance-sheet|sentence-correct-ivory|sentence-correct|full-week|corrected|sense-choices|letter-contrast|overflow-top|overflow-bottom|context-question|context-solution|review-before|cue-expanded|experience-settings|review-footer-scrolled|review-footer|insight-terms|insight-branches|insight-main|insight-detail|insight-grammar|insight-report|insight-delay|insight-focus|cue-learning|cue-review|cue-book|cue-drill|training-home|training-reader|training-quiz|training-tools|training-speaking|distractor-settings|backlog-home|backlog-calendar|backlog-due|quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          match = re.search(r"preview-(layout-compact|layout-large|mistake-compact|mistake-large|paired-context|backup|ability-detail|comparison-details|full-gloss|today-summary|data-center|targeted-menu|reverse-answer|auto-turn|ivory-carton|ivory-contrast|ivory-retry|appearance-sheet|sentence-correct-ivory|sentence-correct|full-week|corrected|sense-choices|letter-contrast|overflow-top|overflow-bottom|context-question|context-solution|review-before|cue-expanded|experience-settings|review-footer-scrolled|review-footer|insight-terms|insight-branches|insight-main|insight-detail|insight-grammar|insight-report|insight-delay|insight-focus|cue-learning|cue-review|cue-book|cue-drill|training-home|training-reader|training-quiz|training-tools|training-speaking|distractor-settings|backlog-home|backlog-calendar|backlog-due|quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
                           if match:
                               shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
                               break
@@ -128,6 +128,8 @@ jobs:
           test -s "$APP/MorphyNet.json"
           test -s "$APP/MorphyNet-LICENSE.txt"
           test -f "$APP/ContextSenses.json"
+          test -s "$APP/ContextPairs.json"
+          test -s "$APP/FSRS-LICENSE.txt"
           test -f "$APP/StudyLexicon-LICENSE.txt"
           mkdir -p Payload
           cp -R "$APP" Payload/

@@ -52,12 +52,14 @@ struct StudyMoment: Codable, Sendable {
     var mode: StudyMode?
     var reason: String?
 
-    var hesitant: Bool { first && correct && !hinted && (ms ?? 0) > 5000 }
+    var questionKind: QuestionKind?
+    var cutoffMS: Int?
+    var hesitant: Bool { independent && (ms ?? 0) > (cutoffMS ?? 5000) }
     var independent: Bool { first && correct && !hinted && !guessed }
     var speed: String? {
         guard let ms else { return nil }
         if !correct || hinted || guessed { return "作答耗时" }
-        return ms <= 2000 ? "反应较快" : (ms <= 5000 ? "正常作答" : "可能犹豫")
+        return ms <= 2000 ? "反应较快" : (hesitant ? "可能犹豫" : "正常作答")
     }
 }
 
@@ -121,6 +123,19 @@ struct StudyInsights: Codable, Sendable {
     var cards: [String: PersonalCard] = [:]
     var rounds: [UUID: [StudyMoment]] = [:]
     var partial: [UUID: Int] = [:]
+    var pace: [String: [Int]]?
+
+    private mutating func updatePace(_ row: StudyMoment, remove: Bool = false) {
+        guard let ms = row.ms, (250...30_000).contains(ms), let kind = row.questionKind, row.first, row.correct, !row.hinted else { return }
+        var values = pace?[kind.rawValue] ?? []
+        if remove {
+            if let index = values.lastIndex(of: ms) { values.remove(at: index) }
+        } else {
+            values.append(ms)
+        }
+        if pace == nil { pace = [:] }
+        pace?[kind.rawValue] = Array(values.suffix(60))
+    }
 
     mutating func edit(_ word: VocabularyWord, note: String? = nil, star: Bool? = nil) {
         var card = cards[word.key] ?? PersonalCard(word: word)
@@ -129,7 +144,7 @@ struct StudyInsights: Codable, Sendable {
         cards[word.key] = card.note.isEmpty && !card.saved ? nil : card
     }
 
-    mutating func record(before: StudyRound, after: StudyRound, word: VocabularyWord, elapsed: Int?) {
+    mutating func record(before: StudyRound, after: StudyRound, word: VocabularyWord, elapsed: Int?, voice: Bool = true) {
         guard before.mode != .spelling, before.feedback == nil, let prompt = before.current,
               before.id == after.id, after.current?.id == prompt.id, let result = after.feedback else { return }
         let first = !prompt.isRetry && before.needsCorrection != true
@@ -139,19 +154,29 @@ struct StudyInsights: Codable, Sendable {
             let ms = min(3_600_000, carry + min(elapsed, 3_600_000))
             timing = ms > 0 ? ms : nil
         }
-        let moment = StudyMoment(promptID: prompt.id, wordID: word.id, wordKey: word.key, when: .now,
+        var moment = StudyMoment(promptID: prompt.id, wordID: word.id, wordKey: word.key, when: .now,
                                  correct: result.correct, hinted: result.usedHint == true, first: first,
                                  mistaken: after.mistakenChoice?.word, ms: timing,
                                  correction: before.needsCorrection == true,
                                  activeMS: elapsed.flatMap { $0 + carry > 0 ? min(3_600_000, $0 + carry) : nil },
                                  mode: before.mode,
                                  reason: result.correct ? nil : MissReason.classify(word, picked: after.mistakenChoice, kind: prompt.kind))
+        switch prompt.kind {
+        case .audioWord where !voice: moment.questionKind = .pictureWord
+        case .listening where !voice: moment.questionKind = .meaning
+        case .sentence where word.example?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false:
+            moment.questionKind = .meaning
+        default: moment.questionKind = prompt.kind
+        }
+        if timing != nil { moment.cutoffMS = RecallPace.cutoff(pace?[(moment.questionKind ?? prompt.kind).rawValue] ?? []) }
+        updatePace(moment)
         rounds[before.id, default: []].append(moment)
     }
 
     mutating func toggleGuess(round: UUID, prompt: UUID) {
         guard var rows = rounds[round], let last = rows.last, last.promptID == prompt,
               last.correct else { return }
+        updatePace(last, remove: !last.guessed)
         rows[rows.count - 1].guessed.toggle()
         rounds[round] = rows
     }

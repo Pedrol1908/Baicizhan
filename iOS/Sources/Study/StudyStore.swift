@@ -83,6 +83,13 @@ final class StudyStore {
               round.current?.id == prompt.id, round.feedback != nil,
               let word = state.word(withID: prompt.wordID, in: roundID) else { return }
         if prompt.kind == .spelling {
+            if !prompt.isRetry, before.needsCorrection != true, let answer = round.feedback {
+                training.update(backgroundSave: backgroundSave) { data in
+                    if data.spellings == nil { data.spellings = [] }
+                    data.spellings?.append(SpellingSample(wordID: word.id, key: word.key, when: .now,
+                        independent: answer.correct && answer.usedHint != true, promptID: prompt.id))
+                }
+            }
             if round.feedback?.correct == false, let slip = MissReason.letters(word.text, typed: value) {
                 training.update(backgroundSave: backgroundSave) { data in
                     if data.spellingSlips == nil { data.spellingSlips = [:] }
@@ -96,7 +103,7 @@ final class StudyStore {
                 data.register(word, choice: picked, english: prompt.kind.selectsEnglish, kind: prompt.kind)
             }
             if data.insights == nil { data.insights = StudyInsights() }
-            data.insights?.record(before: before, after: round, word: word, elapsed: responseMS)
+            data.insights?.record(before: before, after: round, word: word, elapsed: responseMS, voice: state.hasPracticeVoice)
         }
     }
 

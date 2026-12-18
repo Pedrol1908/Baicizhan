@@ -95,6 +95,9 @@ struct TrainingHome: View {
                         entry("熟词僻义", "text.magnifyingglass", "语境辨义 · 错题重练", "context") {
                             ContextPractice(journal: journal)
                         }
+                        entry("多语境记忆", "rectangle.on.rectangle", "同一个词 · 两种用法", "contexts") {
+                            ContextPairs(journal: journal, preferred: Set(practiceWords.map(\.key)))
+                        }
                         entry("专项强化", "scope", "犹豫 · 听辨 · 回忆", "targeted") {
                             TargetedPractice(words: practiceWords, journal: journal, audio: store.state.allowsReplay)
                         }

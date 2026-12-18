@@ -44,7 +44,6 @@ struct TodayView: View {
                         } else {
                             guestCalendar(on: context.date)
                         }
-                        shortcuts
                         if account.signedIn, let plan = account.plan, plan.book != nil {
                             supplementary(plan, now: context.date)
                         }
@@ -96,6 +95,13 @@ struct TodayView: View {
                 Text("今天").font(.largeTitle.bold())
             }
             Spacer()
+            GlassEffectContainer(spacing: 7) {
+                HStack(spacing: 8) {
+                    shortcuts
+                }
+                .font(.body.weight(.medium))
+                .buttonStyle(.plain)
+            }
             Button { lookup = true } label: {
                 Image(systemName: "magnifyingglass").font(.title3.weight(.medium))
                     .frame(width: 44, height: 44).contentShape(.circle)
@@ -236,21 +242,19 @@ struct TodayView: View {
         }
     }
 
-    private var shortcuts: some View {
-        HStack(spacing: 12) {
-            Button { quick = true } label: {
-                Label("刷词模式", systemImage: "bolt.fill").frame(maxWidth: .infinity, minHeight: 44)
-            }.accessibilityIdentifier("tools.quick")
-            Divider().frame(height: 17)
-            Button {
-                if let id = store.begin(.spelling) { openRound(id) }
-            } label: {
-                Label("拼写练习", systemImage: "textformat").frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .accessibilityIdentifier("practice.start.spelling")
-            .disabled(store.state.words.isEmpty)
+    @ViewBuilder private var shortcuts: some View {
+        Button { quick = true } label: {
+            Image(systemName: "bolt.fill").frame(width: 44, height: 44).contentShape(.circle)
+        }.glassEffect(.regular.interactive(), in: Circle())
+            .accessibilityLabel("刷词模式").accessibilityIdentifier("tools.quick")
+        Button {
+            if let id = store.begin(.spelling) { openRound(id) }
+        } label: {
+            Image(systemName: "textformat").frame(width: 44, height: 44).contentShape(.circle)
         }
-        .font(.subheadline.weight(.semibold))
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel("拼写练习").accessibilityIdentifier("practice.start.spelling")
+        .disabled(store.state.words.isEmpty)
     }
 
     private func supplementary(_ plan: AccountPlan, now: Date) -> some View {
@@ -267,13 +271,6 @@ struct TodayView: View {
                         Image(systemName: "chevron.right").font(.caption)
                     }
                 }.accessibilityIdentifier("memory.extra")
-            }
-            NavigationLink { ListeningLibrary(account: account) } label: {
-                HStack {
-                    Label("四六级听力", systemImage: "headphones")
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption)
-                }
             }
             Button { planDetails = true } label: {
                 HStack {

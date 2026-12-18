@@ -64,8 +64,8 @@ struct MistakeWordGrid: View {
                 heading(correct: false)
             }
             GridRow(alignment: .firstTextBaseline) {
-                spelling(target, against: wrong)
-                spelling(wrong, against: target)
+                spelling(target, against: wrong, color: theme.correct)
+                spelling(wrong, against: target, color: theme.incorrect)
             }
             GridRow(alignment: .top) {
                 gloss(meaning, against: otherGloss, correct: true)
@@ -88,9 +88,9 @@ struct MistakeWordGrid: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func spelling(_ term: String, against other: String) -> some View {
-        DifferenceWord(word: term, other: other)
-            .font(.system(size: 21, weight: .bold))
+    private func spelling(_ term: String, against other: String, color: Color) -> some View {
+        DifferenceWord(word: term, other: other, highlight: color)
+            .font(.title3.bold())
             .foregroundStyle(theme.ink)
             .minimumScaleFactor(0.72)
             .fixedSize(horizontal: false, vertical: true)
@@ -249,7 +249,12 @@ struct FeedbackActions<Next: View>: View {
                 }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
-                StarWord(word: word, journal: journal, circular: true)
+                if round.showMistakeTip, store.state.allowsReplay, let choice = round.mistakenChoice,
+                   let pair = journal.records.pairs[Confusion.key(word, choice)] {
+                    PairPlayback(pair: pair, compact: true).fixedSize()
+                } else {
+                    StarWord(word: word, journal: journal, circular: true)
+                }
                 if !leftHand { next() }
             }
             .font(.system(size: 20, weight: .medium))
@@ -262,6 +267,9 @@ struct FeedbackActions<Next: View>: View {
         var parts: [String] = []
         if let row, let ms = row.ms {
             parts.append((row.speed ?? "") + " " + String(format: "%.1f 秒", Double(ms) / 1000))
+        }
+        if let threshold = row?.cutoffMS {
+            parts.append(String(format: "本题犹豫阈值 %.1f 秒", Double(threshold) / 1000))
         }
         if let mastery { parts.append(mastery.level + " · 上次学习 " + mastery.previous + "（" + mastery.source + "）") }
         if let previous = store.training.insights.previousMistake(word: word.key, excluding: prompt.id),
@@ -310,7 +318,7 @@ struct ReportCard: View {
                             let duration = moment.ms.map { String(format: "%.1f 秒", Double($0) / 1000) } ?? "未计时"
                             LabeledContent(moment.wordKey, value: (moment.correct ? "答对 · " : "答错 · ") + duration)
                         }
-                        Text("各阶段仅取第一次作答。独立答对要求该词各阶段首答均正确，且未用提示或标记蒙对。仅对可直接选择的题计时，排除例句、拼写、收起选项、后台和语音时间。2 秒内为较快，超过 5 秒仅提示可能犹豫。")
+                        Text("各阶段仅取第一次作答。独立答对要求该词各阶段首答均正确，且未用提示或标记蒙对。仅对可直接选择的题计时，排除例句、拼写、收起选项、后台和语音时间。2 秒内为较快。同题型累计 12 次有效独立首答后，按近 60 次的中位数和波动估算犹豫阈值，此前为 5 秒。")
                             .foregroundStyle(.secondary)
                     }.font(.footnote)
                 }.font(.subheadline)

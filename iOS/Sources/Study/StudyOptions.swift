@@ -124,7 +124,7 @@ struct StudyOptionPlanner {
             choice = StudyChoice(card, english: english)
             keys = choice.keys
             rotation = choice.rotationKeys
-            senses = StudyMeaning.senseKeys(english ? (choice.meaning ?? "") : choice.title)
+            senses = StudyMeaning.senseKeys(card.meaning).union(StudyMeaning.senseKeys(card.studyMeaning))
         }
     }
 
@@ -171,7 +171,7 @@ struct StudyOptionPlanner {
                        preferred: [VocabularyWord]) -> [StudyChoice] {
         let answer = StudyChoice(target, english: english)
         let answerKeys = answer.keys
-        let answerSenses = StudyMeaning.senseKeys(english ? target.meaning : answer.title)
+        let answerSenses = StudyMeaning.senseKeys(target.meaning).union(StudyMeaning.senseKeys(target.studyMeaning))
         let profile = profiles[target.id]
         let priority = profile?.priority(for: answer)
         var ranked: [(item: Candidate, rank: OptionHistory.Rank)] = []

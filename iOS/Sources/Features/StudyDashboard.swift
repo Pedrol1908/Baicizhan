@@ -7,6 +7,8 @@ struct PlanSummary: View {
     let date: Date
     let resume: (StudyMode) -> Void
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @AppStorage("study.choiceMotion") private var motion = true
     @Environment(\.studyAppearance) private var theme
 
     private var current: AccountPlan? {
@@ -49,17 +51,23 @@ struct PlanSummary: View {
     var body: some View {
         let counts = remaining
         VStack(alignment: .leading, spacing: 8) {
-            Button { expanded.toggle() } label: {
+            Button {
+                withAnimation(reduced || !motion ? nil : .snappy(duration: 0.23)) { expanded.toggle() }
+            } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chart.bar.xaxis")
                     Text(counts.map { "待完成  \($0.learn + $0.review) 词" } ?? "计划待核对")
                         .fontWeight(.semibold)
                     Spacer()
-                    Text("学习概览").font(.subheadline)
+                    if let saved = resumable {
+                        Text("继续" + saved.mode.title).font(.subheadline)
+                    } else {
+                        Text(expanded ? "收起" : "详情").font(.subheadline)
+                    }
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.bold())
                 }.frame(minHeight: 36).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityIdentifier("today.summary")
-            if let saved = resumable {
+            if expanded, let saved = resumable {
                 Button {
                     resume(saved.mode)
                 } label: {
@@ -129,6 +137,13 @@ struct StudyDashboard: View {
         let records = store.training.records
         let rows = history.days.filter { calendar.isDate($0.id, equalTo: month, toGranularity: .month) }
         List {
+            Section {
+                NavigationLink {
+                    LearningAnalysis(journal: store.training)
+                } label: {
+                    Label("记忆预测与五项能力", systemImage: "brain.head.profile")
+                }.accessibilityIdentifier("analysis.open")
+            }
             Section("最近 7 天 · 本机") {
                 HStack(alignment: .top, spacing: 12) {
                     metric("不同单词", "\(history.week.words)")

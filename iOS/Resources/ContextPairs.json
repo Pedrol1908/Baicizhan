@@ -1,0 +1,258 @@
+{
+  "address": {
+    "en": "Write your address on the parcel.",
+    "zh": "请把地址写在包裹上。"
+  },
+  "subject": {
+    "en": "Physics is my favorite subject.",
+    "zh": "物理是我最喜欢的科目。"
+  },
+  "account": {
+    "en": "I opened a savings account yesterday.",
+    "zh": "我昨天开了一个储蓄账户。"
+  },
+  "decline": {
+    "en": "Sales usually decline in winter.",
+    "zh": "销售额在冬天通常会下降。"
+  },
+  "issue": {
+    "en": "The main issue is a lack of space.",
+    "zh": "主要问题是空间不足。"
+  },
+  "charge": {
+    "en": "Does the museum charge for admission?",
+    "zh": "这家博物馆入场收费吗？"
+  },
+  "fine": {
+    "en": "A short walk would be fine.",
+    "zh": "散一会儿步就挺好的。"
+  },
+  "book": {
+    "en": "I borrowed a book about whales.",
+    "zh": "我借了一本关于鲸的书。"
+  },
+  "present": {
+    "en": "I wrapped a birthday present for my sister.",
+    "zh": "我给妹妹包了一份生日礼物。"
+  },
+  "plant": {
+    "en": "This plant needs very little water.",
+    "zh": "这种植物需要的水很少。"
+  },
+  "capital": {
+    "en": "Oslo is the capital of Norway.",
+    "zh": "奥斯陆是挪威的首都。"
+  },
+  "interest": {
+    "en": "She took an interest in robotics.",
+    "zh": "她对机器人技术产生了兴趣。"
+  },
+  "spring": {
+    "en": "We visit the lake every spring.",
+    "zh": "我们每年春天都去湖边。"
+  },
+  "novel": {
+    "en": "He finished his first novel in June.",
+    "zh": "他在六月写完了第一部小说。"
+  },
+  "mean": {
+    "en": "What does this sign mean?",
+    "zh": "这个标志的意思是什么？"
+  },
+  "bear": {
+    "en": "A bear crossed the trail at dawn.",
+    "zh": "黎明时一只熊穿过小径。"
+  },
+  "draw": {
+    "en": "The children like to draw after lunch.",
+    "zh": "孩子们午饭后喜欢画画。"
+  },
+  "run": {
+    "en": "I run along the river before breakfast.",
+    "zh": "早饭前我沿河跑步。"
+  },
+  "match": {
+    "en": "The match ended in a draw.",
+    "zh": "比赛以平局结束。"
+  },
+  "sound": {
+    "en": "I heard the sound of rain.",
+    "zh": "我听见了下雨的声音。"
+  },
+  "scale": {
+    "en": "We underestimated the scale of the project.",
+    "zh": "我们低估了项目的规模。"
+  },
+  "minute": {
+    "en": "The train leaves in one minute.",
+    "zh": "火车一分钟后发车。"
+  },
+  "figure": {
+    "en": "Check the final figure in the table.",
+    "zh": "核对一下表格里最后一个数字。"
+  },
+  "critical": {
+    "en": "The editor was critical of my draft.",
+    "zh": "编辑对我的初稿持批评的态度。"
+  },
+  "deliver": {
+    "en": "Can you deliver these boxes by noon?",
+    "zh": "你能在中午前把这些箱子递送到吗？"
+  },
+  "observe": {
+    "en": "Use this lens to observe the moon.",
+    "zh": "用这个镜头观察月球。"
+  },
+  "suit": {
+    "en": "He wore a grey suit to work.",
+    "zh": "他穿着一套灰色西装去上班。"
+  },
+  "cover": {
+    "en": "Thick clouds cover the hills.",
+    "zh": "厚厚的云层覆盖着群山。"
+  },
+  "train": {
+    "en": "We took the night train to Paris.",
+    "zh": "我们乘夜班火车去巴黎。"
+  },
+  "room": {
+    "en": "Our hotel room faces the park.",
+    "zh": "我们的酒店房间朝向公园。"
+  },
+  "store": {
+    "en": "The corner store sells fresh fruit.",
+    "zh": "街角的商店卖新鲜水果。"
+  },
+  "point": {
+    "en": "Mark a point on the line.",
+    "zh": "在这条线上标出一个点。"
+  },
+  "check": {
+    "en": "Please check the brakes before you ride.",
+    "zh": "骑车前请检查车闸。"
+  },
+  "wear": {
+    "en": "Climbers wear helmets for safety.",
+    "zh": "登山者为安全起见会戴头盔。"
+  },
+  "fail": {
+    "en": "Even a careful plan can fail.",
+    "zh": "即使周密的计划也可能失败。"
+  },
+  "stand": {
+    "en": "Can you stand on one leg?",
+    "zh": "你能单腿站立吗？"
+  },
+  "drive": {
+    "en": "She learned to drive a truck.",
+    "zh": "她学会了驾驶卡车。"
+  },
+  "coin": {
+    "en": "I found a silver coin in the sand.",
+    "zh": "我在沙子里发现了一枚银色硬币。"
+  },
+  "hold": {
+    "en": "Hold the handle with both hands.",
+    "zh": "用双手握住把手。"
+  },
+  "fall": {
+    "en": "Leaves fall onto the path in October.",
+    "zh": "十月，树叶落到小路上。"
+  },
+  "last": {
+    "en": "We caught the last bus home.",
+    "zh": "我们赶上了最后一班回家的公交车。"
+  },
+  "note": {
+    "en": "I made a note of her suggestions.",
+    "zh": "我把她的建议记在了笔记里。"
+  },
+  "rest": {
+    "en": "Take a short rest after the climb.",
+    "zh": "爬完山后休息一会儿。"
+  },
+  "balance": {
+    "en": "A dancer needs a good sense of balance.",
+    "zh": "舞者需要有良好的平衡感。"
+  },
+  "rate": {
+    "en": "The error rate fell by half.",
+    "zh": "出错比率下降了一半。"
+  },
+  "screen": {
+    "en": "A map appeared on the screen.",
+    "zh": "屏幕上出现了一幅地图。"
+  },
+  "state": {
+    "en": "Each state signed the treaty independently.",
+    "zh": "每个国家都独立签署了条约。"
+  },
+  "yield": {
+    "en": "The wheat yield doubled this year.",
+    "zh": "今年小麦的产量翻了一番。"
+  },
+  "engage": {
+    "en": "In the novel, the two families agree to engage their children to each other.",
+    "zh": "小说中，两家同意让儿女订婚。"
+  },
+  "maintain": {
+    "en": "Technicians maintain these machines weekly.",
+    "zh": "技术员每周维护这些机器。"
+  },
+  "order": {
+    "en": "Put the names in alphabetical order.",
+    "zh": "按字母顺序排列这些名字。"
+  },
+  "practice": {
+    "en": "Daily practice makes reading easier.",
+    "zh": "每天练习能让阅读更轻松。"
+  },
+  "approach": {
+    "en": "Do not approach a wild animal.",
+    "zh": "不要靠近野生动物。"
+  },
+  "course": {
+    "en": "I signed up for a writing course.",
+    "zh": "我报名参加了写作课程。"
+  },
+  "current": {
+    "en": "The current price includes delivery.",
+    "zh": "当前的价格包含配送费。"
+  },
+  "date": {
+    "en": "Write the date at the top of the form.",
+    "zh": "把日期写在表格上方。"
+  },
+  "power": {
+    "en": "The law limits the power of the council.",
+    "zh": "这项法律限制了议会的权力。"
+  },
+  "range": {
+    "en": "We sell a wide range of tools.",
+    "zh": "我们销售的工具种类范围很广。"
+  },
+  "shape": {
+    "en": "The mirror is in the shape of a leaf.",
+    "zh": "镜子的形状像一片叶子。"
+  },
+  "value": {
+    "en": "The value of the painting has doubled.",
+    "zh": "这幅画的价值翻了一番。"
+  },
+  "watch": {
+    "en": "My watch is five minutes slow.",
+    "zh": "我的手表慢了五分钟。"
+  },
+  "work": {
+    "en": "I walk to work every morning.",
+    "zh": "我每天早上步行去工作。"
+  },
+  "bound": {
+    "en": "The budget sets an upper bound on spending.",
+    "zh": "预算为支出设定了上限。"
+  },
+  "object": {
+    "en": "A shiny object lay under the seat.",
+    "zh": "座位下面有一个闪亮的物体。"
+  }
+}
