@@ -23,7 +23,19 @@ struct PlanSummary: View {
         let count = plan.selection.remainingNew(dailyNew: book.dailyNew, completed: book.learning?.done ?? 0, size: book.groupSize)
         let newGroup = plan.nextGroup(.learning, at: date)?.topics.count ?? 0
         let reviewGroup = plan.nextGroup(.review, at: date)?.topics.count ?? 0
-        return (max(newGroup, book.learning == nil ? 0 : count), max(reviewGroup, plan.selection.due.count))
+        let allowed = book.learning.map { max(0, $0.total - $0.done) * max(0, book.groupSize) } ?? 0
+        return (max(newGroup, min(allowed, count)), max(reviewGroup, plan.selection.due.count))
+    }
+
+    private var changedRound: String? {
+        guard account.signedIn, let saved = store.state.round, let opened = saved.nativeRound else { return nil }
+        guard let plan = current else { return "本机已保留进度，联网核对计划后继续。" }
+        guard plan.bookId == saved.bookID else { return "上次练习属于另一本词书，已保留本机记录。" }
+        guard let remote = plan.publishedRounds.first(where: { $0.mode == saved.mode }) else {
+            return "账号未返回上次轮次。已保留本机记录，请核对其他设备的进度。"
+        }
+        return remote.id == opened.id && remote.topics == opened.topics ? nil :
+            "账号轮次已变化，无法直接续答。请先核对其他设备的进度。"
     }
 
     private var resumable: StudyRound? {
@@ -55,11 +67,15 @@ struct PlanSummary: View {
                         .font(.subheadline.bold()).frame(maxWidth: .infinity)
                 }.buttonStyle(.glass).disabled(account.busy).accessibilityIdentifier("today.resume")
             }
+            if let changed = changedRound {
+                Label(changed, systemImage: "arrow.triangle.2.circlepath.icloud")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if expanded {
                 let stats = StudyTimeline(store.training.insights, now: date)
                 if let counts {
                     LabeledContent("待完成", value: "新学 \(counts.learn) · 复习 \(counts.review)")
-                    if let minutes = stats.estimate(new: counts.learn, review: counts.review, stages: 3) {
+                    if let minutes = stats.estimate(new: counts.learn, review: counts.review * (store.state.reviewSpelling == true ? 2 : 1), stages: 3) {
                         LabeledContent("预计答题时间", value: "约 \(minutes) 分钟")
                     } else if counts.learn + counts.review > 0 {
                         Text("至少 3 条首答计时后估算用时").foregroundStyle(.secondary)
@@ -90,7 +106,7 @@ struct PlanSummary: View {
                 NavigationLink {
                     StudyDashboard(store: store, account: account)
                 } label: { Label("查看热力图与周报", systemImage: "calendar") }
-                Text("待完成按组结算。预计时间按近期首答速度、新学三轮和复习一轮估算，不含听音或阅读解析。")
+                Text("待完成按组结算。预计时间按近期首答速度、新学三轮和当前复习轮数估算，不含听音或阅读解析。")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.font(.subheadline).monospacedDigit()
@@ -205,10 +221,12 @@ struct StudyDashboard: View {
         let ids = Set(samples.map(\.book)).sorted()
         let chosen = trendBook ?? ids.first(where: { $0 == account.plan?.bookId }) ?? ids[0]
         let points = samples.filter { $0.book == chosen }.sorted { $0.date < $1.date }
+        let titles = Dictionary(account.officialBooks.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let selection = Binding<Int32>(get: { chosen }, set: { trendBook = $0 })
         return Section("官方已学词数 · 本机采样") {
-            Picker("词书", selection: Binding(get: { chosen }, set: { trendBook = $0 })) {
+            Picker("词书", selection: selection) {
                 ForEach(ids, id: \.self) { id in
-                    Text(account.officialBooks.first(where: { $0.id == id })?.title ?? "词书 \(id)").tag(id)
+                    Text(titles[id] ?? "词书 \(id)").tag(id)
                 }
             }
             Chart(points) { row in

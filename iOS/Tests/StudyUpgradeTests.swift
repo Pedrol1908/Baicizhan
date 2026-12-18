@@ -158,6 +158,25 @@ final class StudyUpgradeTests: XCTestCase {
         XCTAssertEqual(store.training.records.days.values.first?.attempts, DrillFocus.allCases.count)
     }
 
+    @MainActor func testDraftSurvivesRelaunchWithoutAnExplicitPause() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "round.json")
+        let store = StudyStore(stateURL: file, initialWords: [first])
+        let id = try XCTUnwrap(store.begin(.spelling))
+        let prompt = try XCTUnwrap(store.state.round?.current)
+        for text in ["a", "ad", "ada"] {
+            store.checkpointDraft(roundID: id, promptID: prompt.id, spelling: text, hint: true)
+        }
+        store.checkpointDraft(roundID: id, promptID: UUID(), spelling: "stale", hint: false)
+        let restored = StudyStore(stateURL: file)
+        XCTAssertEqual(restored.state.round?.pausedDraft?.spelling, "ada")
+        XCTAssertEqual(restored.state.round?.pausedHint, true)
+        XCTAssertEqual(restored.state.round?.pausedQuestionMS, 0)
+        XCTAssertEqual(restored.state.round?.attempts, 0)
+        XCTAssertTrue(restored.state.receipts.isEmpty)
+    }
+
     func testBenchmarkSameChineseLabelsBeforeAndAfterCaching() {
         let labels = ["adj. 可观的；adj. 显著的；adj. 重要的；adj. 真实的", "n.（尤指装食品和液体的）硬纸盒；n. 纸板箱",
                       "n. 碳；n. 复写纸；n. 【物】碳", "adj. 次要的；adj. 附属的；n. 子公司"]

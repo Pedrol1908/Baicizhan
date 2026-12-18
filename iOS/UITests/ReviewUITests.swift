@@ -178,6 +178,14 @@ final class ReviewUITests: XCTestCase {
                     XCTAssertLessThan(button.frame.maxY, target.frame.minY)
                 }
                 capture(app, name: "ivory-contrast")
+                app.buttons["word.insight"].firstMatch.tap()
+                let pin = app.buttons["pair.priority"].firstMatch
+                XCTAssertTrue(pin.waitForExistence(timeout: 8))
+                capture(app, name: "comparison-details")
+                pin.tap()
+                XCTAssertTrue(pin.label.contains("已加入"))
+                app.buttons["insight.done"].tap()
+                XCTAssertTrue(advance.waitForExistence(timeout: 6))
                 advance.tap()
                 XCTAssertTrue(advance.waitForNonExistence(timeout: 6))
                 assertFitsBeforeTapping()

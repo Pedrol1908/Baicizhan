@@ -226,7 +226,11 @@ private struct LexicalSections: View {
                         }
                     }
                 }.accessibilityIdentifier("insight.roots")
-                Text("构词助记，拼写变化按成词后的形式记。").font(.caption).foregroundStyle(.secondary)
+                Text("内置学习词典 · 构词助记，含规则拆分。历史来源可在词典原文核对。").font(.caption).foregroundStyle(.secondary)
+            }
+            if word.key.allSatisfy({ $0.isLetter || $0 == "-" }), !word.key.isEmpty,
+               let url = URL(string: "https://en.wiktionary.org/wiki/" + word.key + "#English") {
+                Link("核对历史词源 · Wiktionary 英语词条", destination: url).font(.footnote)
             }
             if !entry.forms.isEmpty {
                 ForEach(entry.forms, id: \.self) { form in Text(form).font(.subheadline) }

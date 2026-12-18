@@ -928,6 +928,10 @@ struct PracticeView: View {
                 .disabled(feedback != nil)
                 .padding(14)
                 .background(.background, in: RoundedRectangle(cornerRadius: 14))
+                .onChange(of: spelling) { _, value in
+                    guard let id = visiblePromptID, displayedPromptID == id, round?.current?.kind == .spelling else { return }
+                    store.checkpointDraft(roundID: roundID, promptID: id, spelling: value, hint: hintVisible)
+                }
                 .onSubmit { submitSpelling() }
                 .id(feedback != nil)
                 .task(id: visiblePromptID) {
@@ -967,7 +971,10 @@ struct PracticeView: View {
             if hasHint || canPlay {
                 HStack(spacing: 12) {
                     if hasHint {
-                        practiceTool("提示", symbol: "lightbulb.max") { hintVisible = true }
+                        practiceTool("提示", symbol: "lightbulb.max") {
+                            hintVisible = true
+                            savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                        }
                             .disabled(hintVisible)
                     }
                     if hasHint && canPlay { Divider().frame(height: 22) }

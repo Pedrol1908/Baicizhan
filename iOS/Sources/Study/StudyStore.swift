@@ -100,6 +100,18 @@ final class StudyStore {
         }
     }
 
+    /// Persist an in-progress composition without charging usage time or
+    /// carrying the partial clock twice on a later scene transition.
+    func checkpointDraft(roundID: UUID, promptID: UUID, spelling: String, hint: Bool) {
+        guard let round = state.round, round.id == roundID, round.current?.id == promptID,
+              round.current?.kind == .spelling, round.feedback == nil else { return }
+        let draft = AnswerDraft(promptID: promptID, spelling: spelling, useTextChoices: false)
+        guard (round.pausedDraft?.spelling ?? "") != spelling || (hint && round.pausedHint != true) else { return }
+        perform(backgroundSave: true) {
+            $0.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: 0, usedHint: hint, draft: draft)
+        }
+    }
+
     func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,
                      draft: AnswerDraft? = nil) {
         perform {
