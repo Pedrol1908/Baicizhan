@@ -25,19 +25,22 @@ struct StudyHeadword: View {
     @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
     @AppStorage("study.speed") private var speed = 1.0
     var body: some View {
+        // Keep a real, selectable accessibility label for the headword. The clear
+        // touch target must not coerce the text into an unnamed action element.
         Text(word.text)
-            .contentShape(.rect)
-            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
-                .onEnded { event in
-                    guard enabled else { return }
-                    switch event {
-                    case .first: speak(0.70)
-                    case .second: speak(Float(speed))
-                    }
-                })
-            .accessibilityHint(enabled ? "轻点发音，长按慢速发音" : "")
-            .accessibilityAction { if enabled { speak(Float(speed)) } }
-            .accessibilityAction(named: "慢速发音") { if enabled { speak(0.70) } }
+            .overlay {
+                if enabled {
+                    Color.clear.contentShape(.rect)
+                        .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+                            .onEnded { event in
+                                switch event {
+                                case .first: speak(0.70)
+                                case .second: speak(Float(speed))
+                                }
+                            })
+                        .accessibilityHidden(true)
+                }
+            }
     }
 
     private func speak(_ rate: Float) {
@@ -83,6 +86,9 @@ struct AccentLine: View {
                 }.frame(maxWidth: .infinity, minHeight: 36).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityIdentifier("practice.phonetic")
              .accessibilityHint("切换英美口音")
+             .accessibilityAction(named: "慢速发音") {
+                 if playable { WordSpeech.shared.say(word.text, audioURL: accent.recording(word), language: accent.language, speed: 0.70) }
+             }
         }
     }
 }
