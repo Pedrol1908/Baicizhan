@@ -81,9 +81,16 @@ enum StudyMeaning {
     /// distinguishing sense on each side instead of truncating both to one.
     static func contrast(_ meaning: String, against other: String?) -> String {
         guard let other else { return meaning }
+        let key = "contrast|\(meaning.utf8.count)|\(meaning)\(other)" as NSString
+        if let hit = tileCache.object(forKey: key) { return hit as String }
         let shared = senseKeys(other)
         let pieces = meaning.components(separatedBy: "；")
-        return pieces.first(where: { !senseKeys($0).isEmpty && senseKeys($0).isDisjoint(with: shared) }) ?? meaning
+        let value = pieces.first(where: {
+            let keys = senseKeys($0)
+            return !keys.isEmpty && keys.isDisjoint(with: shared)
+        }) ?? meaning
+        tileCache.setObject(value as NSString, forKey: key, cost: 2 * (key.length + value.utf16.count))
+        return value
     }
 
     /// The full gloss stays available in the word sheet and in the saved answer.
@@ -98,6 +105,15 @@ enum StudyMeaning {
         let key = "\(limit)|\(label)" as NSString
         if let hit = tileCache.object(forKey: key) { return hit as String }
         let value = uncachedTile(label, limit: limit)
+        tileCache.setObject(value as NSString, forKey: key, cost: 2 * (key.length + value.utf16.count))
+        return value
+    }
+
+    static func card(_ word: VocabularyWord) -> String {
+        // A pinned older card can share its id with a revised definition.
+        let key = "card|\(word.text.utf8.count)|\(word.text)\(word.meaning)" as NSString
+        if let hit = tileCache.object(forKey: key) { return hit as String }
+        let value = compact(word.meaning, word: word.text)
         tileCache.setObject(value as NSString, forKey: key, cost: 2 * (key.length + value.utf16.count))
         return value
     }
@@ -180,5 +196,5 @@ enum StudyMeaning {
 }
 
 extension VocabularyWord {
-    var studyMeaning: String { StudyMeaning.compact(meaning, word: text) }
+    var studyMeaning: String { StudyMeaning.card(self) }
 }

@@ -146,6 +146,7 @@ private final class VoiceCoach {
         guard recognizer.isAvailable else { fail("英语识别暂不可用，请稍后重试。"); return }
         self.reference = reference
         self.completed = completed
+        WordSpeech.shared.yieldSession()
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])

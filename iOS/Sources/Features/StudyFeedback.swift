@@ -186,6 +186,7 @@ struct FeedbackActions<Next: View>: View {
     let word: VocabularyWord
     let round: StudyRound
     let prompt: StudyPrompt
+    let lastMistake: String?
     @Binding var panel: Bool
     @ViewBuilder let next: () -> Next
     @Environment(\.studyAppearance) private var theme
@@ -202,10 +203,8 @@ struct FeedbackActions<Next: View>: View {
         let journal = store.training
         let row = journal.insights.rounds[round.id]?.last
         let guessed = row?.guessed == true
-        let mastery = WordMastery.read(word, store: store, account: account)
         VStack(spacing: 18) {
             if round.feedback?.correct == true {
-                let summary = details(row, mastery: mastery)
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(theme.correct)
                         .accessibilityHidden(true)
@@ -231,6 +230,7 @@ struct FeedbackActions<Next: View>: View {
                 }
                 .frame(minHeight: 50)
                 if expanded {
+                    let summary = details(row, mastery: WordMastery.read(word, store: store, account: account))
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(word.text)  \(word.studyMeaning)").font(.subheadline)
@@ -276,8 +276,7 @@ struct FeedbackActions<Next: View>: View {
             parts.append(String(format: "本题犹豫阈值 %.1f 秒", Double(threshold) / 1000))
         }
         if let mastery { parts.append(mastery.level + " · 上次学习 " + mastery.previous + "（" + mastery.source + "）") }
-        if let previous = store.training.insights.previousMistake(word: word.key, excluding: prompt.id),
-           let wrong = previous.mistaken {
+        if let wrong = lastMistake {
             let count = store.training.records.pairs[word.key + "|" + wrong]?.mistakes ?? 1
             parts.append("上次误选 \(wrong) · 共 \(count) 次")
         }

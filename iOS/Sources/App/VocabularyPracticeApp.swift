@@ -147,7 +147,12 @@ private struct AccountTabs: View {
             }
         }
         .onAppear { RoundActivity.endPrevious() }
-        .onChange(of: snapshot, initial: true) { _, value in StudySnapshot.publish(value) }
+        .onChange(of: PracticeWidgetUpdate.select(
+            inPractice: presentation != nil, roundActive: store.state.round != nil,
+            foreground: phase == .active, compute: { snapshot }
+        ), initial: true) { _, update in
+            if case .publish(let value) = update { StudySnapshot.publish(value) }
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {

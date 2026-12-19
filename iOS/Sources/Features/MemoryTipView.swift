@@ -61,7 +61,7 @@ struct MemoryTipView: View {
 /// Animate the whole bottom inset, using its measured height even for long definitions.
 /// This changes the presentation transform only. The question never animates or scrolls.
 struct MistakePanelSlide: GeometryEffect {
-    static let duration: TimeInterval = 0.35
+    static let duration: TimeInterval = 0.26
     var animatableData: CGFloat
     let reduceMotion: Bool
 
@@ -69,11 +69,11 @@ struct MistakePanelSlide: GeometryEffect {
         guard !reduceMotion else { return ProjectionTransform(CGAffineTransform.identity) }
         // Start underneath the home indicator. Ease past the final position once, then settle.
         let height = size.height + 56
-        let rebound = min(14, size.height * 0.03)
+        let rebound = min(8, size.height * 0.018)
         let phase = min(1, max(0, animatableData))
         let peak: CGFloat = 0.74
         let t = phase < peak ? phase / peak : (phase - peak) / (1 - peak)
-        let eased = t * t * (3 - 2 * t)
+        let eased = phase < peak ? t * (1 + t - t * t) : t * t * (3 - 2 * t)
         let y = phase < peak ? height - (height + rebound) * eased : -rebound * (1 - eased)
         return ProjectionTransform(CGAffineTransform(translationX: 0, y: y))
     }
@@ -92,7 +92,9 @@ struct MistakeEntrance: ViewModifier {
                 .opacity((reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled) && !entered ? 0 : 1)
                 .onAppear {
                     guard !entered else { return }
-                    let motion: Animation = reduceMotion ? .easeOut(duration: 0.14) : .linear(duration: MistakePanelSlide.duration)
+                    StudyTrace.event("Mistake visible")
+                    let simplified = reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled
+                    let motion: Animation = simplified ? .easeOut(duration: 0.12) : .linear(duration: MistakePanelSlide.duration)
                     withAnimation(motion) { entered = true }
                 }
         } else {
@@ -181,10 +183,8 @@ struct MistakeTipView: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content.fixedSize(horizontal: false, vertical: true)
-            ScrollView { content }
-        }
-        .frame(maxWidth: .infinity)
+        ScrollView { content }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxWidth: .infinity)
     }
 }

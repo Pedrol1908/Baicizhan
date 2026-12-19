@@ -395,14 +395,21 @@ struct StudyRound: Identifiable, Codable, Sendable {
         return current?.isRetry == true ? "独立答对" : "答对了"
     }
 
-    var progressTotal: Int { prompts.filter { !$0.isRetry }.count }
+    var progressTotal: Int { prompts.reduce(0) { $0 + ($1.isRetry ? 0 : 1) } }
+
+    private struct PendingStep: Hashable {
+        let word: UUID
+        let stage: Int?
+        let kind: String?
+    }
 
     var progressCompleted: Int {
         // Retries of the same word and stage represent the original unfinished task.
         let pending = prompts.dropFirst(position).dropFirst(feedback?.correct == true ? 1 : 0)
-        var remaining = Set<String>()
+        var remaining = Set<PendingStep>()
         for prompt in pending {
-            remaining.insert("\(prompt.wordID)-\(prompt.stage.map(String.init) ?? prompt.kind.rawValue)")
+            remaining.insert(PendingStep(word: prompt.wordID, stage: prompt.stage,
+                                         kind: prompt.stage == nil ? prompt.kind.rawValue : nil))
         }
         return max(0, progressTotal - remaining.count)
     }
@@ -509,10 +516,12 @@ struct StudyRound: Identifiable, Codable, Sendable {
         }
         position += 1
         if prompts.indices.contains(position) {
-            let recent = prompts[..<position].suffix(OptionHistory.window)
-            prompts[position].avoidOverlap(after: recent)
-            let previous = prompts[..<position]
-            prompts[position].varyPosition(after: previous)
+            // Do not mutate an array while its previous-prefix slice is live.
+            // Most advances have nothing to re-order.
+            var candidate = prompts[position]
+            candidate.avoidOverlap(after: prompts[..<position].suffix(OptionHistory.window))
+            candidate.varyPosition(after: prompts[..<position])
+            if candidate.choices != prompts[position].choices { prompts[position] = candidate }
         }
         needsCorrection = nil
         self.feedback = nil

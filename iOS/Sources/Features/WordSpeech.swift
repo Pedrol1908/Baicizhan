@@ -1,6 +1,36 @@
 import AVFoundation
 import SwiftUI
 import Observation
+import os
+
+// Accessed exclusively on the serial audio queue. No callbacks onto the main
+// thread while the queue owns the audio session.
+private final class SpeechSession: @unchecked Sendable {
+    private var active = false
+
+    func activate(_ recording: AVAudioPlayer?, rate: Float, cancelled: () -> Bool) -> (Bool, Bool) {
+        guard !cancelled() else { return (false, false) }
+        let audio = AVAudioSession.sharedInstance()
+        do {
+            try audio.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+            guard !cancelled() else { return (false, false) }
+            try audio.setActive(true)
+            active = true
+            guard !cancelled(), let recording else { return (true, false) }
+            recording.enableRate = true
+            recording.rate = rate
+            let prepared = recording.prepareToPlay()
+            if cancelled() { recording.stop(); return (true, false) }
+            return (true, prepared)
+        } catch { return (false, false) }
+    }
+
+    func release() {
+        guard active else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        active = false
+    }
+}
 
 @Observable @MainActor
 final class SpeechActivity {
@@ -54,7 +84,12 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     private var player: AVAudioPlayer?
     private var utterance: AVSpeechUtterance?
     private var fallbackText: String?
-    private var isActive = false
+    // Session activation can wait on the audio server. Keep all changes in
+    // request order, including cancellation while activation is in flight.
+    private let sessionQueue = DispatchQueue(label: "practice.speech.session", qos: .userInitiated)
+    private let sessionOwner = SpeechSession()
+    private var sessionRequested = false
+    private var voices = [String: AVSpeechSynthesisVoice]()
     private var completion: (() -> Void)?
 
     private override init() {
@@ -79,32 +114,36 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         self.language = language
         self.speed = speed
         completion = finished
-        guard let asset = PracticeAsset.audioLink(audioURL) else {
-            speak(text)
-            return
-        }
-        // Buffer the short recording before ducking the user's music.
+        let asset = PracticeAsset.audioLink(audioURL)
         loading = Task {
-            do {
-                let recording = try await PracticeMedia.shared.player(asset)
-                try Task.checkCancellation()
+            var recording: AVAudioPlayer?
+            if let asset {
+                do { recording = try await PracticeMedia.shared.player(asset) }
+                catch {
+                    guard !Task.isCancelled else { return }
+                    await PracticeMedia.shared.discard(asset)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            // Buffer before ducking. The session queue owns the decoder until
+            // preparation has completed. Only the main actor starts playback.
+            let ready = await activate(recording, rate: speed)
+            guard !Task.isCancelled else { return }
+            self.loading = nil
+            guard ready.active else { stop(); return }
+            if let recording, ready.prepared {
                 recording.delegate = self
-                recording.enableRate = true
-                recording.rate = speed
-                // Preparing a player can activate the audio session. Configure ducking first.
-                guard activate(), recording.prepareToPlay() else { throw URLError(.cannotDecodeContentData) }
                 player = recording
                 fallbackText = text
-                guard recording.play() else { throw URLError(.cannotDecodeContentData) }
-                self.follow(recording, text: text)
-            } catch {
-                guard !Task.isCancelled else { return }
-                await PracticeMedia.shared.discard(asset)
-                guard !Task.isCancelled else { return }
+                if recording.play() {
+                    follow(recording, text: text)
+                    return
+                }
                 player = nil
                 fallbackText = nil
-                speak(text)
             }
+            if let asset, recording != nil { Task { await PracticeMedia.shared.discard(asset) } }
+            speak(text)
         }
     }
 
@@ -124,16 +163,18 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         }
     }
 
-    private func activate() -> Bool {
-        if isActive { return true }
-        do {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
-            try session.setActive(true)
-            isActive = true
-            return true
-        } catch {
-            return false
-        }
+    private func activate(_ recording: AVAudioPlayer?, rate: Float) async -> (active: Bool, prepared: Bool) {
+        sessionRequested = true
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let owner = sessionOwner
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                sessionQueue.async {
+                    let ready = owner.activate(recording, rate: rate) { cancelled.withLock { $0 } }
+                    continuation.resume(returning: (active: ready.0, prepared: ready.1))
+                }
+            }
+        } onCancel: { cancelled.withLock { $0 = true } }
     }
 
     func readLine(_ text: String, speed: Float, finished: @escaping () -> Void) {
@@ -141,9 +182,10 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     }
 
     private func speak(_ text: String) {
-        guard activate() else { stop(); return }
+        guard sessionRequested else { stop(); return }
         let speech = AVSpeechUtterance(string: text)
-        speech.voice = AVSpeechSynthesisVoice(language: language)
+        if voices[language] == nil { voices[language] = AVSpeechSynthesisVoice(language: language) }
+        speech.voice = voices[language]
         speech.rate = 0.45 * speed
         cursor.sentence = text
         utterance = speech
@@ -151,6 +193,7 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     }
 
     func stop() {
+        guard activity.busy || sessionRequested || loading != nil || player != nil || utterance != nil else { return }
         following?.cancel()
         following = nil
         cursor.clear()
@@ -161,15 +204,24 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         player?.stop()
         player = nil
         fallbackText = nil
-        utterance = nil
-        synthesizer.stopSpeaking(at: .immediate)
+        if utterance != nil {
+            utterance = nil
+            synthesizer.stopSpeaking(at: .immediate)
+        }
         releaseSession()
     }
 
     private func releaseSession() {
-        guard isActive else { return }
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        isActive = false
+        guard sessionRequested else { return }
+        sessionRequested = false
+        sessionQueue.async { [sessionOwner] in sessionOwner.release() }
+    }
+
+    /// A separate player/recorder must not inherit a queued deactivation.
+    /// This barrier is used on switching audio features, never between cards.
+    func yieldSession() {
+        stop()
+        sessionQueue.sync {}
     }
 
     private func finish(_ completed: Bool) {

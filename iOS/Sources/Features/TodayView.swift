@@ -6,6 +6,7 @@ struct TodayView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.practicePresented) private var practicePresented
     @Environment(\.scenePhase) private var phase
+    @State private var homeVisible = true
     @State private var preparing: StudyMode?
     @State private var retrying: UUID?
     @AppStorage(HomeModule.key) private var modules = HomeModule.standard
@@ -24,47 +25,53 @@ struct TodayView: View {
         NavigationStack {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    VStack(alignment: .leading, spacing: 14) {
-                        heading(context.date)
-                        if !account.signedIn || account.plan?.book != nil {
-                            planBanner(on: context.date)
+                    // Keep the home screen during the cover transition. After it disappears,
+                    // avoid re-running plan selection and history summaries on each answer.
+                    if homeVisible || !practicePresented {
+                        VStack(alignment: .leading, spacing: 14) {
+                            heading(context.date)
+                            if !account.signedIn || account.plan?.book != nil {
+                                planBanner(on: context.date)
+                            }
+                            pendingActions()
+                            PlanSummary(store: store, account: account, date: context.date) { mode in
+                                if let plan = account.plan, account.signedIn {
+                                    startAccount(mode, plan: plan)
+                                } else if !account.signedIn, let id = store.begin(mode) { openRound(id) }
+                            }
+                            if account.signedIn && account.plan?.book == nil {
+                                AccountPlanCard(account: account, now: context.date)
+                            }
+                            ForEach(HomeModule.visible(modules)) { module in
+                                homeModule(module, date: context.date)
+                            }
+                            .buttonStyle(.plain)
+                            if account.signedIn, let plan = account.plan, plan.book != nil {
+                                supplementary(plan, now: context.date)
+                            }
+                            Button("编辑首页", systemImage: "slider.horizontal.3") { editor = true }
+                                .buttonStyle(.glass).frame(maxWidth: .infinity)
+                                .accessibilityIdentifier("home.edit")
                         }
-                        pendingActions()
-                        PlanSummary(store: store, account: account, date: context.date) { mode in
-                            if let plan = account.plan, account.signedIn {
-                                startAccount(mode, plan: plan)
-                            } else if !account.signedIn, let id = store.begin(mode) { openRound(id) }
+                        .frame(maxWidth: 600)
+                        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 18)
+                        .frame(maxWidth: .infinity)
+                        .task(id: "\(practicePresented)-\(phase == .active)-\(Calendar.current.startOfDay(for: context.date))-\(store.state.receipts.last?.id.uuidString ?? "")") {
+                            guard !practicePresented, phase == .active else { return }
+                            let data = store.training.insights
+                            let result = await Task.detached(priority: .utility) { LearningQuality(data, now: context.date) }.value
+                            if !Task.isCancelled { snapshot = result }
                         }
-                        if account.signedIn && account.plan?.book == nil {
-                            AccountPlanCard(account: account, now: context.date)
-                        }
-                        ForEach(HomeModule.visible(modules)) { module in
-                            homeModule(module, date: context.date)
-                        }
-                        .buttonStyle(.plain)
-                        if account.signedIn, let plan = account.plan, plan.book != nil {
-                            supplementary(plan, now: context.date)
-                        }
-                        Button("编辑首页", systemImage: "slider.horizontal.3") { editor = true }
-                            .buttonStyle(.glass).frame(maxWidth: .infinity)
-                            .accessibilityIdentifier("home.edit")
-                    }
-                    .frame(maxWidth: 600)
-                    .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 18)
-                    .frame(maxWidth: .infinity)
-                    .task(id: "\(practicePresented)-\(phase == .active)-\(Calendar.current.startOfDay(for: context.date))-\(store.state.receipts.last?.id.uuidString ?? "")") {
-                        guard !practicePresented, phase == .active else { return }
-                        let data = store.training.insights
-                        let result = await Task.detached(priority: .utility) { LearningQuality(data, now: context.date) }.value
-                        if !Task.isCancelled { snapshot = result }
-                    }
-                    .onChange(of: account.plan?.studyDay(at: context.date)) { _, day in
-                        if let day, let plan = account.plan, day != plan.studyDay(at: plan.readAt) {
-                            refreshWhenActive()
+                        .onChange(of: account.plan?.studyDay(at: context.date)) { _, day in
+                            if let day, let plan = account.plan, day != plan.studyDay(at: plan.readAt) {
+                                refreshWhenActive()
+                            }
                         }
                     }
                 }
             }
+            .onAppear { homeVisible = true }
+            .onDisappear { homeVisible = false }
             .background(theme.homeCanvas(in: colorScheme).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $editor) { EditHome() }

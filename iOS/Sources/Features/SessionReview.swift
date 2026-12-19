@@ -42,14 +42,16 @@ struct SessionReview: View {
 extension MissReason {
     static func explanation(_ word: VocabularyWord, choice: StudyChoice?, kind: QuestionKind,
                             observations: StudyInsights, now: Date = .now) -> String {
+        let previous = PromptHistory.read(observations, word: word, promptID: nil, now: now)
+        return explanation(word, choice: choice, kind: kind, previouslyIndependent: previous?.previouslyIndependent == true)
+    }
+
+    static func explanation(_ word: VocabularyWord, choice: StudyChoice?, kind: QuestionKind,
+                            previouslyIndependent: Bool) -> String {
         let reason = classify(word, picked: choice, kind: kind)
         if kind == .spelling || reason == "拼写相似" { return "拼写 · " + reason }
         if kind == .audioWord || kind == .listening { return "发音 · 听音辨认" }
-        let today = Calendar.current.startOfDay(for: now)
-        let previous = observations.rounds.values.joined().lazy.filter {
-            $0.wordID == word.id && $0.wordKey == word.key && $0.first && $0.when < today
-        }.max(by: { $0.when < $1.when })
-        if previous?.independent == true { return "可能遗忘 · 此前独立答对" }
+        if previouslyIndependent { return "可能遗忘 · 此前独立答对" }
         return "语义 · 词义辨认"
     }
 }

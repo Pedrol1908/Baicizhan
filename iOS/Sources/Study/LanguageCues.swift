@@ -51,7 +51,34 @@ enum IPAStress {
 }
 
 enum SentenceMatch {
+    // Store UTF-16 offsets, never indexes pointing into a different String.
+    private final class Matches {
+        let ranges: [NSRange]
+        init(_ ranges: [NSRange]) { self.ranges = ranges }
+    }
+    private static let cache: NSCache<NSString, Matches> = {
+        let result = NSCache<NSString, Matches>()
+        result.countLimit = 64
+        result.totalCostLimit = 256 * 1024
+        return result
+    }()
+    static func clear() { cache.removeAllObjects() }
+
+    private static func cached(_ text: String, term: String, language: String,
+                               find: () -> [Range<String.Index>]) -> [Range<String.Index>] {
+        let key = "\(language)|\(term.utf8.count)|\(term)\(text)" as NSString
+        if let hit = cache.object(forKey: key) { return hit.ranges.compactMap { Range($0, in: text) } }
+        let ranges = find()
+        cache.setObject(Matches(ranges.map { NSRange($0, in: text) }), forKey: key,
+                        cost: 2 * key.length + ranges.count * MemoryLayout<NSRange>.stride)
+        return ranges
+    }
+
     static func english(_ text: String, word: String) -> [Range<String.Index>] {
+        cached(text, term: word, language: "en") { englishRanges(text, word: word) }
+    }
+
+    private static func englishRanges(_ text: String, word: String) -> [Range<String.Index>] {
         let key = VocabularyWord.normalized(word)
         guard !text.isEmpty, !key.isEmpty else { return [] }
         // Prefer the forward inflection table as iOS' lemma model can be
@@ -84,6 +111,13 @@ enum SentenceMatch {
 
     // Only mark a phrase actually present in the supplied translation.
     static func chinese(_ text: String, gloss: String) -> Range<String.Index>? {
+        cached(text, term: gloss, language: "zh") {
+            if let range = chineseRange(text, gloss: gloss) { return [range] }
+            return []
+        }.first
+    }
+
+    private static func chineseRange(_ text: String, gloss: String) -> Range<String.Index>? {
         let terms = StudyMeaning.literalSenses(gloss).sorted { a, b in
             a.count == b.count ? a < b : a.count > b.count
         }

@@ -141,6 +141,7 @@ actor PracticeMedia {
         audio.removeAllObjects()
         PreparedChoices.clear()
         StudyMeaning.resetTiles()
+        SentenceMatch.clear()
         for flight in flights.values { flight.cancel() }
         flights.removeAll()
     }

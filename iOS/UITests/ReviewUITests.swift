@@ -806,7 +806,7 @@ final class ReviewUITests: XCTestCase {
         let fixture = Fixture(words: [first, second, due, next], progress: [due.id: Due(), next.id: Due()])
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-                                "-study.appearance", "sky", "-study.recallDelay", "off"]
+                                "-study.appearance", "sky", "-study.recallDelay", "off", "-study.autoNext", "NO"]
         app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
         app.launch()
         for (mode, answer, newCue, newAnswer) in [
@@ -824,7 +824,11 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(advance.waitForExistence(timeout: 8))
             XCTAssertEqual(advance.label, "下一题")
             XCTAssertFalse(app.staticTexts[newCue].exists)
-            advance.tap()
+            if mode == "review" {
+                app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch.swipeLeft()
+            } else {
+                advance.tap()
+            }
             XCTAssertTrue(app.staticTexts[newCue].waitForExistence(timeout: 8))
             XCTAssertFalse(advance.exists)
             XCTAssertEqual(choices.count, 4)
@@ -833,6 +837,10 @@ final class ReviewUITests: XCTestCase {
             available.tap()
             XCTAssertTrue(advance.waitForExistence(timeout: 6))
             XCTAssertEqual(advance.label, "下一题")
+            if mode == "review" {
+                advance.tap()
+                XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 8))
+            }
             app.buttons["返回今天"].tap()
         }
     }
@@ -845,7 +853,7 @@ final class ReviewUITests: XCTestCase {
                                       due, Word(text: "adopt", meaning: "采用")], progress: [due.id: Due()])
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-study.appearance", "sky",
-                                "-study.recallDelay", "tap"]
+                                "-study.recallDelay", "tap", "-study.autoNext", "NO"]
         app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
         app.launch()
         let tip = app.staticTexts["memory.tip"].firstMatch
@@ -868,7 +876,17 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(tip.waitForExistence(timeout: 8))
             let listen = app.buttons["pair.listen"].firstMatch
             XCTAssertTrue(listen.waitForExistence(timeout: 6))
-            if mode == "review" { capture(app, name: "insight-detail") }
+            if mode == "review" {
+                capture(app, name: "insight-detail")
+                let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+                viewport.swipeLeft()
+                XCTAssertEqual(app.buttons["practice.advance"].label, "重新作答")
+                viewport.swipeUp()
+                // The expanded drawer replaces the choice grid and keeps retry in reach.
+                XCTAssertTrue(choices.firstMatch.waitForNonExistence(timeout: 8))
+                XCTAssertTrue(app.buttons["contrast.expand"].firstMatch.exists)
+                XCTAssertTrue(app.buttons["practice.advance"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+            }
             app.buttons["practice.advance"].tap()
             XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
             XCTAssertFalse(reveal.exists)
@@ -884,6 +902,11 @@ final class ReviewUITests: XCTestCase {
                 retry.tap()
                 XCTAssertTrue(tip.waitForNonExistence(timeout: 6))
                 XCTAssertEqual(choices.count, 4)
+            } else {
+                let right = choices.matching(NSPredicate(format: "label == %@", due.meaning)).firstMatch
+                XCTAssertTrue(right.wait(for: \.isHittable, toEqual: true, timeout: 6))
+                right.tap()
+                XCTAssertTrue(app.staticTexts["answer.insight"].firstMatch.waitForExistence(timeout: 8))
             }
             app.buttons["返回今天"].tap()
         }

@@ -21,6 +21,7 @@ final class ListeningPlayback {
     var duration: Double { player.currentItem?.duration.seconds ?? .nan }
 
     func load(_ url: URL, autoplay: Bool = true) {
+        WordSpeech.shared.yieldSession()
         close()
         error = nil
         let item = AVPlayerItem(url: url)
