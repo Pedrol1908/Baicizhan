@@ -260,7 +260,8 @@ struct PracticeView: View {
         }
         .sheet(isPresented: $pausedSession, onDismiss: resumeInput) {
             if let round {
-                SessionReview(round: round) { pausedSession = false }
+                let card = round.current.flatMap { word(for: $0) }
+                SessionReview(entries: round.reviewableHistory(for: card)) { pausedSession = false }
                     .presentationDetents([.medium, .large])
             }
         }
@@ -899,17 +900,7 @@ struct PracticeView: View {
     }
 
     private func instruction(_ prompt: StudyPrompt, word: VocabularyWord) -> String {
-        if prompt.kind == .pictureWord && (!store.state.showLearningPictures || word.imageURL == nil) {
-            return "根据释义选择单词"
-        }
-        if prompt.kind == .sentence, word.example?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
-            return "选择正确释义"
-        }
-        if !store.state.hasPracticeVoice {
-            if prompt.kind == .audioWord { return "根据释义选择单词" }
-            if prompt.kind == .listening { return "选择正确释义" }
-        }
-        return prompt.kind.instruction
+        prompt.instruction(for: word, picturesOn: store.state.showLearningPictures, voiceOn: store.state.hasPracticeVoice)
     }
 
     private func maskedSentence(_ word: VocabularyWord) -> String? {

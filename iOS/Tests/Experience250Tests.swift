@@ -67,6 +67,24 @@ final class Experience250Tests: XCTestCase {
         XCTAssertEqual(round.progressCompleted, 1)
     }
 
+    func testPauseConcealsAnswersUntilSubmissionAndKeepsCue() throws {
+        var round = StudyRound(mode: .learning, words: [word], library: StarterDeck.words)
+        let prompt = try XCTUnwrap(round.current)
+        let cue = prompt.instruction(for: word, picturesOn: false, voiceOn: false)
+        XCTAssertEqual(cue, "根据释义选择单词")
+        round.answer(word.text, word: word, cue: cue)
+        XCTAssertEqual(round.reviewableHistory(for: word).first?.cue, cue)
+        round.advance()
+        XCTAssertEqual(round.current?.kind, .sentence)
+        XCTAssertTrue(round.reviewableHistory(for: word).isEmpty)
+        XCTAssertEqual(round.history?.count, 1)
+        round.answer(word.meaning, word: word)
+        XCTAssertEqual(round.reviewableHistory(for: word).count, 2)
+        round.advance()
+        XCTAssertTrue(round.reviewableHistory(for: word).isEmpty)
+        XCTAssertEqual(round.progressCompleted, 2)
+    }
+
     func testContextAndCompactLabels() {
         let text = "n. 比赛；火柴；搭配；v. 匹配"
         XCTAssertEqual(StudyMeaning.compact(text, limit: 1, context: "请把这些颜色匹配起来。"), "v. 匹配")

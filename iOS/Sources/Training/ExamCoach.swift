@@ -108,6 +108,7 @@ struct ExamCoach: View {
             footer: { Text("只统计段落匹配和仔细阅读。已核对的已学词匹配不同词形，未核对的词保留在分母中。样本为四级 6 套、六级 20 套。") }
         }
         .navigationTitle("四六级冲刺")
+        .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $dateEditor) { EditHome() }
         .onChange(of: exam, initial: true) { _, value in
             if let goal = ExamGoal.read(value) {

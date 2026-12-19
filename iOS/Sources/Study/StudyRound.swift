@@ -189,6 +189,20 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         if let pictures { self.pictures = rearranged(pictures) }
     }
 
+    func instruction(for word: VocabularyWord, picturesOn: Bool, voiceOn: Bool) -> String {
+        if kind == .pictureWord && (!picturesOn || word.imageURL == nil) {
+            return "根据释义选择单词"
+        }
+        if kind == .sentence, word.example?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+            return "选择正确释义"
+        }
+        if !voiceOn {
+            if kind == .audioWord { return "根据释义选择单词" }
+            if kind == .listening { return "选择正确释义" }
+        }
+        return kind.instruction
+    }
+
     func title(for choice: String, word: VocabularyWord) -> String {
         if kind.selectsEnglish || kind == .spelling { return choice }
         if let label = labels?[choice] { return label }
@@ -250,6 +264,7 @@ struct AnswerTrace: Identifiable, Codable, Sendable {
     let picked: String
     let correct, assisted, correction: Bool
     let milliseconds: Int
+    var cue: String?
     var independent: Bool { correct && !assisted && !correction }
 }
 
@@ -285,6 +300,22 @@ struct StudyRound: Identifiable, Codable, Sendable {
     private(set) var position = 0
     private(set) var feedback: AnswerFeedback?
     private(set) var history: [AnswerTrace]?
+    /// Previous rounds of the current word can reveal an unseen answer.
+    /// Filter only the presentation. Never edit the record or charge a hint.
+    func reviewableHistory(for word: VocabularyWord?) -> [AnswerTrace] {
+        let rows = history ?? []
+        guard feedback == nil, let prompt = current else { return rows }
+        guard let word, prompt.wordID == word.id else { return [] }
+        let target = word.key
+        let senses = StudyMeaning.senseKeys(word.meaning)
+        return rows.filter { row in
+            guard VocabularyWord.normalized(row.term) != target,
+                  VocabularyWord.normalized(row.picked) != target else { return false }
+            return senses.isDisjoint(with: StudyMeaning.senseKeys(row.meaning))
+                && senses.isDisjoint(with: StudyMeaning.senseKeys(row.picked))
+        }
+    }
+
     var independentRun: Int {
         (history ?? []).reversed().prefix(while: { $0.independent }).count
     }
@@ -393,7 +424,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
     }
 
     mutating func answer(_ response: String, word: VocabularyWord,
-                         elapsedMilliseconds: Int = 0, usedHint: Bool = false) {
+                         elapsedMilliseconds: Int = 0, usedHint: Bool = false, cue: String? = nil) {
         guard feedback == nil, let prompt = current, prompt.wordID == word.id else { return }
         let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -438,7 +469,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         history?.append(AnswerTrace(id: attempts + 1, term: word.text, meaning: word.studyMeaning,
             kind: prompt.kind, picked: picked, correct: correct, assisted: assisted,
             correction: needsCorrection == true,
-            milliseconds: min(30_000, (pausedQuestionMS ?? 0) + min(30_000, max(0, elapsedMilliseconds)))))
+            milliseconds: min(30_000, (pausedQuestionMS ?? 0) + min(30_000, max(0, elapsedMilliseconds))), cue: cue))
         pausedQuestionMS = nil
         pausedHint = nil
         if prompt.kind == .spelling { pausedDraft = nil }

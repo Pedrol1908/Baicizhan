@@ -42,7 +42,7 @@ struct DailyTranslation: View {
                 }
             }
             NavigationLink("继续练习整段翻译") { TranslationDrill(journal: journal) }
-        }.navigationTitle("每日翻译").onDisappear { WordSpeech.shared.stop() }
+        }.navigationTitle("每日翻译").toolbar(.hidden, for: .tabBar).onDisappear { WordSpeech.shared.stop() }
     }
 }
 
@@ -86,6 +86,6 @@ struct WritingAlternatives: View {
                     Text(row[3]).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
                 }.padding(.vertical, 4)
             }
-        }.navigationTitle("写作替换词").scrollDismissesKeyboard(.interactively)
+        }.navigationTitle("写作替换词").toolbar(.hidden, for: .tabBar).scrollDismissesKeyboard(.interactively)
     }
 }

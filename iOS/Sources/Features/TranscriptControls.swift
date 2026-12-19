@@ -210,6 +210,7 @@ struct LocalListening: View {
                 }.navigationTitle("本机逐句精听")
             }
         }
+        .toolbar(.hidden, for: .tabBar)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio]) { result in
             do {
                 let url = try result.get()

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SessionReview: View {
-    let round: StudyRound
+    let entries: [AnswerTrace]
     let resume: () -> Void
     @Environment(\.studyAppearance) private var theme
 
@@ -10,12 +10,12 @@ struct SessionReview: View {
             List {
                 Section {
                     Label("本题计时已暂停", systemImage: "pause.circle.fill").foregroundStyle(theme.accent)
-                    Text("回顾只展示已提交的答案。返回练习后，已暂停的自动切题可手动继续。")
+                    Text("本题作答前会隐藏可能泄露答案的记录。返回后可手动继续自动切题。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section("本组回顾 · \(round.history?.count ?? 0) 次作答") {
-                    if (round.history ?? []).isEmpty { Text("本组暂无可回顾的答案").foregroundStyle(.secondary) }
-                    ForEach((round.history ?? []).reversed()) { item in
+                Section("本组回顾 · \(entries.count) 次作答") {
+                    if entries.isEmpty { Text("本组暂无可回顾的答案").foregroundStyle(.secondary) }
+                    ForEach(entries.reversed()) { item in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Image(systemName: item.correct ? "checkmark.circle.fill" : "xmark.circle.fill")
@@ -27,7 +27,7 @@ struct SessionReview: View {
                             }
                             Text(item.meaning)
                             if !item.correct { Text("你的答案  " + item.picked).foregroundStyle(theme.incorrect) }
-                            Text(item.kind.instruction + (item.correction ? " · 订正" : "") + (item.assisted ? " · 已提示" : ""))
+                            Text((item.cue ?? item.kind.instruction) + (item.correction ? " · 订正" : "") + (item.assisted ? " · 已提示" : ""))
                                 .font(.caption).foregroundStyle(.secondary)
                         }.padding(.vertical, 3)
                     }

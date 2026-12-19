@@ -233,7 +233,8 @@ struct StudyState: Codable, Sendable {
         guard round?.id == roundID,
               let wordID = round?.current?.wordID,
               let word = self.word(withID: wordID, in: roundID) else { return }
-        round?.answer(response, word: word, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
+        let cue = round?.current?.instruction(for: word, picturesOn: showLearningPictures, voiceOn: hasPracticeVoice)
+        round?.answer(response, word: word, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint, cue: cue)
     }
 
     mutating func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,
