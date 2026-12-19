@@ -1,19 +1,58 @@
 import SwiftUI
 import AudioToolbox
 
+/// Old buttons may finish their gestures after settings, a correction or an
+/// automatic advance. A correction reuses the question id but not the attempt.
+struct PracticeInput: Equatable {
+    let roundID: UUID
+    let promptID: UUID
+    let attempts: Int
+    let presentation: UUID
+
+    init?(_ round: StudyRound?, presentation: UUID) {
+        guard let round, round.feedback == nil, let prompt = round.current else { return nil }
+        roundID = round.id
+        promptID = prompt.id
+        attempts = round.attempts
+        self.presentation = presentation
+    }
+
+    func valid(in round: StudyRound?, presentation: UUID) -> Bool {
+        self == PracticeInput(round, presentation: presentation)
+    }
+}
+
+/// The new page owns its visual transition. No outgoing buttons are kept
+/// alive and animation callbacks never control the availability of input.
+struct QuestionArrival: ViewModifier {
+    let turn: QuestionTurn?
+    let started: TimeInterval?
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(!arrived && turn != nil ? 0.76 : 1)
+            .offset(x: !arrived && turn?.reduceMotion == false ? 14 : 0)
+            .onAppear {
+                guard !arrived else { return }
+                if let started { PracticeMetrics.shared.finish(since: started) }
+                withAnimation(turn?.animation) { arrived = true }
+            }
+    }
+}
+
 /// Keep the accessibility button and keyboard activation. A completed hold consumes
 /// the touch that started it, even if its presentation is dismissed immediately.
 struct HoldAction: ViewModifier {
     let title: String
     let active: Bool
     let action: () -> Void
-    @Binding var held: Bool
 
     func body(content: Content) -> some View {
         if active {
             content
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.48, maximumDistance: 12)
-                    .onEnded { _ in held = true; action() })
+                    .onEnded { _ in action() })
                 .accessibilityAction(named: Text(title), action)
         } else { content }
     }

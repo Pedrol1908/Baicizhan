@@ -528,6 +528,76 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsResumeAndImmediateTurnsKeepLearningAndReviewInteractive() throws {
+        continueAfterFailure = false
+        let first = Word(text: "voyage", meaning: "航行")
+        let second = Word(text: "forest", meaning: "森林")
+        let due = Word(text: "adapt", meaning: "适应")
+        let next = Word(text: "adopt", meaning: "采用")
+        let fixture = Fixture(words: [first, second, due, next], progress: [due.id: Due(), next.id: Due()])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)", "-AppleLocale","zh_CN",
+                                "-study.appearance","sky","-study.recallDelay","off",
+                                "-study.autoNext","YES","-study.holdSeconds","0","-study.motionLevel","2"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        let advance = app.buttons["practice.advance"]
+        func button(_ label: String) -> XCUIElement {
+            choices.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        func settings(_ theme: String) {
+            let before = choices.allElementsBoundByIndex.map(\.label)
+            app.buttons["practice.settings"].tap()
+            let picker = app.segmentedControls["practice.theme"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 6))
+            picker.buttons[theme].tap()
+            XCTAssertTrue(picker.buttons[theme].isSelected)
+            let voice = app.switches["practice.voice"].firstMatch
+            XCTAssertTrue(voice.waitForExistence(timeout: 6))
+            if voice.switches.firstMatch.exists { voice.switches.firstMatch.tap() } else { voice.tap() }
+            app.buttons["practice.settings.done"].tap()
+            XCTAssertTrue(picker.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(choices.firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertEqual(before, choices.allElementsBoundByIndex.map(\.label))
+        }
+        for (mode, answer, cue, right) in [
+            ("learning", first.text, second.meaning, second.text),
+            ("review", due.meaning, next.text, next.meaning)
+        ] {
+            let start = app.buttons["practice.start." + mode]
+            XCTAssertTrue(start.waitForExistence(timeout: 12))
+            start.tap()
+            XCTAssertTrue(button(answer).waitForExistence(timeout: 8))
+            settings("暖白")
+            button(answer).tap()
+            XCTAssertTrue(app.staticTexts[cue].firstMatch.waitForExistence(timeout: 8))
+            XCTAssertTrue(button(right).isHittable)
+            XCTAssertFalse(advance.exists)
+            let initial = button(right).frame.size
+            let wrong = choices.matching(NSPredicate(format: "label != %@", right)).firstMatch
+            wrong.tap()
+            XCTAssertTrue(advance.waitForExistence(timeout: 8))
+            XCTAssertEqual(advance.label, "重新作答")
+            XCTAssertEqual(initial.height, button(right).frame.height, accuracy: 1)
+            XCTAssertEqual(initial.width, button(right).frame.width, accuracy: 1)
+            capture(app, name: "stable-miss-" + mode)
+            advance.tap()
+            XCTAssertTrue(advance.waitForNonExistence(timeout: 6))
+            XCTAssertEqual(initial.height, button(right).frame.height, accuracy: 1)
+            settings("浅蓝")
+            XCTAssertEqual(app.staticTexts["practice.stage"].firstMatch.label, "订正")
+            capture(app, name: "stable-retry-" + mode)
+            button(right).tap()
+            XCTAssertTrue(app.staticTexts["practice.stage"].firstMatch.wait(for: \.label, toEqual: "回练", timeout: 8))
+            XCTAssertTrue(button(right).isHittable)
+            button(right).tap()
+            XCTAssertTrue(button(right).waitForNonExistence(timeout: 8))
+            app.buttons["返回今天"].tap()
+        }
+    }
+
+    @MainActor
     func testCorrectAnswerAdvancesOnePageInLearningAndReview() throws {
         continueAfterFailure = false
         let first = Word(text: "voyage", meaning: "航行", example: "They began a voyage together.")

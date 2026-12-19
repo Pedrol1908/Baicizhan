@@ -103,7 +103,7 @@ struct DiagnosticsSection: View {
             Button("刷新统计") { refresh += 1 }
             NavigationLink("异常题目 · \(journal.records.issues?.count ?? 0)") { FlaggedQuestions(journal: journal) }
         } header: { Text("本机诊断") }
-        footer: { Text("统计最近 100 次从切题到动画完成的耗时，含动效。慢切题用于排查，不能直接推断掉帧。资源失败含断网和格式错误。") }
+        footer: { Text("统计最近 100 次从开始切题到新题视图出现的耗时，不等待动画结束。慢切题用于排查，不能直接推断掉帧。资源失败含断网和格式错误。") }
         .task(id: "\(refresh)-\(cleared)") {
             usage = await PracticeMedia.shared.usage()
             memory = PracticeMetrics.resident()

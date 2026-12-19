@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.23.0</string>
+	<string>0.23.1</string>
 	<key>CFBundleVersion</key>
-	<string>40</string>
+	<string>41</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>点开始跟读后，麦克风用于在本机评估朗读节奏和音量变化。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

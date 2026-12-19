@@ -84,26 +84,16 @@ struct MistakeEntrance: ViewModifier {
     @AppStorage("study.motionLevel") private var level = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
-    @State private var ready = false
 
     @ViewBuilder func body(content: Content) -> some View {
         if play && level > 0 {
             content
                 .modifier(MistakePanelSlide(animatableData: entered ? 1 : 0, reduceMotion: reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled))
                 .opacity((reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled) && !entered ? 0 : 1)
-                .allowsHitTesting(ready)
-                .accessibilityHidden(!ready)
-                .task {
+                .onAppear {
                     guard !entered else { return }
-                    // Let the new inset lay out and draw its starting position before changing it.
-                    do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
-                    guard !Task.isCancelled else { return }
-                    let motion: Animation = reduceMotion ? .easeOut(duration: 0.18) : .linear(duration: MistakePanelSlide.duration)
-                    withAnimation(motion, completionCriteria: .logicallyComplete) {
-                        entered = true
-                    } completion: {
-                        ready = true
-                    }
+                    let motion: Animation = reduceMotion ? .easeOut(duration: 0.14) : .linear(duration: MistakePanelSlide.duration)
+                    withAnimation(motion) { entered = true }
                 }
         } else {
             content
