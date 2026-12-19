@@ -537,8 +537,10 @@ final class ReviewUITests: XCTestCase {
         let fixture = Fixture(words: [first, second, due, next], progress: [due.id: Due(), next.id: Due()])
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages","(zh-Hans)", "-AppleLocale","zh_CN",
-                                "-study.appearance","sky","-study.recallDelay","off",
+                                "-study.recallDelay","off",
                                 "-study.autoNext","YES","-study.holdSeconds","0","-study.motionLevel","2"]
+        // The argument domain takes precedence over AppStorage. Leave the theme
+        // writable so changing it in the sheet exercises the real preference.
         app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
         app.launch()
         let choices = app.buttons.matching(identifier: "practice.choice")
@@ -552,7 +554,7 @@ final class ReviewUITests: XCTestCase {
             let picker = app.segmentedControls["practice.theme"]
             XCTAssertTrue(picker.waitForExistence(timeout: 6))
             picker.buttons[theme].tap()
-            XCTAssertTrue(picker.buttons[theme].isSelected)
+            XCTAssertTrue(picker.buttons[theme].wait(for: \.isSelected, toEqual: true, timeout: 5))
             let voice = app.switches["practice.voice"].firstMatch
             XCTAssertTrue(voice.waitForExistence(timeout: 6))
             if voice.switches.firstMatch.exists { voice.switches.firstMatch.tap() } else { voice.tap() }
