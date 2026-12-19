@@ -49,7 +49,10 @@ struct StarWord: View {
         .tint(theme.accent)
         .accessibilityLabel(selected ? "移出重点词本" : "加入重点词本")
         .accessibilityIdentifier(identifier)
-        .modifier(HoldAction(title: "选择收藏词本", active: true, action: { shelves = true }, held: $held))
+        .modifier(HoldAction(title: "选择收藏词本", active: true, action: {
+            held = true
+            shelves = true
+        }))
         .sheet(isPresented: $shelves, onDismiss: { held = false }) {
             WordShelves(word: word, journal: journal).presentationDetents([.medium, .large])
         }
