@@ -77,6 +77,40 @@ jobs:
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$UDID" -b
 
+      - name: Build simulator tests for the motion recording
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project VocabularyPractice.xcodeproj -scheme VocabularyPractice \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tail -80
+
+      - name: Record feedback on the test simulator
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcrun simctl io "$UDID" recordVideo --codec=h264 feedback.mp4 > recorder.log 2>&1 &
+          PID=$!
+          stop_recording() { kill -INT "$PID" 2>/dev/null || true; wait "$PID" || true; }
+          trap stop_recording EXIT
+          xcodebuild test-without-building \
+            -project VocabularyPractice.xcodeproj -scheme VocabularyPractice \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -derivedDataPath build-test \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testAnswerAnimationFlowAndRecallDelay \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testCorrectAnswerAdvancesOnePageInLearningAndReview \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | awk '/Test Suite |Test Case |Executed |TEST.*(SUCCEEDED|FAILED)|error:/ { print; fflush() }' | tee motion-tests.log
+
+      - uses: actions/upload-artifact@v4
+        if: success() && hashFiles('iOS/feedback.mp4') != ''
+        with:
+          name: VocabularyPractice-feedback-motion
+          path: |
+            iOS/feedback.mp4
+            iOS/motion-tests.log
+          retention-days: 14
+
       - name: Run unit and interface tests
         run: |
           set -o pipefail
@@ -142,28 +176,4 @@ jobs:
           path: |
             iOS/test-summary.json
             iOS/build-test.log
-          retention-days: 14
-
-      - name: Record feedback on the test simulator
-        timeout-minutes: 8
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          xcrun simctl io "$UDID" recordVideo --codec=h264 feedback.mp4 > recorder.log 2>&1 &
-          PID=$!
-          stop_recording() { kill -INT "$PID" 2>/dev/null || true; wait "$PID" || true; }
-          trap stop_recording EXIT
-          xcodebuild test-without-building \
-            -project VocabularyPractice.xcodeproj -scheme VocabularyPractice \
-            -destination "platform=iOS Simulator,id=$UDID" \
-            -parallel-testing-enabled NO -derivedDataPath build-test \
-            -only-testing:VocabularyPracticeUITests/ReviewUITests/testAnswerAnimationFlowAndRecallDelay \
-            -only-testing:VocabularyPracticeUITests/ReviewUITests/testCorrectAnswerAdvancesOnePageInLearningAndReview \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | awk '/Test Suite |Test Case |Executed |TEST.*(SUCCEEDED|FAILED)|error:/ { print; fflush() }'
-
-      - uses: actions/upload-artifact@v4
-        if: success() && hashFiles('iOS/feedback.mp4') != ''
-        with:
-          name: VocabularyPractice-feedback-motion
-          path: iOS/feedback.mp4
           retention-days: 14

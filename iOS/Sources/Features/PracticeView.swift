@@ -630,7 +630,7 @@ struct PracticeView: View {
         // A clipped scroll area handles large fonts, long meanings and the keyboard.
         GeometryReader { proxy in
             let lifting = round.showsAnalysisDrawer && prompt.kind != .spelling
-            let motion = MistakePanelSlide.promptMotion(opening: lifting, reduced: subdued || !choiceMotion)
+            let motion = MistakePanelSlide.promptMotion(opening: lifting, reduced: subdued)
             VStack(spacing: 0) {
                 GeometryReader { viewport in
                     Group {
@@ -698,18 +698,11 @@ struct PracticeView: View {
         .frame(maxWidth: .infinity)
         .background {
             let shape = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36)
-            if round.showsAnalysisDrawer {
-                // A moving blur forces the text and glass behind it to be sampled every frame.
-                shape.fill(theme.feedbackSurface)
-                    .overlay { shape.strokeBorder(theme.ink.opacity(0.08), lineWidth: 0.75) }
-                    .ignoresSafeArea(edges: .bottom)
-            } else {
-                shape.fill(theme.feedbackSurface.opacity(scheme == .dark ? 0.95 : 0.86))
-                    .background(.ultraThinMaterial, in: shape)
-                    .ignoresSafeArea(edges: .bottom)
-                    .overlay { shape.strokeBorder(theme.ink.opacity(scheme == .dark ? 0.10 : 0.055), lineWidth: 0.75) }
-                    .shadow(color: .black.opacity(subdued ? 0 : 0.055), radius: 15, y: -4)
-            }
+            // Both feedback panels move. Avoid a full-width live backdrop
+            // and shadow on every swipe sample. Keep the glass controls.
+            shape.fill(theme.feedbackSurface)
+                .overlay { shape.strokeBorder(theme.ink.opacity(scheme == .dark ? 0.10 : 0.07), lineWidth: 0.75) }
+                .ignoresSafeArea(edges: .bottom)
         }
         .modifier(DrawerHandle(enabled: round.showsAnalysisDrawer, expanded: drawerExpanded, reduced: subdued) {
             guard !interrupted, drawerExpanded, self.round?.attempts == round.attempts,
@@ -740,6 +733,10 @@ struct PracticeView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
+                            // Move the cue and IPA as one unit without crossing
+                            // the outgoing instruction over compact phonetics.
+                            .transaction { $0.animation = nil }
+                            .geometryGroup()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     VStack(spacing: 0) {
@@ -820,6 +817,7 @@ struct PracticeView: View {
                 Text(instruction(prompt, word: word))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .transition(.identity)
             }
             if !compact, !focused, store.state.showLearningPictures, prompt.kind != .pictureWord, word.imageURL != nil {
                 media(word)
