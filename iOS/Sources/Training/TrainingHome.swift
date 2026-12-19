@@ -101,6 +101,15 @@ struct TrainingHome: View {
                         entry("专项强化", "scope", "犹豫 · 听辨 · 回忆", "targeted") {
                             TargetedPractice(words: practiceWords, journal: journal, audio: store.state.allowsReplay)
                         }
+                        entry("高频搭配", "text.word.spacing", "中文选搭配 · 10 题", "phrases") {
+                            SkillPractice(mode: .phrase, words: practiceWords, journal: journal, playable: store.state.allowsReplay)
+                        }
+                        entry("近音词辨析", "waveform", "听音选词 · 音标对照", "sounds") {
+                            SkillPractice(mode: .sound, words: practiceWords, journal: journal, playable: store.state.allowsReplay)
+                        }
+                        entry("词根词缀网络", "point.3.connected.trianglepath.dotted", "沿词基探索派生词", "network") {
+                            WordNetwork(words: practiceWords, playable: store.state.allowsReplay)
+                        }
                     }
                     Text("英语训练记录只保存在当前账号的本机空间，不提交到官方学习计划。")
                         .font(.caption).foregroundStyle(.secondary)

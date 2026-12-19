@@ -79,10 +79,10 @@ enum StudyAppearance: String, CaseIterable {
         case .standard:
             colors = [StudyTheme.background, StudyTheme.background]
         case .sky:
-            colors = [Self.adaptive(0xACD9FF, 0x153047), Self.adaptive(0xE1F2FF, 0x172738),
-                      Self.adaptive(0xF3F7FB, 0x111B25)]
+            colors = [Self.adaptive(0xACD9FF, 0x18191B), Self.adaptive(0xE1F2FF, 0x161719),
+                      Self.adaptive(0xF3F7FB, 0x121315)]
         case .ivory:
-            colors = [Self.adaptive(0xF8F4EF, 0x27221F), Self.adaptive(0xFFFCF8, 0x181614)]
+            colors = [Self.adaptive(0xF8F4EF, 0x1B1A19), Self.adaptive(0xFFFCF8, 0x181614)]
         }
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
@@ -102,7 +102,7 @@ enum StudyAppearance: String, CaseIterable {
     }
 
     var surface: Color {
-        self == .ivory ? Self.adaptive(0xFFFCF9, 0x302B28) : Self.adaptive(0xFCFDFF, 0x212F40)
+        self == .ivory ? Self.adaptive(0xFFFCF9, 0x242322) : Self.adaptive(0xFCFDFF, 0x212326)
     }
 
     var tile: Color {
@@ -121,9 +121,11 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         if theme == .standard {
             background(fallback, in: shape)
+                .glassEffect(.regular.tint((feedback ?? theme.accent).opacity(0.035)), in: shape)
         } else {
             background((feedback ?? theme.tile).opacity(feedback == nil ? 0.21 : 0.08), in: shape)
-                .glassEffect(.clear.tint((feedback ?? theme.tile).opacity(feedback == nil ? 0.13 : 0.04)).interactive(), in: shape)
+                .glassEffect(.clear.tint((feedback ?? theme.tile).opacity(feedback == nil ? 0.11 : 0.04)), in: shape)
+                .overlay { shape.strokeBorder(theme.ink.opacity(0.065), lineWidth: 0.75).allowsHitTesting(false) }
         }
     }
 }

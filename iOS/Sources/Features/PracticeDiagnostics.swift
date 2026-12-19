@@ -1,9 +1,12 @@
 import SwiftUI
 import Darwin
+import QuartzCore
 
 struct ExtraPreferences: View {
     @AppStorage("study.autoNext") private var autoNext = false
     @AppStorage("study.holdSeconds") private var holdSeconds = 0.0
+    @AppStorage("study.adaptiveTurns") private var adaptiveTurns = false
+    @AppStorage("study.focusMode") private var focus = false
     @AppStorage("study.speed") private var speed = 1.0
     @AppStorage("study.repeatCount") private var repeats = 1
     @AppStorage("study.sentenceVoice") private var sentences = false
@@ -20,7 +23,8 @@ struct ExtraPreferences: View {
         Section {
             Toggle("答对自动进入下一题", isOn: $autoNext).accessibilityIdentifier("practice.autoNext")
             if autoNext {
-                Stepper(holdSeconds == 0 ? "立即切题" : String(format: "停留 %.1f 秒", holdSeconds),
+                Toggle("自适应停留", isOn: $adaptiveTurns).accessibilityIdentifier("practice.adaptiveTurns")
+                Stepper(holdSeconds == 0 && !adaptiveTurns ? "立即切题" : String(format: adaptiveTurns ? "至少停留 %.1f 秒" : "停留 %.1f 秒", holdSeconds),
                         value: $holdSeconds, in: 0...5, step: 0.1)
             }
             Picker("答题字号", selection: $scale) {
@@ -29,6 +33,7 @@ struct ExtraPreferences: View {
                 Text("大").tag(1.15)
                 Text("特大").tag(1.3)
             }
+            Toggle("专注学习", isOn: $focus)
             Toggle("紧凑选项", isOn: $dense)
             Toggle("左手操作", isOn: $left)
             Picker("答题动效", selection: $motion) {
@@ -37,7 +42,7 @@ struct ExtraPreferences: View {
                 Text("标准").tag(2)
             }
         } header: { Text("阅读与切题") }
-        footer: { Text("自动切题会结束当前朗读。最后一题需手动结算。左手操作将下一题放在左侧。") }
+        footer: { Text("自适应按个人反应速度、提示和订正调整停留时间。倒计时可暂停，打开设置后需手动继续。立即切题会结束朗读，最后一题手动结算。专注模式隐藏状态栏、附图和次要说明。") }
         Section {
             Stepper("单词自动朗读 \(repeats) 次", value: $repeats, in: 1...3)
             Stepper(String(format: "答题语速  %.2f×", speed), value: $speed, in: 0.6...1.4, step: 0.05)
@@ -55,6 +60,17 @@ struct ExtraPreferences: View {
 final class PracticeMetrics {
     static let shared = PracticeMetrics()
     private(set) var samples: [Int] = []
+    private(set) var frames: [FrameWindow] = []
+    @ObservationIgnored private let probe = FrameProbe()
+
+    func sampleFrames() {
+        probe.start { [weak self] window in
+            guard let self else { return }
+            frames = Array(frames.suffix(49)) + [window]
+        }
+    }
+
+    func stopSampling() { probe.stop() }
     func finish(since start: TimeInterval) {
         let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         guard ms >= 0 else { return }
@@ -99,15 +115,68 @@ struct DiagnosticsSection: View {
                 LabeledContent("切题中位数 / 最慢", value: "\(results[results.count / 2]) / \(last) ms")
                 LabeledContent("超过 350 ms", value: "\(results.filter { $0 > 350 }.count) / \(results.count)")
             } else { Text("本次打开后暂无切题记录").foregroundStyle(.secondary) }
+            if let window = PracticeMetrics.shared.frames.last {
+                let recent = PracticeMetrics.shared.frames
+                LabeledContent("最近反馈最慢帧间隔", value: "\(window.peakMS) ms")
+                LabeledContent("较长帧间隔 / 采样数", value: "\(recent.reduce(0) { $0 + $1.long }) / \(recent.reduce(0) { $0 + $1.total })")
+            }
             if usage.failed > 0 { LabeledContent("资源读取失败", value: "\(usage.failed) 次") }
             Button("刷新统计") { refresh += 1 }
             NavigationLink("异常题目 · \(journal.records.issues?.count ?? 0)") { FlaggedQuestions(journal: journal) }
         } header: { Text("本机诊断") }
-        footer: { Text("统计最近 100 次从开始切题到新题视图出现的耗时，不等待动画结束。慢切题用于排查，不能直接推断掉帧。资源失败含断网和格式错误。") }
+        footer: { Text("统计最近 100 次从开始切题到新题视图出现的耗时，不等待动画结束。每次作答和切题后短时采集显示回调，超过预期间隔 1.5 倍记为较长。受系统调频影响，只用于排查卡顿。资源失败含断网和格式错误。") }
         .task(id: "\(refresh)-\(cleared)") {
             usage = await PracticeMedia.shared.usage()
             memory = PracticeMetrics.resident()
         }
+    }
+}
+
+struct FrameWindow {
+    var total = 0, long = 0, peakMS = 0
+    mutating func record(_ delta: TimeInterval, expected: TimeInterval) {
+        guard delta > 0, expected > 0, delta.isFinite, delta < 5 else { return }
+        total += 1
+        peakMS = max(peakMS, Int((delta * 1000).rounded()))
+        if delta > expected * 1.5 { long += 1 }
+    }
+}
+
+@MainActor private final class FrameProbe: NSObject {
+    private var link: CADisplayLink?
+    private var finish: ((FrameWindow) -> Void)?
+    private var window = FrameWindow()
+    private var last = CACurrentMediaTime()
+    private var deadline = CACurrentMediaTime()
+    private var expected: Double?
+
+    func start(_ publish: @escaping (FrameWindow) -> Void) {
+        deadline = CACurrentMediaTime() + 0.45
+        guard link == nil else { return }
+        last = CACurrentMediaTime()
+        expected = nil
+        window = FrameWindow()
+        finish = publish
+        let driver = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        link = driver
+        driver.add(to: .main, forMode: .common)
+    }
+    @objc private func frame(_ driver: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        let interval = driver.targetTimestamp - driver.timestamp
+        window.record(now - last, expected: expected ?? interval)
+        last = now
+        expected = interval
+        if now >= deadline {
+            let publish = finish
+            stop()
+            publish?(window)
+        }
+    }
+    func stop() {
+        link?.invalidate()
+        link = nil
+        finish = nil
     }
 }
 

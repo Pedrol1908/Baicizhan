@@ -15,9 +15,11 @@ enum RecallPace {
 /// The FSRS-6 memory equations, default weights from py-fsrs 6.3.0.
 /// No scheduling or writes. One conservative observation per word and round.
 struct Retention: Sendable {
-    private static let w: [Double] = [0.212,1.2931,2.3065,8.2956,6.4133,0.8334,3.0194,0.001,
+    static let defaults: [Double] = [0.212,1.2931,2.3065,8.2956,6.4133,0.8334,3.0194,0.001,
         1.8722,0.1666,0.796,1.4835,0.0614,0.2629,1.6483,0.6014,1.8729,0.5425,0.0912,0.0658,0.1542]
-    private static let factor = pow(0.9, -1 / w[20]) - 1
+    let parameters: RecallParameters
+    private var w: [Double] { parameters.weights }
+    private var factor: Double { parameters.factor }
     private(set) var stability: Double
     private(set) var difficulty: Double
     private(set) var last: Date
@@ -30,20 +32,22 @@ struct Retention: Sendable {
         return 3
     }
 
-    private static func initial(_ grade: Int) -> Double {
+    private static func initial(_ grade: Int, _ w: [Double]) -> Double {
         w[4] - exp(w[5] * Double(grade - 1)) + 1
     }
 
-    init(grade: Int, at date: Date) {
+    init(grade: Int, at date: Date, parameters: RecallParameters = .baseline) {
+        self.parameters = parameters
+        let w = parameters.weights
         let g = max(1, min(grade, 4))
-        stability = Self.w[g - 1]
-        difficulty = max(1, min(Self.initial(g), 10))
+        stability = w[g - 1]
+        difficulty = max(1, min(Self.initial(g, w), 10))
         last = date
     }
 
     func probability(at date: Date) -> Double {
         let t = max(0, date.timeIntervalSince(last) / 86400)
-        return pow(1 + Self.factor * t / stability, -Self.w[20])
+        return pow(1 + factor * t / stability, -w[20])
     }
 
     var threshold: Date { last.addingTimeInterval(86400 * stability) }
@@ -51,8 +55,8 @@ struct Retention: Sendable {
     mutating func observe(grade: Int, at date: Date) {
         guard date >= last, (1...4).contains(grade) else { return }
         let days = floor(date.timeIntervalSince(last) / 86400)
-        let s = stability, d = difficulty, w = Self.w
-        let r = pow(1 + Self.factor * days / s, -w[20])
+        let s = stability, d = difficulty
+        let r = pow(1 + factor * days / s, -w[20])
         let next: Double
         if days < 1 {
             let gain = exp(w[17] * (Double(grade) - 3 + w[18])) * pow(s, -w[19])
@@ -67,7 +71,7 @@ struct Retention: Sendable {
         }
         stability = max(0.001, next)
         let adjusted = d - w[6] * Double(grade - 3) * (10 - d) / 9
-        difficulty = min(10, max(1, w[7] * Self.initial(4) + (1 - w[7]) * adjusted))
+        difficulty = min(10, max(1, w[7] * Self.initial(4, w) + (1 - w[7]) * adjusted))
         last = date
         count += 1
     }
@@ -82,10 +86,13 @@ struct Retention: Sendable {
             }
             for (id, value) in batch { events[id, default: []].append(value) }
         }
-        return events.compactMapValues { samples in
-            let ordered = samples.sorted { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 < $1.0 }
+        let histories = events.mapValues { samples in
+            samples.sorted { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 < $1.0 }
+        }
+        let fit = RecallParameters.fit(histories)
+        return histories.compactMapValues { ordered in
             guard let first = ordered.first else { return nil }
-            var model = Self(grade: first.1, at: first.0)
+            var model = Self(grade: first.1, at: first.0, parameters: fit)
             for row in ordered.dropFirst() { model.observe(grade: row.1, at: row.0) }
             return model
         }

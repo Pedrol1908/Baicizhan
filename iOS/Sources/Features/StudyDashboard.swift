@@ -143,6 +143,10 @@ struct StudyDashboard: View {
                 } label: {
                     Label("记忆预测与五项能力", systemImage: "brain.head.profile")
                 }.accessibilityIdentifier("analysis.open")
+                NavigationLink { QualityReport(store: store) } label: {
+                    Label("学习质量与趋势", systemImage: "chart.bar.xaxis")
+                }.accessibilityIdentifier("quality.open")
+                if account.signedIn { BookEstimateRow(store: store, account: account, now: .now) }
             }
             Section("最近 7 天 · 本机") {
                 HStack(alignment: .top, spacing: 12) {

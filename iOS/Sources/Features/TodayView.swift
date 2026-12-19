@@ -8,6 +8,10 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var phase
     @State private var preparing: StudyMode?
     @State private var retrying: UUID?
+    @AppStorage(HomeModule.key) private var modules = HomeModule.standard
+    @AppStorage("study.examGoal") private var exam = ""
+    @State private var editor = false
+    @State private var snapshot: LearningQuality?
     @State private var lookup = false
     @State private var quick = false
     @State private var login = false
@@ -31,26 +35,29 @@ struct TodayView: View {
                                 startAccount(mode, plan: plan)
                             } else if !account.signedIn, let id = store.begin(mode) { openRound(id) }
                         }
-                        if account.signedIn {
-                            if let plan = account.plan, let book = plan.book {
-                                ReviewCalendarCard(account: account, plan: plan, now: context.date) { current in
-                                    startAccount(.review, plan: current)
-                                }
-                                MemoryHomeCard(account: account, plan: plan, title: book.title)
-                                    .id(plan.bookId)
-                            } else {
-                                AccountPlanCard(account: account, now: context.date)
-                            }
-                        } else {
-                            guestCalendar(on: context.date)
+                        if account.signedIn && account.plan?.book == nil {
+                            AccountPlanCard(account: account, now: context.date)
                         }
+                        ForEach(HomeModule.visible(modules)) { module in
+                            homeModule(module, date: context.date)
+                        }
+                        .buttonStyle(.plain)
                         if account.signedIn, let plan = account.plan, plan.book != nil {
                             supplementary(plan, now: context.date)
                         }
+                        Button("编辑首页", systemImage: "slider.horizontal.3") { editor = true }
+                            .buttonStyle(.glass).frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("home.edit")
                     }
                     .frame(maxWidth: 600)
                     .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 18)
                     .frame(maxWidth: .infinity)
+                    .task(id: "\(practicePresented)-\(phase == .active)-\(Calendar.current.startOfDay(for: context.date))-\(store.state.receipts.last?.id.uuidString ?? "")") {
+                        guard !practicePresented, phase == .active else { return }
+                        let data = store.training.insights
+                        let result = await Task.detached(priority: .utility) { LearningQuality(data, now: context.date) }.value
+                        if !Task.isCancelled { snapshot = result }
+                    }
                     .onChange(of: account.plan?.studyDay(at: context.date)) { _, day in
                         if let day, let plan = account.plan, day != plan.studyDay(at: plan.readAt) {
                             refreshWhenActive()
@@ -60,6 +67,7 @@ struct TodayView: View {
             }
             .background(theme.homeCanvas(in: colorScheme).ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $editor) { EditHome() }
             .sheet(isPresented: $lookup) { LookupSheet(store: store) }
             .sheet(isPresented: $quick) { QuickStudySheet(store: store, account: account) }
             .sheet(isPresented: $login) { AccountLoginView(account: account) }
@@ -79,6 +87,48 @@ struct TodayView: View {
                 }
             }
             .refreshable { await account.refresh() }
+        }
+    }
+
+    @ViewBuilder private func homeModule(_ item: HomeModule, date: Date) -> some View {
+        switch item {
+        case .calendar:
+            if account.signedIn, let plan = account.plan, plan.book != nil {
+                ReviewCalendarCard(account: account, plan: plan, now: date) { startAccount(.review, plan: $0) }
+            } else if !account.signedIn { guestCalendar(on: date) }
+        case .memory:
+            if account.signedIn, let plan = account.plan, let book = plan.book {
+                MemoryHomeCard(account: account, plan: plan, title: book.title).id(plan.bookId)
+            } else if !account.signedIn {
+                Button { login = true } label: {
+                    HomeFeatureRow(symbol: "brain.head.profile", title: "记忆曲线", detail: "登录后查看官方记忆记录")
+                }
+            }
+        case .weak:
+            if let snapshot {
+                let count = snapshot.risks.filter(\.today).count
+                NavigationLink { WeakWordList(store: store, report: snapshot) } label: {
+                    HomeFeatureRow(symbol: "scope", title: "今日薄弱词",
+                                   detail: count == 0 ? "查看顽固词和疑似假性掌握" : "\(count) 词 · 查看原因与强化练习")
+                }.accessibilityIdentifier("home.weak")
+            }
+        case .report:
+            NavigationLink { QualityReport(store: store) } label: {
+                HomeFeatureRow(symbol: "chart.bar.xaxis", title: "学习质量报告",
+                               detail: snapshot?.period(7).rate.map { "近 7 天独立答对率 \($0)%" } ?? "查看首答与学习趋势")
+            }.accessibilityIdentifier("home.report")
+        case .finish:
+            if account.signedIn {
+                NavigationLink { StudyDashboard(store: store, account: account) } label: {
+                    BookEstimateRow(store: store, account: account, now: date)
+                }
+            }
+        case .exam:
+            Button { editor = true } label: {
+                let goal = ExamGoal.read(exam)
+                HomeFeatureRow(symbol: "calendar.badge.clock", title: goal?.caption(date) ?? "四六级倒计时",
+                               detail: goal?.date.formatted(date: .abbreviated, time: .omitted) ?? "设置笔试日期")
+            }.accessibilityIdentifier("home.exam")
         }
     }
 
@@ -230,15 +280,6 @@ struct TodayView: View {
                     }.font(.subheadline.weight(.medium)).contentShape(.rect)
                 }.accessibilityLabel("登录查看今日计划")
             }.padding(17).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-            Button { login = true } label: {
-                HStack(spacing: 12) {
-                    HomeCurveIcon()
-                    Text("记忆曲线").font(.headline)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(17).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-            }.buttonStyle(.plain).accessibilityHint("登录后查看官方记忆记录")
         }
     }
 

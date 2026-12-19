@@ -43,6 +43,96 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testAdaptiveCountdownAndDrawerWithGradedHints() throws {
+        continueAfterFailure = false
+        let first = Word(text: "adapt", meaning: "适应", example: "People adapt to change.", phoneticUS: "/əˈdæpt/")
+        let fixture = Fixture(words: [first, Word(text: "adopt", meaning: "采用", phoneticUS: "/əˈdɑpt/"),
+                                    Word(text: "aside", meaning: "在旁边"), Word(text: "advice", meaning: "建议")], progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-study.appearance","sky",
+                                "-study.autoNext","YES","-study.holdSeconds","5","-study.adaptiveTurns","YES",
+                                "-study.focusMode","NO"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let hint = app.buttons["提示"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 8))
+        hint.tap()
+        XCTAssertTrue(app.staticTexts["hint.level1"].waitForExistence(timeout: 4))
+        hint.tap()
+        XCTAssertTrue(app.staticTexts["hint.level2"].waitForExistence(timeout: 4))
+        capture(app, name: "guided-hints")
+        let options = app.buttons.matching(identifier: "practice.choice")
+        let wrong = options.matching(NSPredicate(format: "label == %@", "adopt")).firstMatch
+        wrong.tap()
+        let expand = app.buttons["contrast.expand"].firstMatch
+        XCTAssertTrue(expand.waitForExistence(timeout: 6))
+        expand.tap()
+        capture(app, name: "expanded-drawer")
+        let advance = app.buttons["practice.advance"]
+        XCTAssertTrue(advance.isHittable)
+        advance.tap()
+        let right = options.matching(NSPredicate(format: "label == %@", "adapt")).firstMatch
+        XCTAssertTrue(right.waitForExistence(timeout: 5))
+        right.tap()
+        let timer = app.buttons["practice.timer"]
+        XCTAssertTrue(timer.waitForExistence(timeout: 4))
+        timer.tap()
+        XCTAssertEqual(timer.label, "继续自动切题")
+        capture(app, name: "paused-countdown")
+        timer.tap()
+        XCTAssertTrue(timer.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(options.firstMatch.isEnabled)
+    }
+
+    @MainActor
+    func testHomeCustomizationAndNewTrainingEntries() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = Fixture(words: [Word(text: "adapt", meaning: "适应")], progress: [:])
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let button = app.buttons["home.edit"]
+        XCTAssertTrue(button.waitForExistence(timeout: 12))
+        for _ in 0..<3 where !button.isHittable { app.swipeUp() }
+        button.tap()
+        XCTAssertTrue(app.buttons["home.edit.done"].waitForExistence(timeout: 6))
+        capture(app, name: "home-editor")
+        app.buttons["home.edit.done"].tap()
+        let report = app.buttons["home.report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 6))
+        report.tap()
+        XCTAssertTrue(app.navigationBars["学习质量报告"].waitForExistence(timeout: 6))
+        capture(app, name: "quality-report")
+        app.tabBars.buttons["英语训练"].tap()
+        for key in ["phrases","sounds","network"] {
+            let entry = app.buttons["training." + key]
+            for _ in 0..<5 where !entry.isHittable { app.swipeUp() }
+            XCTAssertTrue(entry.isHittable)
+            entry.tap()
+            if key == "network" {
+                let first = app.buttons.matching(identifier: "network.node").firstMatch
+                XCTAssertTrue(first.waitForExistence(timeout: 10))
+                first.tap()
+                capture(app, name: "word-family")
+            } else {
+                let options = app.buttons.matching(identifier: "skill.option")
+                XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 10))
+                XCTAssertEqual(options.count, key == "phrases" ? 4 : 2)
+                if key == "sounds" { app.buttons["skill.play"].tap() }
+                options.firstMatch.tap()
+                XCTAssertTrue(app.buttons["skill.next"].waitForExistence(timeout: 5))
+                capture(app, name: key == "phrases" ? "phrase-quiz" : "sound-quiz")
+                app.navigationBars.buttons.firstMatch.tap()
+            }
+        }
+    }
+
+    @MainActor
     func testCompactAndAccessibilityLayoutsKeepReviewControlsReachable() throws {
         continueAfterFailure = false
         let word = Word(text: "adapt", meaning: "适应", example: "People adapt to change.", phoneticUS: "/əˈdæpt/")

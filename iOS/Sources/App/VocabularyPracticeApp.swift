@@ -25,7 +25,11 @@ struct VocabularyPracticeApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
-                .task { await Task.detached(priority: .utility) { WordInsight.prepare() }.value }
+                .task { await Task.detached(priority: .utility) {
+                    WordInsight.prepare()
+                    _ = WordSource.roots.count
+                    _ = WordSource.all.count
+                }.value }
                 #if DEBUG && targetEnvironment(simulator)
                 .preferredColorScheme(reviewUIFixture != nil && ProcessInfo.processInfo.arguments.contains("-previewDark") ? .dark : nil)
                 #endif

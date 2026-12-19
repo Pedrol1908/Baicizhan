@@ -55,6 +55,7 @@ struct MistakeWordGrid: View {
     let wrong: String
     let meaning: String?
     let otherGloss: String?
+    var alternative = false
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
@@ -80,7 +81,7 @@ struct MistakeWordGrid: View {
         HStack(spacing: 5) {
             Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .accessibilityHidden(true)
-            Text(correct ? "正确词" : "误选词")
+            Text(correct ? "正确词" : (alternative ? "对照词" : "误选词"))
                 .accessibilityIdentifier(correct ? "contrast.target.title" : "contrast.wrong.title")
         }
         .font(.caption.weight(.semibold))
@@ -128,6 +129,8 @@ struct ContrastPanel: View {
                     side(pair.wrong, other: pair.target, meaning: pair.otherGloss, ipa: pair.wrongIPA, correct: false)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                PronunciationContrast(pair: pair)
+                Text(pair.distinction).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 if audio { PairPlayback(pair: pair).frame(maxWidth: .infinity) }
             }
         }
@@ -235,7 +238,7 @@ struct FeedbackActions<Next: View>: View {
                     }
                     .frame(height: 80)
                 }
-            } else if !round.showMistakeTip {
+            } else if !round.showsAnalysisDrawer {
                 HStack(spacing: 8) {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(theme.incorrect)
                     Text("\(word.text)  \(word.studyMeaning)").lineLimit(3).minimumScaleFactor(0.84)
@@ -249,7 +252,7 @@ struct FeedbackActions<Next: View>: View {
                 }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
-                if round.showMistakeTip, store.state.allowsReplay, let choice = round.mistakenChoice,
+                if round.showsAnalysisDrawer, store.state.allowsReplay, let choice = round.mistakenChoice,
                    let pair = journal.records.pairs[Confusion.key(word, choice)] {
                     PairPlayback(pair: pair, compact: true).fixedSize()
                 } else {
@@ -308,6 +311,11 @@ struct ReportCard: View {
                 if !weak.isEmpty {
                     RecallButton(title: "强化薄弱词", words: weak, pronunciation: store.state.allowsReplay,
                                  identifier: "report.recall")
+                    NavigationLink {
+                        SkillPractice(mode: .weak, words: weak, journal: store.training, playable: store.state.allowsReplay)
+                    } label: {
+                        Label("拼写自测与错题再练", systemImage: "keyboard")
+                    }.accessibilityIdentifier("result.reinforce")
                     ForEach(weak) { word in
                         LabeledContent(word.text, value: report.reasons(word.id)).font(.subheadline)
                     }

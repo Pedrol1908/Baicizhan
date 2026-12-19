@@ -98,7 +98,9 @@ struct AbilityDetails: View {
             } else { Text("尚无新学或复习首答，暂不预测。") }
         } header: { Text("FSRS-6 · 本机估算") }
         footer: {
-            Text("使用默认参数，按你的首答对错、提示、蒙对与耗时估计难度。同组取最低评分。预测不改变官方复习日期与词序。")
+            if let fit = row.memory?.parameters {
+                Text(fit.summary + "。同组取最低评分。累计至少 60 次间隔满 24 小时的回忆后，尝试拟合初始稳定性、答对增益、遗忘后稳定性和衰减。留出近期记录验证，预测改善才采用。官方安排不变。")
+            }
         }
         Section {
             ForEach(WordSkill.allCases, id: \.self) { skill in

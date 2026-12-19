@@ -86,6 +86,9 @@ struct Derivation: View {
                     }
                 }
             }.accessibilityIdentifier("insight.derived")
+            NavigationLink("探索同词基与词缀") {
+                FamilyNode(term: word.key, playable: false)
+            }
             Text("MorphyNet · 英语维基词典派生关系。仅标注有记录的构词成分。")
                 .font(.caption).foregroundStyle(.secondary)
         }

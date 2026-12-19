@@ -7,7 +7,7 @@ struct WordInsight: Decodable {
     var c: [Int]?
     var i: String?
 
-    private static let entries: [String: WordInsight] = {
+    static let entries: [String: WordInsight] = {
         guard let url = Bundle.main.url(forResource: "StudyLexicon", withExtension: "json"),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               let entries = try? JSONDecoder().decode([String: WordInsight].self, from: data) else { return [:] }

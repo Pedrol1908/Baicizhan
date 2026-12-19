@@ -101,10 +101,17 @@ struct MistakeEntrance: ViewModifier {
     }
 }
 
+extension StudyRound {
+    var showsAnalysisDrawer: Bool {
+        showMistakeTip || (mode == .learning && feedback?.correct == false && current != nil)
+    }
+}
+
 struct MistakeTipView: View {
     let word: VocabularyWord
     let choice: StudyChoice?
     let pair: Confusion?
+    let expanded: Bool
     let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
@@ -114,8 +121,8 @@ struct MistakeTipView: View {
                 HStack(spacing: 6) {
                     Text(pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     Spacer()
-                    Text("展开辨析")
-                    Image(systemName: "chevron.up").font(.caption2.bold())
+                    Text(expanded ? "收起辨析" : "展开辨析")
+                    Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.bold())
                 }
                 .font(.caption.bold()).foregroundStyle(theme.accent)
                 .frame(minHeight: 24).contentShape(.rect)
@@ -123,6 +130,7 @@ struct MistakeTipView: View {
             if let pair {
                 MistakeWordGrid(target: word.text, wrong: pair.wrong, meaning: word.studyMeaning,
                                 otherGloss: pair.otherGloss)
+                PronunciationContrast(pair: pair)
             } else if let choice {
                 MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
                                 otherGloss: choice.meaning ?? choice.title)
@@ -130,9 +138,17 @@ struct MistakeTipView: View {
                 term(word.text, gloss: word.studyMeaning, correct: true)
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(MemoryCue.tip(for: word, against: choice?.word))
+                Text(pair?.distinction ?? MemoryCue.tip(for: word, against: choice?.word))
                     .font(.subheadline).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("memory.tip")
+                if expanded {
+                    let tip = MemoryCue.tip(for: word, against: choice?.word)
+                    if let pair, tip != pair.distinction { Text(tip).foregroundStyle(.secondary) }
+                    if let sentence = word.example {
+                        Divider()
+                        ExampleText(sentence: sentence, word: word, revealed: true)
+                    }
+                }
                 if let pair, let left = WordInsight.lookup(word.text).p?.first,
                    let right = WordInsight.lookup(pair.wrong).p?.first {
                     Divider()
