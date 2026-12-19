@@ -28,6 +28,7 @@ extension Confusion {
 
 struct PronunciationContrast: View {
     let pair: Confusion
+    @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
     @Environment(\.studyAppearance) private var theme
 
     static func clean(_ value: String) -> String {
@@ -59,11 +60,10 @@ struct PronunciationContrast: View {
     }
 
     var body: some View {
-        let localA = WordInsight.lookup(pair.target).i
-        let localB = WordInsight.lookup(pair.wrong).i
-        let sameSource = localA != nil && localB != nil
-        let a = Self.clean((sameSource ? localA : pair.targetIPA) ?? "")
-        let b = Self.clean((sameSource ? localB : pair.wrongIPA) ?? "")
+        let localA = PaperIndex.pronunciation(pair.target, accent: accent)
+        let localB = PaperIndex.pronunciation(pair.wrong, accent: accent)
+        let a = Self.clean(localA ?? (accent == .us ? pair.targetIPA : nil) ?? "")
+        let b = Self.clean(localB ?? (accent == .us ? pair.wrongIPA : nil) ?? "")
         if !a.isEmpty && !b.isEmpty {
             HStack(alignment: .top, spacing: 20) {
                 phonemes(a, other: b, tint: theme.correct).frame(maxWidth: .infinity, alignment: .leading)

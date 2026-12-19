@@ -116,7 +116,7 @@ enum StudyMeaning {
         return result.isEmpty ? label : result
     }
 
-    static func compact(_ raw: String, word: String = "", limit: Int = 4) -> String {
+    static func compact(_ raw: String, word: String = "", limit: Int = 4, context: String? = nil) -> String {
         let scores = counts[VocabularyWord.normalized(word)] ?? [:]
         let separators = CharacterSet(charactersIn: ";；,，、\n\r。")
         let stops = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".。"))
@@ -149,7 +149,8 @@ enum StudyMeaning {
             let key = gloss.replacingOccurrences(of: #"（[^（）]*）|\([^()]*\)"#, with: "",
                                                  options: .regularExpression).trimmingCharacters(in: stops)
             guard !gloss.isEmpty, seen.insert(gloss).inserted else { continue }
-            senses.append((pos.lowercased(), gloss, scores[key] ?? 0, senses.count))
+            let contextual = key.count >= 2 && context?.contains(key) == true
+            senses.append((pos.lowercased(), gloss, (scores[key] ?? 0) + (contextual ? 1_000_000 : 0), senses.count))
         }
         // Rank individual senses before grouping. Never infer a part of speech that
         // the source did not supply, or silently add a different dictionary sense.

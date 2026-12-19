@@ -5,6 +5,8 @@ import QuartzCore
 struct ExtraPreferences: View {
     @AppStorage("study.autoNext") private var autoNext = false
     @AppStorage("study.holdSeconds") private var holdSeconds = 0.0
+    @AppStorage("study.waitSpeech") private var waitSpeech = false
+    @AppStorage("study.thumbReach") private var thumbReach = false
     @AppStorage("study.adaptiveTurns") private var adaptiveTurns = false
     @AppStorage("study.focusMode") private var focus = false
     @AppStorage("study.speed") private var speed = 1.0
@@ -23,6 +25,7 @@ struct ExtraPreferences: View {
         Section {
             Toggle("答对自动进入下一题", isOn: $autoNext).accessibilityIdentifier("practice.autoNext")
             if autoNext {
+                Toggle("朗读结束后再切题", isOn: $waitSpeech).accessibilityIdentifier("practice.waitSpeech")
                 Toggle("自适应停留", isOn: $adaptiveTurns).accessibilityIdentifier("practice.adaptiveTurns")
                 Stepper(holdSeconds == 0 && !adaptiveTurns ? "立即切题" : String(format: adaptiveTurns ? "至少停留 %.1f 秒" : "停留 %.1f 秒", holdSeconds),
                         value: $holdSeconds, in: 0...5, step: 0.1)
@@ -35,6 +38,7 @@ struct ExtraPreferences: View {
             }
             Toggle("专注学习", isOn: $focus)
             Toggle("紧凑选项", isOn: $dense)
+            Toggle("单手布局", isOn: $thumbReach)
             Toggle("左手操作", isOn: $left)
             Picker("答题动效", selection: $motion) {
                 Text("关闭").tag(0)
@@ -42,7 +46,7 @@ struct ExtraPreferences: View {
                 Text("标准").tag(2)
             }
         } header: { Text("阅读与切题") }
-        footer: { Text("自适应按个人反应速度、提示和订正调整停留时间。倒计时可暂停，打开设置后需手动继续。立即切题会结束朗读，最后一题手动结算。专注模式隐藏状态栏、附图和次要说明。") }
+        footer: { Text("自适应按个人反应速度、提示和订正调整停留时间。倒计时可暂停，打开设置后需手动继续。开启等待朗读后，倒计时与语音都结束才切题，最后一题手动结算。专注模式隐藏状态栏、附图和次要说明。") }
         Section {
             Stepper("单词自动朗读 \(repeats) 次", value: $repeats, in: 1...3)
             Stepper(String(format: "答题语速  %.2f×", speed), value: $speed, in: 0.6...1.4, step: 0.05)
@@ -158,6 +162,13 @@ struct FrameWindow {
         window = FrameWindow()
         finish = publish
         let driver = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        if !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled,
+           let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first {
+            let maximum = Float(screen.maximumFramesPerSecond)
+            if maximum > 60 {
+                driver.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: maximum, preferred: maximum)
+            }
+        }
         link = driver
         driver.add(to: .main, forMode: .common)
     }

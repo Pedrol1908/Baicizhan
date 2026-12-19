@@ -115,6 +115,17 @@ final class ListeningPlayback {
         }
     }
 
+    @discardableResult
+    func playLine(_ line: ListeningLine) -> Bool {
+        guard ready, error == nil, duration.isFinite, line.start >= 0, line.start < duration,
+              line.end <= duration + 0.25, min(duration, line.end) >= line.start + 0.1 else { return false }
+        loop.markStart(at: line.start, duration: duration)
+        loop.markEnd(at: min(duration, line.end), duration: duration)
+        playing = true
+        applySegment()
+        return true
+    }
+
     func markStart() {
         let position = elapsed
         guard position.isFinite, position >= 0, duration.isFinite, position < duration else { return }

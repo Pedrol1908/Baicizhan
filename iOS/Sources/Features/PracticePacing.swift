@@ -26,13 +26,14 @@ struct TurnCountdown: Equatable {
         if paused { started = now }
     }
 
-    static func duration(base: Double, adaptive: Bool, row: StudyMoment?, correction: Bool, context: Bool) -> Double {
+    static func duration(base: Double, adaptive: Bool, row: StudyMoment?, correction: Bool, context: Bool, streak: Int = 0) -> Double {
         let manual = min(5, max(0, base))
         guard adaptive else { return manual }
         if correction || row?.hinted == true || row?.guessed == true { return max(manual, 2.6) }
         if row?.hesitant == true || context { return max(manual, 1.9) }
         let pace = Double(row?.ms ?? 2400) / Double(max(1, row?.cutoffMS ?? 5000))
-        return max(manual, min(1.6, max(0.8, pace * 1.8)))
+        let bonus = row?.independent == true ? min(0.40, Double(max(0, streak - 2)) * 0.08) : 0
+        return max(manual, min(1.6, max(0.8, pace * 1.8)) - bonus)
     }
 }
 
@@ -87,17 +88,26 @@ struct StageMeter: View {
         HStack(spacing: 5) {
             ForEach(parts) { stage in
                 let active = stage.id == round.current?.stage
-                let color = active && round.needsCorrection == true ? Color.orange : theme.accent
+                let color = stage.done == stage.total ? theme.correct : theme.accent
+                let waiting = Set(round.prompts.dropFirst(round.position + (round.feedback?.correct == true ? 1 : 0))
+                    .filter { $0.isRetry && ($0.stage ?? 0) == stage.id }.map(\.wordID)).count
                 GeometryReader { box in
                     Capsule().fill(color.opacity(active ? 0.22 : 0.11))
                         .overlay(alignment: .leading) {
                             Capsule().fill(color).frame(width: box.size.width * CGFloat(stage.done) / CGFloat(max(1, stage.total)))
+                        }
+                        .overlay(alignment: .trailing) {
+                            if waiting > 0 {
+                                Capsule().fill(active && round.needsCorrection == true ? theme.incorrect : Color.orange)
+                                    .frame(width: box.size.width * CGFloat(waiting) / CGFloat(max(1, stage.total)))
+                            }
                         }
                 }.frame(height: 5)
             }
         }.animation(reduced ? nil : .easeOut(duration: 0.16), value: parts)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("分阶段进度")
+            .accessibilityHint(round.needsCorrection == true ? "正在订正" : "橙色段表示待独立回练")
             .accessibilityValue(parts.enumerated().map { "第\($0.offset + 1)轮 \($0.element.done)/\($0.element.total)" }.joined(separator: "，"))
             .accessibilityIdentifier("practice.segments")
     }

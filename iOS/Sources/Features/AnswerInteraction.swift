@@ -35,7 +35,7 @@ struct QuestionArrival: ViewModifier {
             .offset(x: !arrived && turn?.reduceMotion == false ? 14 : 0)
             .onAppear {
                 guard !arrived else { return }
-                if let started { PracticeMetrics.shared.finish(since: started) }
+                if let started { StudyTrace.event("Question visible"); PracticeMetrics.shared.finish(since: started) }
                 withAnimation(turn?.animation) { arrived = true }
             }
     }
@@ -111,15 +111,16 @@ struct AccentLine: View {
     @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
 
     var body: some View {
-        let us = word.phoneticUS ?? WordInsight.lookup(word.text).i
-        if us != nil || word.phoneticUK != nil {
+        let us = PracticeAccent.us.phonetic(word)
+        let uk = PracticeAccent.uk.phonetic(word)
+        if us != nil || uk != nil {
             Button {
                 accent = accent == .us ? .uk : .us
                 if playable { WordSpeech.shared.sayWord(word, accent: accent) }
             } label: {
                 HStack(spacing: 8) {
                     Text(accent == .us ? "美" : "英").font(.caption.bold()).foregroundStyle(.secondary)
-                    StressMark(text: (accent == .us ? us : word.phoneticUK) ?? "暂无音标")
+                    StressMark(text: (accent == .us ? us : uk) ?? "暂无音标")
                         .font(.title3).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, minHeight: 36).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityIdentifier("practice.phonetic")
@@ -147,7 +148,7 @@ struct GlossPreview: Identifiable {
     }
 }
 
-struct MeaningLabel: View {
+struct MeaningLabel: View, Equatable {
     let text: String
     let fontSize: CGFloat
     var body: some View {
@@ -197,7 +198,9 @@ struct ReadAlong: View {
     @State private var term: String?
     @State private var system = false
     var body: some View {
-        Text(ExampleText.style(Self.links(sentence), text: sentence, focus: focus, tint: theme.emphasis))
+        Text(WordSpeech.shared.cursor.mark(
+            ExampleText.style(Self.links(sentence), text: sentence, focus: focus, tint: theme.emphasis),
+            text: sentence, color: theme.accent))
             .tint(.primary)
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "studyword" else { return .discarded }
@@ -213,7 +216,7 @@ struct ReadAlong: View {
                     let gloss = exact?.zh ?? lemma.flatMap { WordSource.lookup($0)?.zh }
                     NavigationStack {
                         List {
-                            if let ipa = entry.i { StressMark(text: ipa) }
+                            if let ipa = PaperIndex.pronunciation(key, accent: .current) { StressMark(text: ipa) }
                             if let lemma { Text("原形  \(lemma)") }
                             if let gloss {
                                 Text(gloss)

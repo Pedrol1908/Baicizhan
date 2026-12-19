@@ -1,5 +1,12 @@
 import Foundation
 import ImageIO
+import AVFoundation
+import os
+
+enum StudyTrace {
+    private static let log = OSLog(subsystem: "com.pedrol1908.vocabularypractice", category: "Practice")
+    static func event(_ name: StaticString) { os_signpost(.event, log: log, name: name) }
+}
 
 enum PracticeAccent: String, CaseIterable {
     case us, uk
@@ -63,7 +70,7 @@ enum PracticeAsset: Hashable, Sendable {
 }
 
 /// Private, purgeable memory only. A foreground request joins an in-flight prefetch.
-/// No disk files, cookies, player creation or audio session changes during prefetch.
+/// No disk files, cookies or audio session activation during prefetch.
 actor PracticeMedia {
     static let shared = PracticeMedia()
     typealias Fetch = @Sendable (URL) async throws -> (Data, URLResponse)
@@ -75,6 +82,18 @@ actor PracticeMedia {
         return storage
     }()
     private var flights: [PracticeAsset: Task<Data, Error>] = [:]
+    private let bitmaps: NSCache<NSString, CGImage> = {
+        let memory = NSCache<NSString, CGImage>()
+        memory.countLimit = 8
+        memory.totalCostLimit = 16 * 1024 * 1024
+        return memory
+    }()
+    private let audio: NSCache<NSString, AVAudioPlayer> = {
+        let memory = NSCache<NSString, AVAudioPlayer>()
+        memory.countLimit = 4
+        memory.totalCostLimit = 4 * 1024 * 1024
+        return memory
+    }()
     private var generation = 0
     private var keys = Set<PracticeAsset>()
     private var failed = 0
@@ -89,7 +108,7 @@ actor PracticeMedia {
             case .image: bytes.images += data.length
             }
         }
-        for name in ["StudyLexicon", "ReadingLexicon", "WordSources", "MorphyNet", "ExamSenseCounts"] {
+        for name in ["StudyLexicon", "ReadingLexicon", "WordSources", "MorphyNet", "ExamSenseCounts", "BritishIPA", "PaperCounts"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "json"),
                let count = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
                 bytes.dictionary += count
@@ -118,12 +137,63 @@ actor PracticeMedia {
         generation += 1
         cache.removeAllObjects()
         keys.removeAll()
+        bitmaps.removeAllObjects()
+        audio.removeAllObjects()
+        PreparedChoices.clear()
         StudyMeaning.resetTiles()
         for flight in flights.values { flight.cancel() }
         flights.removeAll()
     }
 
-    func discard(_ item: PracticeAsset) { cache.removeObject(forKey: item.cacheKey) }
+    func discard(_ item: PracticeAsset) {
+        cache.removeObject(forKey: item.cacheKey)
+        audio.removeObject(forKey: item.cacheKey)
+        if case .image = item { bitmaps.removeAllObjects() }
+        keys.remove(item)
+    }
+
+    static func thumbnailSize(_ pixels: Int) -> Int {
+        pixels <= 512 ? 512 : pixels <= 850 ? 850 : pixels <= 1280 ? 1280 : 1600
+    }
+
+    func thumbnail(_ url: URL, pixels: Int) async throws -> CGImage {
+        let item = PracticeAsset.image(url)
+        let size = Self.thumbnailSize(pixels)
+        let key = ("\(size)|" + url.absoluteString) as NSString
+        if let hit = bitmaps.object(forKey: key) { return hit }
+        let token = generation
+        let data = try await load(item)
+        try Task.checkCancellation()
+        guard token == generation else { throw CancellationError() }
+        if let hit = bitmaps.object(forKey: key) { return hit }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: size,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            discard(item)
+            throw URLError(.cannotDecodeContentData)
+        }
+        if cache.object(forKey: item.cacheKey) != nil {
+            bitmaps.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+        }
+        return image
+    }
+
+    func player(_ item: PracticeAsset) async throws -> AVAudioPlayer {
+        let token = generation
+        if let hit = audio.object(forKey: item.cacheKey) {
+            audio.removeObject(forKey: item.cacheKey)
+            return hit
+        }
+        let data = try await load(item)
+        try Task.checkCancellation()
+        guard token == generation else { throw CancellationError() }
+        return try AVAudioPlayer(data: data)
+    }
 
     func load(_ item: PracticeAsset) async throws -> Data {
         try Task.checkCancellation()
@@ -167,11 +237,21 @@ actor PracticeMedia {
         }
     }
 
-    func warm(_ items: [PracticeAsset]) async {
+    func warm(_ items: [PracticeAsset], pixels: Int = 1280) async {
         // One speculative transfer at a time leaves room for the visible card.
         for item in items {
             guard !Task.isCancelled else { return }
-            _ = try? await load(item)
+            switch item {
+            case .image(let url):
+                _ = try? await thumbnail(url, pixels: pixels)
+            case .audio:
+                guard audio.object(forKey: item.cacheKey) == nil,
+                      let data = try? await load(item), !Task.isCancelled,
+                      cache.object(forKey: item.cacheKey) != nil,
+                      let decoder = try? AVAudioPlayer(data: data) else { continue }
+                // Prepare/play only in WordSpeech after the user asks for audio.
+                audio.setObject(decoder, forKey: item.cacheKey, cost: data.count)
+            }
         }
     }
 }

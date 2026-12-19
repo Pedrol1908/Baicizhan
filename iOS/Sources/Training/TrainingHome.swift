@@ -110,6 +110,18 @@ struct TrainingHome: View {
                         entry("词根词缀网络", "point.3.connected.trianglepath.dotted", "沿词基探索派生词", "network") {
                             WordNetwork(words: practiceWords, playable: store.state.allowsReplay)
                         }
+                        entry("四六级冲刺", "calendar.badge.clock", "真题覆盖 · 30 天计划", "sprint") {
+                            ExamCoach(store: store, profile: reader, words: practiceWords)
+                        }
+                        entry("每日翻译", "text.bubble", "每日一句 · 对照译文", "dailyTranslation") {
+                            DailyTranslation(journal: journal, band: ExamGoal.read(UserDefaults.standard.string(forKey: "study.examGoal") ?? "")?.level == "六级" ? 6 : 4)
+                        }
+                        entry("写作替换词", "pencil.and.list.clipboard", "输入句子 · 选择表达", "alternatives") {
+                            WritingAlternatives()
+                        }
+                        entry("本机逐句精听", "captions.bubble", "导入音频 · 逐词高亮", "localListening") {
+                            LocalListening()
+                        }
                     }
                     Text("英语训练记录只保存在当前账号的本机空间，不提交到官方学习计划。")
                         .font(.caption).foregroundStyle(.secondary)

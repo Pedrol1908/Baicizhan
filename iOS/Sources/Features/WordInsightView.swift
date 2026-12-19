@@ -86,6 +86,7 @@ struct WordInsightSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.studyAppearance) private var theme
     @Environment(\.scenePhase) private var phase
+    @AppStorage(PracticeAccent.preference) private var preferredAccent = PracticeAccent.us
     @State private var noteOpen = false
     @State private var grammar = false
     @State private var dictionary: String?
@@ -103,7 +104,7 @@ struct WordInsightSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
                             StudyHeadword(word: word, enabled: store.state.allowsReplay).font(.largeTitle.bold())
-                            if let ipa = word.phoneticUS ?? entry.i { StressMark(text: ipa).foregroundStyle(.secondary) }
+                            if let ipa = preferredAccent.phonetic(word) { StressMark(text: ipa).foregroundStyle(.secondary) }
                             Text(word.studyMeaning).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
@@ -111,8 +112,8 @@ struct WordInsightSheet: View {
                     }
                     if store.state.allowsReplay {
                         HStack {
-                            sound("美音", language: "en-US", recording: word.audioUS, ipa: word.phoneticUS)
-                            sound("英音", language: "en-GB", recording: word.audioUK, ipa: word.phoneticUK)
+                            sound("美音", language: "en-US", recording: word.audioUS, ipa: PracticeAccent.us.phonetic(word))
+                            sound("英音", language: "en-GB", recording: word.audioUK, ipa: PracticeAccent.uk.phonetic(word))
                             Button(slow ? "0.75×" : "1.0×") { slow.toggle() }
                                 .buttonStyle(.glass).accessibilityIdentifier("word.slow")
                                 .accessibilityLabel(slow ? "恢复正常语速" : "调到慢速")
@@ -149,6 +150,7 @@ struct WordInsightSheet: View {
                     NavigationLink("记忆预测与五项能力") {
                         SingleWordAnalysis(word: word, journal: journal)
                     }.accessibilityIdentifier("word.analysis")
+                    NavigationLink("历年真题出现记录") { List { PaperHistory(key: word.key) }.navigationTitle(word.text) }
                     if ContextSense.byWord[word.key] != nil {
                         NavigationLink("多语境辨义") {
                             ContextPairs(journal: journal, preferred: [word.key], only: word.key)

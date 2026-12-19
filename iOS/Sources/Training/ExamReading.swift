@@ -1,6 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ExamClock {
+    static func left(deadline: Date, now: Date) -> Int {
+        Int(ceil(min(2100, max(0, deadline.timeIntervalSince(now)))))
+    }
+}
+
 struct ExamPaper: Identifiable, Sendable {
     let band: String
     let code: String
@@ -111,7 +117,11 @@ struct ExamPaper: Identifiable, Sendable {
 
 struct ExamReadingList: View {
     let journal: TrainingJournal
-    @State private var band = "cet4"
+    @State private var band: String
+    init(journal: TrainingJournal, band: String = "cet4") {
+        self.journal = journal
+        _band = State(initialValue: band)
+    }
     var body: some View {
         List {
             Picker("级别", selection: $band) {
@@ -148,6 +158,12 @@ private struct PaperSections: View {
             } else if loaded.isEmpty {
                 ProgressView("正在读取试卷")
             } else {
+                NavigationLink {
+                    ExamExercise(section: .cloze, questions: ExamPaper.Section.allCases.flatMap { loaded[$0] ?? [] },
+                                 journal: journal, timed: true)
+                } label: {
+                    Label("35 分钟限时模拟 · 30 题", systemImage: "timer")
+                }.accessibilityIdentifier("exam.timed")
                 ForEach(ExamPaper.Section.allCases, id: \.rawValue) { group in
                     if let questions = loaded[group] {
                         NavigationLink("\(group.name) · \(questions.count) 题") {
@@ -177,11 +193,27 @@ private struct ExamExercise: View {
     let section: ExamPaper.Section
     let questions: [ExamPaper.Item]
     let journal: TrainingJournal
+    var timed = false
+    @State private var deadline: Date?
+    @State private var timeLeft = 2100
     @State private var offset = 0
     @State private var answers: [Int: String] = [:]
     @State private var submitted = false
     @State private var showText = false
     private var correct: Int { questions.filter { answers[$0.id] == $0.answer }.count }
+
+    private func submit() {
+        guard !submitted else { return }
+        submitted = true
+        showText = false
+        journal.log(timed ? "真题阅读限时模考" : "真题 · " + section.name, correct: correct, count: questions.count)
+        offset = questions.firstIndex { answers[$0.id] != $0.answer } ?? 0
+    }
+    private func tick() {
+        guard timed, !submitted, let deadline else { return }
+        timeLeft = ExamClock.left(deadline: deadline, now: .now)
+        if timeLeft == 0 { submit() }
+    }
 
     var body: some View {
         let q = questions[offset]
@@ -213,7 +245,10 @@ private struct ExamExercise: View {
                 }
                 ForEach(q.choices) { choice in
                     let chosen = answers[q.id] == choice.id
-                    Button { answers[q.id] = choice.id } label: {
+                    Button {
+                        tick()
+                        if !submitted { answers[q.id] = choice.id }
+                    } label: {
                         HStack {
                             Image(systemName: chosen ? "largecircle.fill.circle" : "circle")
                             Text(section == .matching ? choice.text : "\(choice.id)   \(choice.text)")
@@ -227,19 +262,29 @@ private struct ExamExercise: View {
                 Button("上一题") { offset -= 1 }.disabled(offset == 0)
                 Spacer()
                 if submitted {
-                    Button("重练") { answers = [:]; submitted = false; offset = 0 }
+                    Button("重练") {
+                        answers = [:]; submitted = false; offset = 0
+                        deadline = Date.now.addingTimeInterval(2100); timeLeft = 2100
+                    }
                 } else {
                     Button("交卷 \(answers.count)/\(questions.count)") {
-                        submitted = true
-                        journal.log("真题 · " + section.name, correct: correct, count: questions.count)
-                        offset = questions.firstIndex { answers[$0.id] != $0.answer } ?? 0
-                    }.disabled(answers.count != questions.count)
+                        submit()
+                    }.disabled(!timed && answers.count != questions.count)
                 }
                 Spacer()
                 Button("下一题") { offset += 1 }.disabled(offset + 1 == questions.count)
             }.buttonStyle(.glass).padding()
         }
-        .navigationTitle(section.name).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(timed ? (submitted ? "阅读模考结果" : "剩余 " + ListeningLoop.timeLabel(Double(timeLeft))) : section.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: submitted) {
+            guard timed, !submitted else { return }
+            if deadline == nil { deadline = Date.now.addingTimeInterval(2100) }
+            while !Task.isCancelled && !submitted {
+                tick()
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
+        }
         .sheet(isPresented: $showText) {
             NavigationStack {
                 ScrollView {

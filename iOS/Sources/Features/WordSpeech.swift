@@ -7,6 +7,22 @@ final class SpeechActivity {
     var busy = false
 }
 
+@Observable @MainActor
+final class SpokenRange {
+    var sentence = ""
+    var estimated = false
+    var range: NSRange?
+    func clear() { sentence = ""; estimated = false; range = nil }
+
+    func mark(_ input: AttributedString, text: String, color: Color) -> AttributedString {
+        guard sentence == text, let range, let span = Range(range, in: text),
+              let styled = Range(span, in: input) else { return input }
+        var result = input
+        result[styled].backgroundColor = color.opacity(0.24)
+        return result
+    }
+}
+
 struct SentenceSpeechButton: View {
     let sentence: String
     let audio: String?
@@ -27,6 +43,8 @@ struct SentenceSpeechButton: View {
 final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     static let shared = WordSpeech()
     let activity = SpeechActivity()
+    let cursor = SpokenRange()
+    private var following: Task<Void, Never>?
     private var language = "en-US"
     private var speed: Float = 1
 
@@ -68,9 +86,8 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         // Buffer the short recording before ducking the user's music.
         loading = Task {
             do {
-                let data = try await PracticeMedia.shared.load(asset)
+                let recording = try await PracticeMedia.shared.player(asset)
                 try Task.checkCancellation()
-                let recording = try AVAudioPlayer(data: data)
                 recording.delegate = self
                 recording.enableRate = true
                 recording.rate = speed
@@ -79,6 +96,7 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
                 player = recording
                 fallbackText = text
                 guard recording.play() else { throw URLError(.cannotDecodeContentData) }
+                self.follow(recording, text: text)
             } catch {
                 guard !Task.isCancelled else { return }
                 await PracticeMedia.shared.discard(asset)
@@ -86,6 +104,22 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
                 player = nil
                 fallbackText = nil
                 speak(text)
+            }
+        }
+    }
+
+    private func follow(_ recording: AVAudioPlayer, text: String) {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard words.count > 1, recording.duration.isFinite, recording.duration > 0 else { return }
+        cursor.sentence = text
+        cursor.estimated = true
+        let ranges = words.map { NSRange($0.startIndex..<$0.endIndex, in: text) }
+        following = Task { [weak self, weak recording] in
+            while !Task.isCancelled, let self, let recording, self.player === recording {
+                let position = Double(text.utf16.count) * recording.currentTime / recording.duration
+                let match = ranges.first { Double(NSMaxRange($0)) > position }
+                if self.cursor.range != match { self.cursor.range = match }
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { break }
             }
         }
     }
@@ -111,11 +145,15 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         let speech = AVSpeechUtterance(string: text)
         speech.voice = AVSpeechSynthesisVoice(language: language)
         speech.rate = 0.45 * speed
+        cursor.sentence = text
         utterance = speech
         synthesizer.speak(speech)
     }
 
     func stop() {
+        following?.cancel()
+        following = nil
+        cursor.clear()
         activity.busy = false
         completion = nil
         loading?.cancel()
@@ -135,6 +173,9 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     }
 
     private func finish(_ completed: Bool) {
+        following?.cancel()
+        following = nil
+        cursor.clear()
         activity.busy = false
         releaseSession()
         let callback = completion
@@ -169,10 +210,20 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
             self.player = nil
             self.fallbackText = nil
             if !successfully, let text {
+                self.following?.cancel()
+                self.cursor.clear()
                 self.speak(text)
             } else {
                 self.finish(true)
             }
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                                       willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        Task { @MainActor in
+            guard self.utterance === utterance else { return }
+            self.cursor.range = range
         }
     }
 

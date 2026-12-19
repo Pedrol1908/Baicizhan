@@ -112,6 +112,7 @@ struct MistakeTipView: View {
     let choice: StudyChoice?
     let pair: Confusion?
     let expanded: Bool
+    var explanation: String? = nil
     let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
@@ -119,7 +120,7 @@ struct MistakeTipView: View {
         VStack(alignment: .leading, spacing: 9) {
             Button(action: expand) {
                 HStack(spacing: 6) {
-                    Text(pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(explanation ?? pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     Spacer()
                     Text(expanded ? "收起辨析" : "展开辨析")
                     Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.bold())

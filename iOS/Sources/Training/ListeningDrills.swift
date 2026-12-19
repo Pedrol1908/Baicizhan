@@ -175,6 +175,7 @@ struct ConfusionView: View {
         let records = journal.records
         let queue = records.practiceQueue()
         List {
+            NavigationLink("混淆关系图") { ConfusionGraph(journal: journal) }
             if records.pairs.isEmpty {
                 ContentUnavailableView("还没有误选记录", systemImage: "arrow.left.arrow.right",
                     description: Text("新学或复习时点错选项，这里会记下正确词和你选的词。拼写错误不会生成词对。"))

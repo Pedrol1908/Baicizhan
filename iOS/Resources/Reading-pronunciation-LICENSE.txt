@@ -1,3 +1,5 @@
+Received Pronunciation subset from https://github.com/open-dict-data/ipa-dict (en_UK). First transcription for matching entries, MIT license below.
+
 General American pronunciation subset from https://github.com/open-dict-data/ipa-dict (en_US), based on cmudict-ipa and CMUdict. Includes editorial corrections and additions.
 
 The MIT License (MIT)

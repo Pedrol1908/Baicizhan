@@ -54,7 +54,7 @@ enum ReadingLibrary {
     }
 }
 
-enum ReadingStatus: Int {
+enum ReadingStatus: Int, Sendable {
     case unknown, new, learning, familiar, due
     var title: String {
         switch self {
@@ -67,7 +67,7 @@ enum ReadingStatus: Int {
     }
 }
 
-struct ReadingProfile {
+struct ReadingProfile: Sendable {
     var statuses: [String: ReadingStatus] = [:]
     var today: Set<String> = []
     var verified = false
@@ -124,8 +124,11 @@ struct ReadingProfile {
             let last = finished[story.id]
             let avoid = last.map { $0 < day && day - $0 < 4 } ?? false
             let due = story.terms.filter { statuses[$0] == .due }.count
+            let target = studiedCount > 1000 ? 90 : 85
+            // Match coverage to the reader, with extra weight for today's vocabulary.
+            let fit = statuses.isEmpty ? 0 : 18 - min(18, abs(summary.percent - target) / 2)
             let level = !verified && statuses.isEmpty || story.band != preferred ? 0 : 3
-            return (story, summary.hits * 12 + min(4, due) + level + summary.percent / 8 - (avoid ? 1000 : 0))
+            return (story, summary.hits * 12 + min(4, due) + level + fit - (avoid ? 1000 : 0))
         }
         return scored.sorted { $0.1 > $1.1 }.prefix(3).map { $0.0 }
     }

@@ -20,7 +20,10 @@ struct LearningAnalysis: View {
             Section("单词") {
                 ForEach(rows.filter { search.isEmpty || $0.key.localizedCaseInsensitiveContains(search) }) { row in
                     NavigationLink {
-                        List { AbilityDetails(row: row, date: date) }
+                        List {
+                            AbilityDetails(row: row, date: date)
+                            PortraitSection(summary: row, journal: journal, date: date)
+                        }
                             .navigationTitle(row.key).navigationBarTitleDisplayMode(.inline)
                     } label: {
                         LabeledContent(row.key, value: row.memory?.probability(at: date).formatted(.percent.precision(.fractionLength(0))) ?? "仅拼写")
@@ -52,7 +55,10 @@ struct SingleWordAnalysis: View {
 
     var body: some View {
         List {
-            if let row { AbilityDetails(row: row, date: date) }
+            if let row {
+                AbilityDetails(row: row, date: date)
+                PortraitSection(summary: row, journal: journal, date: date)
+            }
             else if loaded { ContentUnavailableView("本机暂无这个词的首答记录", systemImage: "chart.bar") }
             else { ProgressView() }
         }

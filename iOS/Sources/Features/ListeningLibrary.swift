@@ -158,6 +158,7 @@ struct ListeningPlayer: View {
                         Text("先设起点 A，播放或拖到句尾后设终点 B。")
                     }
                 }
+                TranscriptControls(playback: playback, url: url)
             }
         }
         .navigationTitle("听力精听")

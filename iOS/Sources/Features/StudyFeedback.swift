@@ -112,6 +112,7 @@ struct ContrastPanel: View {
     let pair: Confusion
     let audio: Bool
     var compact = false
+    @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
@@ -143,7 +144,7 @@ struct ContrastPanel: View {
                 .font(.caption.weight(.medium)).foregroundStyle(correct ? theme.correct : theme.incorrect)
             DifferenceWord(word: term, other: other).font(.title2.bold())
                 .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
-            if let phonetic = ipa ?? entry.i { StressMark(text: phonetic).font(.footnote).foregroundStyle(.secondary) }
+            if let phonetic = accent == .uk ? PaperIndex.pronunciation(term, accent: accent) : (ipa ?? entry.i) { StressMark(text: phonetic).font(.footnote).foregroundStyle(.secondary) }
             if let meaning {
                 Text(StudyMeaning.contrast(meaning, against: correct ? pair.otherGloss : pair.meaning))
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)

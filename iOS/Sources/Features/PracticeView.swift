@@ -9,29 +9,17 @@ private struct LearningImage<Content: View>: View {
     let url: URL
     @ViewBuilder let content: (AsyncImagePhase) -> Content
     @State private var phase: AsyncImagePhase = .empty
+    @Environment(\.displayScale) private var scale
+    @State private var width: CGFloat = 400
 
     var body: some View {
         content(phase)
-            .task(id: url) {
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { width = $0 } }
+            .task(id: "\(url.absoluteString)|\(PracticeMedia.thumbnailSize(Int(width * scale)))") {
                 phase = .empty
                 do {
-                    let data = try await PracticeMedia.shared.load(.image(url))
+                    let bitmap = try await PracticeMedia.shared.thumbnail(url, pixels: Int(width * scale))
                     try Task.checkCancellation()
-                    let decoded = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-                        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-                        let options: [CFString: Any] = [
-                            kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceThumbnailMaxPixelSize: 1280,
-                            kCGImageSourceCreateThumbnailWithTransform: true,
-                            kCGImageSourceShouldCacheImmediately: true
-                        ]
-                        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-                    }.value
-                    try Task.checkCancellation()
-                    guard let bitmap = decoded else {
-                        await PracticeMedia.shared.discard(.image(url))
-                        throw URLError(.cannotDecodeContentData)
-                    }
                     phase = .success(Image(uiImage: UIImage(cgImage: bitmap)))
                 } catch {
                     if !Task.isCancelled { phase = .failure(error) }
@@ -43,8 +31,10 @@ private struct LearningImage<Content: View>: View {
 /// Measure each label at its final column width, then give every tile the tallest height.
 private struct ChoiceGridLayout: Layout {
     private let gap: CGFloat = 12
+    func makeCache(subviews: Subviews) -> [CGFloat: CGFloat] { [:] }
+    func updateCache(_ cache: inout [CGFloat: CGFloat], subviews: Subviews) { cache.removeAll(keepingCapacity: true) }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat: CGFloat]) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
         let width: CGFloat
         if let proposed = proposal.width, proposed.isFinite {
@@ -54,12 +44,13 @@ private struct ChoiceGridLayout: Layout {
             width = ideal * 2 + gap
         }
         let column = ProposedViewSize(width: max(0, (width - gap) / 2), height: nil)
-        let height = (subviews.map { $0.sizeThatFits(column).height }.max() ?? 0).rounded(.up)
+        let height = cache[width] ?? (subviews.map { $0.sizeThatFits(column).height }.max() ?? 0).rounded(.up)
+        if width > 0 { cache[width] = height }
         let rows = CGFloat((subviews.count + 1) / 2)
         return CGSize(width: width, height: rows * height + (rows - 1) * gap)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat: CGFloat]) {
         guard !subviews.isEmpty else { return }
         let rows = CGFloat((subviews.count + 1) / 2)
         let width = max(0, (bounds.width - gap) / 2)
@@ -79,6 +70,7 @@ struct PracticePromptLayout: Layout {
     let preferredCue: CGFloat
     let availableHeight: CGFloat
     private let spacing: CGFloat = 12
+    func makeCache(subviews: Subviews) -> [CGFloat: CGFloat] { [:] }
 
     static func cueHeight(ideal: CGFloat, minimum: CGFloat, grid: CGFloat, available: CGFloat,
                           spacing: CGFloat = 12) -> CGFloat {
@@ -95,13 +87,13 @@ struct PracticePromptLayout: Layout {
         return (height, grid)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat: CGFloat]) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 600
         let amounts = measure(width, subviews)
         return CGSize(width: width, height: amounts.cue + spacing + amounts.options)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat: CGFloat]) {
         guard subviews.count == 2 else { return }
         let amounts = measure(bounds.width, subviews)
         subviews[0].place(at: bounds.origin, anchor: .topLeading,
@@ -165,6 +157,12 @@ struct PracticeView: View {
     @AppStorage("study.focusMode") private var focused = false
     @State private var countdown: TurnCountdown?
     @State private var drawerExpanded = false
+    @GestureState private var drawerDrag: CGFloat = 0
+    @State private var pausedSession = false
+    @AppStorage("study.waitSpeech") private var waitSpeech = false
+    @AppStorage("study.thumbReach") private var thumbReach = false
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var scheme
     @State private var accepted: UUID?
     @State private var presentationID = UUID()
     @State private var peek: GlossPreview?
@@ -215,7 +213,7 @@ struct PracticeView: View {
     }
 
     private var interrupted: Bool {
-        scenePhase != .active || showingAppearance || peek != nil || more || grammar != nil || store.alert != nil
+        scenePhase != .active || pausedSession || showingAppearance || peek != nil || more || grammar != nil || store.alert != nil
     }
 
     private var visiblePromptID: UUID? {
@@ -258,6 +256,12 @@ struct PracticeView: View {
         .onChange(of: timing, initial: true) { _, active in reaction.run(active) }
         .sheet(isPresented: Binding(get: { grammar != nil }, set: { if !$0 { grammar = nil } })) {
             if let grammar { GrammarSheet(sentence: grammar) }
+        }
+        .sheet(isPresented: $pausedSession, onDismiss: resumeInput) {
+            if let round {
+                SessionReview(round: round) { pausedSession = false }
+                    .presentationDetents([.medium, .large])
+            }
         }
         .sheet(isPresented: $showingAppearance, onDismiss: resumeInput) {
             NavigationStack {
@@ -308,6 +312,10 @@ struct PracticeView: View {
             if let clock = countdown, clock.prompt == key.id {
                 do { try await Task.sleep(for: .seconds(clock.left())) } catch { return }
             } else { await Task.yield() }
+            while waitSpeech && WordSpeech.shared.activity.busy {
+                guard !Task.isCancelled, autoKey == key else { return }
+                do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
+            }
             guard !Task.isCancelled, autoKey == key else { return }
             advance(feedback, from: before)
         }
@@ -351,7 +359,15 @@ struct PracticeView: View {
         .task(id: visiblePromptID) {
             guard preload, !ProcessInfo.processInfo.isLowPowerModeEnabled, visiblePromptID != nil, let round else { return }
             let assets = PracticeAsset.upcoming(round, state: store.state, accent: accent)
-            await PracticeMedia.shared.warm(assets)
+            if let next = round.prompts.dropFirst(round.position + 1).first, let card = word(for: next) {
+                await Task.detached(priority: .utility) {
+                    _ = PreparedChoices.make(next, word: card)
+                }.value
+            }
+            await PracticeMedia.shared.warm(assets, pixels: Int(displayScale * 400))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            Task { await PracticeMedia.shared.reset() }
         }
         .task(id: receipt?.id) {
             guard let receipt, receipt.nativeRound != nil, receipt.synced != true else { return }
@@ -446,6 +462,7 @@ struct PracticeView: View {
     private func submitAnswer(_ response: String) {
         guard let id = visiblePromptID else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
+        StudyTrace.event("Answer tap")
         PracticeMetrics.shared.sampleFrames()
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
                      responseMS: reaction.milliseconds(), backgroundSave: true)
@@ -465,12 +482,13 @@ struct PracticeView: View {
                 let row = store.training.insights.rounds[roundID]?.last
                 let context = answered.current?.kind == .sentence || answered.current?.kind == .sentenceWord
                 let delay = TurnCountdown.duration(base: holdSeconds, adaptive: adaptiveTurns,
-                    row: row?.promptID == id ? row : nil, correction: answered.needsCorrection == true, context: context)
+                    row: row?.promptID == id ? row : nil, correction: answered.needsCorrection == true, context: context,
+                    streak: answered.independentRun)
                 countdown = TurnCountdown(prompt: id, seconds: delay)
             } else { countdown = nil }
             startedAnswerAt = nil
             answeringID = nil
-            if let key = autoKey, key.delay == 0, let answered = round {
+            if let key = autoKey, key.delay == 0, !waitSpeech, let answered = round {
                 // Commit both transitions in the same user event. Building a full
                 // explanation for one frame stalls the next question.
                 if goodSound { AudioServicesPlaySystemSound(1057) }
@@ -485,7 +503,7 @@ struct PracticeView: View {
 
     private func header(_ round: StudyRound) -> some View {
         let completed = round.progressCompleted
-        return HStack(spacing: 16) {
+        return HStack(spacing: 8) {
             Button {
                 startTiming(nil)
                 dismiss()
@@ -513,6 +531,15 @@ struct PracticeView: View {
                 StageMeter(round: round, reduced: subdued)
             }
             Button {
+                pausedSession = true
+                countdown?.pause()
+                WordSpeech.shared.stop()
+                startTiming(nil)
+            } label: {
+                Image(systemName: "pause.fill").font(.body.weight(.medium))
+                    .frame(width: 44, height: 44).contentShape(.circle)
+            }.buttonStyle(.plain).accessibilityLabel("暂停与回顾").accessibilityIdentifier("session.pause")
+            Button {
                 WordSpeech.shared.stop()
                 showingAppearance = true
             } label: {
@@ -533,6 +560,16 @@ struct PracticeView: View {
                                       started: effect == nil ? nil : turnStarted))
             .id(prompt.id)
             .transition(.identity)
+            .simultaneousGesture(DragGesture(minimumDistance: 36).onEnded { drag in
+                guard let feedback = round.feedback, !interrupted, !drawerExpanded else { return }
+                let dx = drag.translation.width
+                let dy = drag.translation.height
+                if feedback.correct && dx < -70 && -dx > abs(dy) * 1.5 && round.position + 1 < round.prompts.count {
+                    advance(feedback, from: round)
+                } else if !feedback.correct && round.showsAnalysisDrawer && dy < -76 && -dy > abs(dx) * 1.6 {
+                    if self.round?.attempts == round.attempts && self.round?.feedback?.correct == false { toggleDrawer() }
+                }
+            })
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
@@ -565,7 +602,9 @@ struct PracticeView: View {
                         .id(mistakeEntranceID)
                 } else {
                     actionBar(word, prompt: prompt)
-                        .padding(.bottom, proxy.size.height > 575 ? 32 : 8)
+                        .frame(maxWidth: .infinity, alignment: thumbReach ? (leftHand ? .leading : .trailing) : .center)
+                        .padding(.horizontal, thumbReach ? 24 : 0)
+                        .padding(.bottom, !thumbReach && proxy.size.height > 575 ? 32 : 8)
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -579,10 +618,12 @@ struct PracticeView: View {
                 let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
                 let compact = min(248, max(82, height * 0.35))
                 let open = max(compact, height * 0.74 - 90)
-                MistakeTipView(word: word, choice: choice, pair: pair, expanded: drawerExpanded) {
+                MistakeTipView(word: word, choice: choice, pair: pair, expanded: drawerExpanded,
+                               explanation: MissReason.explanation(word, choice: choice, kind: prompt.kind,
+                                                                   observations: store.training.insights)) {
                     toggleDrawer()
                 }
-                .frame(height: drawerExpanded ? open : compact, alignment: .top)
+                .frame(height: min(open, max(compact, (drawerExpanded ? open : compact) - drawerDrag)), alignment: .top)
                 .clipped()
             }
             if round.mode != .spelling {
@@ -599,21 +640,29 @@ struct PracticeView: View {
                     .offset(y: -8).accessibilityHidden(true).allowsHitTesting(false)
             }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-            guard round.showsAnalysisDrawer, abs(drag.translation.width) < abs(drag.translation.height),
-                  abs(drag.translation.height) > 44 else { return }
-            if drag.translation.height < 0 && !drawerExpanded { toggleDrawer() }
-            if drag.translation.height > 0 && drawerExpanded && drag.startLocation.y < 58 { toggleDrawer() }
-        })
+        .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($drawerDrag) { drag, offset, _ in
+                guard round.showsAnalysisDrawer, abs(drag.translation.width) < abs(drag.translation.height) else { return }
+                if !drawerExpanded || drag.translation.height > 0 { offset = drag.translation.height }
+            }
+            .onEnded { drag in
+                if drawerExpanded && drag.translation.height > 55 && drag.translation.height > abs(drag.translation.width) {
+                    toggleDrawer()
+                }
+            })
         .frame(maxWidth: 580)
         .padding(.horizontal, typeSize.isAccessibilitySize ? 12 : 22).padding(.top, 16).padding(.bottom, 7)
         .frame(maxWidth: .infinity)
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36)
-                .fill(theme.feedbackSurface.opacity(0.86))
+                .fill(theme.feedbackSurface.opacity(scheme == .dark ? 0.95 : 0.86))
                 .background(.ultraThinMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36))
                 .ignoresSafeArea(edges: .bottom)
-                .shadow(color: .black.opacity(0.055), radius: 15, y: -4)
+                .overlay(alignment: .top) {
+                    UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36)
+                        .strokeBorder(theme.ink.opacity(scheme == .dark ? 0.10 : 0.055), lineWidth: 0.75)
+                }
+                .shadow(color: .black.opacity(subdued ? 0 : 0.055), radius: 15, y: -4)
         }
     }
 
@@ -625,7 +674,7 @@ struct PracticeView: View {
                                  height: CGFloat, visibleHeight: CGFloat) -> some View {
         let compact = round.showsAnalysisDrawer && prompt.kind != .spelling
         // Reserve the regular answer panel before tapping so a correct tap doesn't shift the choices.
-        let safeHeight = max(0, compact ? visibleHeight : min(visibleHeight, height - 164))
+        let safeHeight = max(0, compact ? visibleHeight : min(visibleHeight, height - (thumbReach ? 136 : 164)))
         let narrowFeedback = compact && (height < 575 || typeSize.isAccessibilitySize)
         let ideal = prompt.kind == .spelling ? min(190, height * 0.28) : (compact ? height * 0.19 : safeHeight - 8)
         return ScrollView {
@@ -732,12 +781,15 @@ struct PracticeView: View {
                 if store.state.hasPracticeVoice {
                     if store.state.allowsReplay {
                         Button { pronounce(word) } label: {
-                            Image(systemName: "speaker.wave.2.fill")
+                            SpeechSymbol(symbol: "speaker.wave.2.fill")
                                 .font(.system(size: 34, weight: .medium))
                                 .frame(width: 78, height: 78)
                                 .background(theme.accent.opacity(0.12), in: Circle())
                         }
                         .buttonStyle(.plain)
+                        .modifier(HoldAction(title: "慢速发音", active: store.state.allowsReplay) {
+                            WordSpeech.shared.say(word.text, audioURL: accent.recording(word), language: accent.language, speed: 0.7)
+                        })
                         .accessibilityLabel("播放发音")
                     } else {
                         Label("听单词读音", systemImage: "waveform").font(.headline)
@@ -872,9 +924,9 @@ struct PracticeView: View {
                         option(String(picture.id), input: stamp, tight: tight, canPeek: useTextChoices || !store.state.showLearningPictures, feedback: feedback, picture: picture)
                     }
                 } else {
-                    let labels = prompt.displayLabels(for: word)
-                    ForEach(prompt.visibleChoices(for: word), id: \.self) { choice in
-                        option(choice, input: stamp, tight: tight, canPeek: !prompt.kind.selectsEnglish, feedback: feedback, title: labels[choice] ?? choice)
+                    let prepared = PreparedChoices.make(prompt, word: word)
+                    ForEach(prepared.choices, id: \.self) { choice in
+                        option(choice, input: stamp, tight: tight, canPeek: !prompt.kind.selectsEnglish, feedback: feedback, title: prepared.labels[choice] ?? choice, premeasured: prepared.densities[choice])
                     }
                 }
             }
@@ -888,13 +940,13 @@ struct PracticeView: View {
         }
     }
 
-    private func option(_ choice: String, input: PracticeInput?, tight: Bool, canPeek: Bool, feedback: AnswerFeedback?, picture: PictureChoice? = nil, title: String? = nil) -> some View {
+    private func option(_ choice: String, input: PracticeInput?, tight: Bool, canPeek: Bool, feedback: AnswerFeedback?, picture: PictureChoice? = nil, title: String? = nil, premeasured: Double? = nil) -> some View {
         let isExpected = feedback?.expected == choice
         let isMiss = feedback?.response == choice && feedback?.correct == false
         let animate = choiceMotion && !subdued
         let minimum: CGFloat = tight ? 70 : (dense ? 80 : 92)
         let label = picture.map { StudyMeaning.tile(StudyMeaning.compact($0.meaning)) } ?? title ?? choice
-        let density = label.reduce(0.0) { $0 + ($1.isASCII ? 0.56 : 1.0) }
+        let density = premeasured ?? label.reduce(0.0) { $0 + ($1.isASCII ? 0.56 : 1.0) }
         let scale: CGFloat = typeSize.isAccessibilitySize ? 1 : (density > 20 ? 0.86 : density > 12 ? 0.93 : 1)
         let size = answerSize * typeScale * scale
         return Button {
@@ -919,7 +971,7 @@ struct PracticeView: View {
                             }
                         }
                     } else {
-                        MeaningLabel(text: label, fontSize: size)
+                        MeaningLabel(text: label, fontSize: size).equatable()
                     }
                 }
                     .font(.system(size: size, weight: .semibold, design: .default))
@@ -936,11 +988,16 @@ struct PracticeView: View {
             .contentShape(Rectangle())
             .studyTile(theme, corner: 24, fallback: Color(.secondarySystemGroupedBackground),
                        feedback: isMiss ? theme.incorrect : (isExpected ? theme.correct : nil))
+            .overlay {
+                if isExpected && feedback?.correct == true && animate {
+                    AnswerGleam(tint: theme.correct)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 let lit = isExpected || isMiss
                 let ink = isMiss ? theme.incorrect : theme.correct
                 RoundedRectangle(cornerRadius: 24)
-                    .strokeBorder(ink.opacity(lit ? 0.72 : 0), lineWidth: 1.4)
+                    .strokeBorder(ink.opacity(lit ? (isMiss ? 0.90 : 0.72) : 0), lineWidth: isMiss ? 2.2 : 1.4)
                     .overlay(alignment: .topTrailing) {
                         Image(systemName: isMiss ? "xmark.circle.fill" : "checkmark.circle.fill")
                             .font(.system(size: 15, weight: .semibold))
@@ -1056,7 +1113,10 @@ struct PracticeView: View {
 
     private func practiceTool(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Group {
+                if title == "提示" { Image(systemName: symbol) }
+                else { SpeechSymbol(symbol: symbol) }
+            }
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
@@ -1070,6 +1130,7 @@ struct PracticeView: View {
               liveRound.position == before.position, liveRound.feedback?.response == feedback.response,
               liveRound.feedback?.correct == feedback.correct else { return }
         let started = ProcessInfo.processInfo.systemUptime
+        StudyTrace.event("Advance")
         PracticeMetrics.shared.sampleFrames()
         accepted = nil
         countdown = nil

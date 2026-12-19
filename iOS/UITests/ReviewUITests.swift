@@ -30,6 +30,75 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testPauseHistoryAndResumeAfterBackground() throws {
+        continueAfterFailure = false
+        let fixture = Fixture(words: [Word(text: "adapt", meaning: "适应"),Word(text: "adopt", meaning: "采用"),
+                                      Word(text: "forest", meaning: "森林"), Word(text: "voyage", meaning: "航行")], progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-study.autoNext","NO"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        start.tap()
+        let buttons = app.buttons.matching(identifier: "practice.choice")
+        let right = buttons.matching(NSPredicate(format: "label == %@", "adapt")).firstMatch
+        XCTAssertTrue(right.waitForExistence(timeout: 8))
+        right.tap()
+        let next = app.buttons["practice.advance"]
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        app.buttons["session.pause"].tap()
+        let resume = app.buttons["session.continue"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 6))
+        capture(app, name: "session-history")
+        resume.tap()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 6))
+        next.tap()
+        for _ in 0..<2 {
+            XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 5))
+            app.buttons["practice.settings"].tap()
+            let done = app.buttons["practice.settings.done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 5))
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 8))
+            XCTAssertTrue(buttons.firstMatch.isEnabled)
+        }
+        let answer = buttons.matching(NSPredicate(format: "label == %@", "adopt")).firstMatch
+        XCTAssertTrue(answer.isHittable)
+        answer.tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testSprintTranslationWritingAndLocalListeningEntries() throws {
+        continueAfterFailure = false
+        let fixture = Fixture(words: [Word(text: "change", meaning: "改变")], progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let tab = app.tabBars.buttons["英语训练"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 12))
+        tab.tap()
+        let pages = [("sprint","四六级冲刺","cet-sprint"), ("dailyTranslation","每日翻译","daily-translation"),
+                     ("alternatives","写作替换词","writing-alternatives"), ("localListening","本机逐句精听","local-listening")]
+        for (key,title,shot) in pages {
+            let entry = app.buttons["training." + key]
+            for _ in 0..<7 where !entry.isHittable { app.swipeUp() }
+            XCTAssertTrue(entry.isHittable, key)
+            entry.tap()
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 8), title)
+            capture(app, name: shot)
+            bar.buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 6))
+        }
+    }
+
+    @MainActor
     private func typeAnswer(_ text: String, in field: XCUIElement, app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 6))
         XCTAssertTrue(field.isEnabled)

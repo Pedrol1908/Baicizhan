@@ -69,6 +69,7 @@ struct TrainingRecords: Codable, Sendable {
     var issues: [IssueNote]?
     var spellingSlips: [String: Int]?
     var bookSamples: [BookSample]?
+    var sprintChecks: Set<String>?
     var lastSync: Date?
     var senseScores: [String: ContextScore]?
     var spellings: [SpellingSample]?

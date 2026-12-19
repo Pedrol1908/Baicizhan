@@ -147,6 +147,23 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         apply([answer] + reordered)
     }
 
+    var answerPosition: Int? {
+        guard let key = optionPlan?.first?.value else { return nil }
+        return choices.firstIndex(of: key)
+    }
+
+    mutating func varyPosition(after recent: ArraySlice<StudyPrompt>) {
+        guard let index = answerPosition, recent.count >= 2,
+              recent.suffix(2).allSatisfy({ $0.answerPosition == index }) else { return }
+        let last = isRetry ? recent.last(where: { $0.wordID == wordID && $0.stage == stage }) : nil
+        let candidates = choices.indices.filter { other in
+            guard other != index else { return false }
+            guard let last, last.choices.count == choices.count else { return true }
+            return choices[index] != last.choices[other] && choices[other] != last.choices[index]
+        }
+        if let newIndex = candidates.randomElement() { choices.swapAt(index, newIndex) }
+    }
+
     func retry() -> StudyPrompt {
         var next = StudyPrompt(wordID: wordID, kind: kind, choices: choices, pictures: pictures, isRetry: true,
                                stage: stage, labels: labels)
@@ -184,6 +201,20 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
         guard !kind.selectsEnglish, kind != .spelling else { return [:] }
         let visible = visibleChoices(for: word)
         let originals = visible.map { title(for: $0, word: word) }
+        if kind == .sentence, let context = word.exampleTranslation, !context.isEmpty,
+           let index = visible.firstIndex(of: word.meaning) {
+            let sense = StudyMeaning.compact(word.meaning, word: word.text, limit: 2, context: context)
+            let keys = StudyMeaning.senseKeys(sense)
+            if !keys.isEmpty, originals.enumerated().allSatisfy({ offset, item in
+                offset == index || keys.isDisjoint(with: StudyMeaning.senseKeys(item))
+            }) {
+                var labels = originals.map { StudyMeaning.tile($0, limit: 2) }
+                labels[index] = sense
+                if Set(labels.map { VocabularyWord.normalized(Self.choiceKey($0)) }).count == visible.count {
+                    return Dictionary(uniqueKeysWithValues: zip(visible, labels))
+                }
+            }
+        }
         for limit in [2, 4] {
             let shortened = originals.map { StudyMeaning.tile($0, limit: limit) }
             let keys = shortened.map { VocabularyWord.normalized(Self.choiceKey($0)) }
@@ -209,6 +240,17 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
             return key == expectedKey && choices.contains(expected) ? expected : label
         }
     }
+}
+
+struct AnswerTrace: Identifiable, Codable, Sendable {
+    let id: Int
+    let term: String
+    let meaning: String
+    let kind: QuestionKind
+    let picked: String
+    let correct, assisted, correction: Bool
+    let milliseconds: Int
+    var independent: Bool { correct && !assisted && !correction }
 }
 
 struct AnswerFeedback: Codable, Sendable {
@@ -242,6 +284,10 @@ struct StudyRound: Identifiable, Codable, Sendable {
     private(set) var prompts: [StudyPrompt]
     private(set) var position = 0
     private(set) var feedback: AnswerFeedback?
+    private(set) var history: [AnswerTrace]?
+    var independentRun: Int {
+        (history ?? []).reversed().prefix(while: { $0.independent }).count
+    }
     private(set) var attempts = 0
     private(set) var correctAnswers = 0
     private(set) var missedWords: Set<UUID> = []
@@ -289,6 +335,10 @@ struct StudyRound: Identifiable, Codable, Sendable {
                 let prompt = StudyPrompt(wordID: word.id, kind: kind, stage: stage, plan: plan)
                 questions.append(prompt)
             }
+        }
+        for index in questions.indices.dropFirst(2) {
+            let last = Array(questions[(index - 2)..<index])[...]
+            questions[index].varyPosition(after: last)
         }
         prompts = questions
     }
@@ -383,6 +433,12 @@ struct StudyRound: Identifiable, Codable, Sendable {
             combo = streak
             maxCombo = max(maxCombo ?? 0, streak)
         }
+        if history == nil { history = [] }
+        let picked = prompt.pictures?.first(where: { String($0.id) == submitted })?.meaning ?? submitted
+        history?.append(AnswerTrace(id: attempts + 1, term: word.text, meaning: word.studyMeaning,
+            kind: prompt.kind, picked: picked, correct: correct, assisted: assisted,
+            correction: needsCorrection == true,
+            milliseconds: min(30_000, (pausedQuestionMS ?? 0) + min(30_000, max(0, elapsedMilliseconds)))))
         pausedQuestionMS = nil
         pausedHint = nil
         if prompt.kind == .spelling { pausedDraft = nil }
@@ -424,6 +480,8 @@ struct StudyRound: Identifiable, Codable, Sendable {
         if prompts.indices.contains(position) {
             let recent = prompts[..<position].suffix(OptionHistory.window)
             prompts[position].avoidOverlap(after: recent)
+            let previous = prompts[..<position]
+            prompts[position].varyPosition(after: previous)
         }
         needsCorrection = nil
         self.feedback = nil

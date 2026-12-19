@@ -39,7 +39,9 @@ struct ExampleText: View {
             if interactive {
                 ReadAlong(sentence: sentence, playable: playable, focus: word.text)
             } else {
-                Text(Self.style(AttributedString(sentence), text: sentence, focus: word.text, tint: theme.emphasis))
+                Text(WordSpeech.shared.cursor.mark(
+                    Self.style(AttributedString(sentence), text: sentence, focus: word.text, tint: theme.emphasis),
+                    text: sentence, color: theme.accent))
                     .font(.system(large ? .title : .body, design: theme == .ivory ? .serif : .default, weight: .semibold))
                     .tracking(large ? -0.5 : 0).lineSpacing(large ? 4 : 2)
             }
@@ -49,6 +51,12 @@ struct ExampleText: View {
                     .foregroundStyle(.secondary).lineSpacing(3)
                     .opacity(revealed ? 1 : 0).accessibilityHidden(!revealed)
                     .accessibilityIdentifier("example.translation")
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if WordSpeech.shared.cursor.estimated && WordSpeech.shared.cursor.sentence == sentence {
+                Text("逐词位置估算").font(.caption2).foregroundStyle(.secondary)
+                    .offset(y: 14).allowsHitTesting(false)
             }
         }
         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)

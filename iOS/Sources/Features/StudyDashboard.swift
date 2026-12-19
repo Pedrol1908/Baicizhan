@@ -146,6 +146,9 @@ struct StudyDashboard: View {
                 NavigationLink { QualityReport(store: store) } label: {
                     Label("学习质量与趋势", systemImage: "chart.bar.xaxis")
                 }.accessibilityIdentifier("quality.open")
+                NavigationLink { LearningRhythmView(store: store, account: account) } label: {
+                    Label("学习时段与 30 天复习压力", systemImage: "calendar.badge.clock")
+                }.accessibilityIdentifier("study.rhythm")
                 if account.signedIn { BookEstimateRow(store: store, account: account, now: .now) }
             }
             Section("最近 7 天 · 本机") {
