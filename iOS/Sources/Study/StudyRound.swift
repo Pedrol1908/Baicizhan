@@ -212,8 +212,11 @@ struct StudyPrompt: Identifiable, Codable, Sendable {
     /// Some saved rounds predate grouped meanings and contain repeated part-of-speech
     /// prefixes. Adapt only the display. Keep the original answer and correction keys.
     func displayLabels(for word: VocabularyWord) -> [String: String] {
+        displayLabels(for: word, visible: visibleChoices(for: word))
+    }
+
+    func displayLabels(for word: VocabularyWord, visible: [String]) -> [String: String] {
         guard !kind.selectsEnglish, kind != .spelling else { return [:] }
-        let visible = visibleChoices(for: word)
         let originals = visible.map { title(for: $0, word: word) }
         if kind == .sentence, let context = word.exampleTranslation, !context.isEmpty,
            let index = visible.firstIndex(of: word.meaning) {

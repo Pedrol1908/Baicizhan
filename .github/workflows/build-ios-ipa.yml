@@ -88,7 +88,7 @@ jobs:
             -resultBundlePath PracticeTests.xcresult \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build-test.log | awk '/LABEL_BENCHMARK|PRACTICE_TURN_MS|Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
+            2>&1 | tee build-test.log | awk '/LABEL_BENCHMARK|PRACTICE_TURN_MS|PRACTICE_FRAMES|Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
 
       - name: Publish test log tail
         if: always()
@@ -159,7 +159,7 @@ jobs:
             -parallel-testing-enabled NO -derivedDataPath build-test \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testAnswerAnimationFlowAndRecallDelay \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testCorrectAnswerAdvancesOnePageInLearningAndReview \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E 'Test Suite .All tests|TEST (SUCCEEDED|FAILED)|error:'
+            CODE_SIGNING_ALLOWED=NO 2>&1 | awk '/Test Suite |Test Case |Executed |TEST.*(SUCCEEDED|FAILED)|error:/ { print; fflush() }'
 
       - uses: actions/upload-artifact@v4
         if: success() && hashFiles('iOS/feedback.mp4') != ''

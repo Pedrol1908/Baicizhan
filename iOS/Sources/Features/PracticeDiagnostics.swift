@@ -67,10 +67,11 @@ final class PracticeMetrics {
     private(set) var frames: [FrameWindow] = []
     @ObservationIgnored private let probe = FrameProbe()
 
-    func sampleFrames() {
-        probe.start { [weak self] window in
+    func sampleFrames(_ action: PracticeAction, since start: TimeInterval) {
+        probe.start(action, since: start) { [weak self] window in
             guard let self else { return }
-            frames = Array(frames.suffix(49)) + [window]
+            frames.append(window)
+            if frames.count > 150 { frames.removeFirst(frames.count - 150) }
         }
     }
 
@@ -133,15 +134,68 @@ struct DiagnosticsSection: View {
             usage = await PracticeMedia.shared.usage()
             memory = PracticeMetrics.resident()
         }
+        if !PracticeMetrics.shared.frames.isEmpty {
+            Section {
+                ForEach(PracticeAction.allCases, id: \.self) { action in
+                    if let stats = PracticeFrameStats(PracticeMetrics.shared.frames, for: action) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(action.title) · \(stats.count) 次").font(.subheadline.weight(.medium))
+                            Text("首次回调 中位 \(stats.median) ms · P95 \(stats.p95) ms")
+                            Text("最长间隔 \(stats.peak) ms · 较长间隔 \(stats.long)/\(stats.total)")
+                        }.font(.footnote).monospacedDigit()
+                    }
+                }
+            } header: { Text("按动作查看流畅度") }
+            footer: { Text("仅保留最近 150 次动作的计时，不含单词或账号。首次回调从点击或左滑松手起算。P95 表示 95% 的样本不超过该值。采样最多 0.45 秒，遇到下一次动作提前结束。屏幕调频和系统负载会影响数据。") }
+        }
+    }
+}
+
+enum PracticeAction: String, CaseIterable {
+    case swipe, mistake, retry, next, automatic, correct
+    var title: String {
+        switch self {
+        case .swipe: return "左滑切题"
+        case .mistake: return "错题解析"
+        case .retry: return "重新作答"
+        case .next: return "点击切题"
+        case .automatic: return "自动切题"
+        case .correct: return "答对反馈"
+        }
+    }
+}
+
+struct PracticeFrameStats {
+    let count: Int
+    let median: Int
+    let p95: Int
+    let peak: Int
+    let long: Int
+    let total: Int
+
+    init?(_ frames: [FrameWindow], for action: PracticeAction) {
+        let relevant = frames.filter { $0.action == action && $0.total > 0 }
+        let first = relevant.map(\.firstMS).sorted()
+        guard !first.isEmpty else { return nil }
+        count = first.count
+        median = (first[(first.count - 1) / 2] + first[first.count / 2]) / 2
+        p95 = first[(first.count * 95 - 1) / 100]
+        peak = relevant.map(\.peakMS).max() ?? 0
+        long = relevant.reduce(0) { $0 + $1.long }
+        total = relevant.reduce(0) { $0 + $1.total }
     }
 }
 
 struct FrameWindow {
+    var action: PracticeAction = .correct
+    var firstMS = 0
     var total = 0, long = 0, peakMS = 0
     mutating func record(_ delta: TimeInterval, expected: TimeInterval) {
-        guard delta > 0, expected > 0, delta.isFinite, delta < 5 else { return }
+        guard delta > 0, expected > 0, expected.isFinite, delta.isFinite, delta < 5 else { return }
+        let ms = Int((delta * 1000).rounded())
+        if total == 0 { firstMS = ms }
         total += 1
-        peakMS = max(peakMS, Int((delta * 1000).rounded()))
+        peakMS = max(peakMS, ms)
         if delta > expected * 1.5 { long += 1 }
     }
 }
@@ -154,13 +208,17 @@ struct FrameWindow {
     private var deadline = CACurrentMediaTime()
     private var expected: Double?
 
-    func start(_ publish: @escaping (FrameWindow) -> Void) {
-        deadline = CACurrentMediaTime() + 0.45
-        guard link == nil else { return }
-        last = CACurrentMediaTime()
+    func start(_ action: PracticeAction, since start: TimeInterval,
+               _ publish: @escaping (FrameWindow) -> Void) {
+        // Preserve a completed portion of a short window without charging the
+        // following action for earlier frames. Reuse an active display link.
+        if link != nil, window.total > 0 { finish?(window) }
+        last = start
+        deadline = start + 0.45
         expected = nil
-        window = FrameWindow()
+        window = FrameWindow(action: action)
         finish = publish
+        guard link == nil else { return }
         let driver = CADisplayLink(target: self, selector: #selector(frame(_:)))
         if !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled,
            let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first {
@@ -190,6 +248,24 @@ struct FrameWindow {
         finish = nil
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// Read aggregate timings in the isolated UI fixtures. Updating this modifier
+/// never invalidates the question, action buttons or progress bar.
+struct SimulatorFrameReport: ViewModifier {
+    private static let enabled = ProcessInfo.processInfo.environment["PRACTICE_FRAME_REPORT"] == "1"
+    @ViewBuilder func body(content: Content) -> some View {
+        if Self.enabled {
+            let samples = PracticeMetrics.shared.frames
+            let report = PracticeAction.allCases.compactMap { action -> String? in
+                guard let stats = PracticeFrameStats(samples, for: action) else { return nil }
+                return "\(action.rawValue)=\(stats.count),\(stats.median),\(stats.p95),\(stats.peak),\(stats.long),\(stats.total)"
+            }
+            content.accessibilityValue(Text(verbatim: report.joined(separator: " ")))
+        } else { content }
+    }
+}
+#endif
 
 struct PracticeUsage {
     var images = 0, sounds = 0, dictionary = 0, failed = 0

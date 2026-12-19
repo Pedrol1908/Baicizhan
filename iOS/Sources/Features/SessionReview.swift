@@ -117,8 +117,8 @@ final class PreparedChoices: @unchecked Sendable {
     }
 
     private init(_ prompt: StudyPrompt, _ word: VocabularyWord) {
-        let titles = prompt.displayLabels(for: word)
         let values = prompt.visibleChoices(for: word)
+        let titles = prompt.displayLabels(for: word, visible: values)
         labels = titles
         choices = values
         densities = Dictionary(uniqueKeysWithValues: values.map { value in

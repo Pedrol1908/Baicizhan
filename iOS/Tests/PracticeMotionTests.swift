@@ -40,6 +40,33 @@ final class PracticeMotionTests: XCTestCase {
         XCTAssertFalse(changed.previouslyIndependent)
     }
 
+    func testHistoryLookupRefreshesCurrentGroupAndRebuildsOnRoundChange() async throws {
+        let now = Date()
+        let lookup = RoundHistoryLookup()
+        let card = VocabularyWord(text: "adapt", meaning: "适应")
+        let question = UUID()
+        func miss(_ wrong: String, age: Double, prompt: UUID = UUID()) -> StudyMoment {
+            StudyMoment(promptID: prompt, wordID: card.id, wordKey: card.key, when: now.addingTimeInterval(-age),
+                        correct: false, hinted: false, first: true, mistaken: wrong, ms: 500)
+        }
+        var state = StudyState(words: [card])
+        let id = try XCTUnwrap(state.start(.learning, now: now))
+        var data = StudyInsights()
+        data.rounds[UUID()] = [miss("adept", age: 80)]
+        let old = await lookup.history(data, state: state, word: card, promptID: question, now: now)
+        XCTAssertEqual(old?.lastMistake, "adept")
+        data.rounds[id] = [miss("admit", age: 8), miss("adopt", age: 1, prompt: question)]
+        let correction = await lookup.history(data, state: state, word: card, promptID: question, now: now)
+        XCTAssertEqual(correction?.lastMistake, "admit")
+        let next = await lookup.history(data, state: state, word: card, promptID: UUID(), now: now)
+        XCTAssertEqual(next?.lastMistake, "adopt")
+        var another = StudyState(words: [card])
+        _ = try XCTUnwrap(another.start(.learning, now: now))
+        let fresh = await lookup.history(StudyInsights(), state: another, word: card, promptID: question, now: now)
+        XCTAssertNotNil(fresh)
+        XCTAssertNil(fresh?.lastMistake)
+    }
+
     func testWidgetSkipsForegroundAnswersAndPublishesOnExitOrSettlement() {
         var reads = 0
         func update(_ presented: Bool, _ active: Bool, _ foreground: Bool) -> PracticeWidgetUpdate {

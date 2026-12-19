@@ -42,6 +42,7 @@ final class ReviewUITests: XCTestCase {
                                 "-study.recallDelay","off","-study.autoNext","YES","-study.holdSeconds","0",
                                 "-study.adaptiveTurns","NO","-study.waitSpeech","NO","-study.appearance","sky"]
         app.launchEnvironment["PRACTICE_STRESS"] = "101"
+        app.launchEnvironment["PRACTICE_FRAME_REPORT"] = "1"
         app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
         app.launch()
         let start = app.buttons["practice.start.review"]
@@ -58,6 +59,65 @@ final class ReviewUITests: XCTestCase {
             right.tap()
         }
         XCTAssertTrue(app.buttons["practice.advance"].waitForExistence(timeout: 5))
+        checkFrameReport(app, actions: ["automatic"])
+    }
+
+    @MainActor private func checkFrameReport(_ app: XCUIApplication, actions: [String]) {
+        let report = app.buttons["session.pause"].value as? String ?? ""
+        // This is an event coverage check, never a device frame-rate threshold.
+        print("PRACTICE_FRAMES " + report)
+        for action in actions { XCTAssertTrue(report.contains(action + "="), "\(action) missing: \(report)") }
+    }
+
+    @MainActor
+    func testRepeatedSwipesAndCorrectionsWithSpeechEnabled() throws {
+        continueAfterFailure = false
+        let words = [
+            Word(text: "adapt", meaning: "适应", example: "It takes time to adapt.", exampleTranslation: "适应需要时间。"),
+            Word(text: "adopt", meaning: "采用"),
+            Word(text: "cloud", meaning: "云朵", example: "I see a cloud.", exampleTranslation: "我看见了云朵。"),
+            Word(text: "forest", meaning: "森林"),
+            Word(text: "lake", meaning: "湖泊", example: "The lake is calm.", exampleTranslation: "湖泊很平静。"),
+            Word(text: "sky", meaning: "天空"),
+            Word(text: "table", meaning: "桌子")
+        ]
+        let fixture = Fixture(words: words, progress: Dictionary(uniqueKeysWithValues: words.map { ($0.id, Due()) }))
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-study.appearance", "sky",
+                                "-study.autoNext", "NO", "-study.recallDelay", "off", "-study.motionLevel", "2",
+                                "-study.pairVoice", "YES", "-study.missVoice", "YES"]
+        app.launchEnvironment["PRACTICE_FRAME_REPORT"] = "1"
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "practice.choice")
+        let viewport = app.scrollViews.containing(.button, identifier: "practice.choice").firstMatch
+        let advance = app.buttons["practice.advance"]
+        for (index, word) in words.enumerated() {
+            XCTAssertTrue(app.staticTexts[word.text].firstMatch.waitForExistence(timeout: 8))
+            let right = choices.matching(NSPredicate(format: "label == %@", word.meaning)).firstMatch
+            XCTAssertTrue(right.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertEqual(choices.count, 4)
+            if index == words.count - 1 { break }
+            if index.isMultiple(of: 2) {
+                let wrong = choices.matching(NSPredicate(format: "label != %@", word.meaning)).firstMatch
+                wrong.tap()
+                XCTAssertTrue(app.buttons["contrast.expand"].firstMatch.waitForExistence(timeout: 6))
+                XCTAssertTrue(app.buttons["pair.listen"].firstMatch.exists)
+                XCTAssertEqual(advance.label, "重新作答")
+                advance.tap()
+                XCTAssertTrue(right.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+                XCTAssertEqual(choices.count, 4)
+            }
+            right.tap()
+            XCTAssertTrue(advance.waitForExistence(timeout: 6))
+            XCTAssertEqual(advance.label, "下一题")
+            viewport.swipeLeft()
+            XCTAssertTrue(advance.waitForNonExistence(timeout: 6))
+        }
+        checkFrameReport(app, actions: ["swipe", "mistake", "retry", "correct"])
     }
 
     @MainActor
@@ -170,7 +230,12 @@ final class ReviewUITests: XCTestCase {
         let expand = app.buttons["contrast.expand"].firstMatch
         XCTAssertTrue(expand.waitForExistence(timeout: 6))
         expand.tap()
+        XCTAssertTrue(options.firstMatch.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(expand.value as? String, "已展开")
         capture(app, name: "expanded-drawer")
+        expand.tap()
+        XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(expand.value as? String, "已收起")
         let advance = app.buttons["practice.advance"]
         XCTAssertTrue(advance.isHittable)
         advance.tap()

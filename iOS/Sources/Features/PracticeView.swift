@@ -3,6 +3,7 @@ import ImageIO
 import SwiftUI
 import UIKit
 import AudioToolbox
+import QuartzCore
 
 /// Display the remote card image with a memory-only session.
 private struct LearningImage<Content: View>: View {
@@ -166,7 +167,6 @@ struct PracticeView: View {
     @AppStorage("study.focusMode") private var focused = false
     @State private var countdown: TurnCountdown?
     @State private var drawerExpanded = false
-    @GestureState private var drawerDrag: CGFloat = 0
     @State private var pausedSession = false
     @AppStorage("study.waitSpeech") private var waitSpeech = false
     @AppStorage("study.thumbReach") private var thumbReach = false
@@ -181,6 +181,7 @@ struct PracticeView: View {
     private var hintVisible: Bool { hintLevel > 0 }
     @State private var mistakeEntranceID: UUID?
     @State private var history: PromptHistory?
+    @State private var historyLookup = RoundHistoryLookup()
     @State private var arrival: QuestionTurn?
     @State private var turnStarted: TimeInterval?
     @AppStorage(RecallDelay.preference) private var delay = RecallDelay.off
@@ -329,7 +330,7 @@ struct PracticeView: View {
                 do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
             }
             guard !Task.isCancelled, autoKey == key else { return }
-            advance(feedback, from: before)
+            advance(feedback, from: before, trigger: .automatic)
         }
         .interactiveDismissDisabled(nextLoading)
         .onChange(of: round?.progressCompleted, initial: true) { _, _ in
@@ -372,14 +373,8 @@ struct PracticeView: View {
         .task(id: round?.current?.id) {
             guard let prompt = round?.current, let card = word(for: prompt) else { return }
             let id = prompt.id
-            let snapshot = store.training.insights
-            let work = Task.detached(priority: .utility) {
-                _ = card.studyMeaning
-                return PromptHistory.read(snapshot, word: card, promptID: id)
-            }
-            let result = await withTaskCancellationHandler {
-                await work.value
-            } onCancel: { work.cancel() }
+            let result = await historyLookup.history(store.training.insights, state: store.state,
+                                                     word: card, promptID: id)
             guard !Task.isCancelled, round?.current?.id == id else { return }
             history = result
             if let sentence = card.example {
@@ -396,6 +391,7 @@ struct PracticeView: View {
             let assets = PracticeAsset.upcoming(round, state: store.state, accent: accent)
             if let next = round.prompts.dropFirst(round.position + 1).first, let card = word(for: next) {
                 await Task.detached(priority: .utility) {
+                    _ = card.studyMeaning
                     _ = PreparedChoices.make(next, word: card)
                 }.value
             }
@@ -502,8 +498,8 @@ struct PracticeView: View {
     private func submitAnswer(_ response: String) {
         guard let id = visiblePromptID else { return }
         let milliseconds = answeringID == id ? elapsedMS() : 0
+        let tapped = CACurrentMediaTime()
         StudyTrace.event("Answer tap")
-        PracticeMetrics.shared.sampleFrames()
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
                      responseMS: reaction.milliseconds(), backgroundSave: true)
         // Immediate corrections reuse the question ID. Only a new mistake starts a new entrance.
@@ -532,9 +528,10 @@ struct PracticeView: View {
                 // Commit both transitions in the same user event. Building a full
                 // explanation for one frame stalls the next question.
                 if goodSound { AudioServicesPlaySystemSound(1057) }
-                advance(feedback, from: answered)
+                advance(feedback, from: answered, trigger: .automatic, since: tapped)
                 return
             }
+            PracticeMetrics.shared.sampleFrames(feedback.correct ? .correct : .mistake, since: tapped)
             if let prompt = round?.current, let word = word(for: prompt) {
                 playFeedback(feedback, word: word, prompt: prompt)
             }
@@ -555,17 +552,28 @@ struct PracticeView: View {
             .accessibilityLabel("返回今天")
             VStack(spacing: 7) {
                 HStack(spacing: 4) {
-                    if round.needsCorrection != true && !focused {
-                        Text(round.mode.title)
-                        if round.stageTitle != nil { Text("·").accessibilityHidden(true) }
-                    }
                     if let title = round.stageTitle {
-                        Text(title).accessibilityIdentifier("practice.stage")
+                        if round.needsCorrection != true && !focused {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 4) {
+                                    Text(round.mode.title)
+                                    Text("·").accessibilityHidden(true)
+                                    Text(title).accessibilityIdentifier("practice.stage")
+                                }.fixedSize()
+                                Text(title).accessibilityIdentifier("practice.stage")
+                            }
+                        } else {
+                            Text(title).accessibilityIdentifier("practice.stage")
+                        }
+                    } else if round.needsCorrection != true && !focused {
+                        Text(round.mode.title)
                     }
                     Spacer(minLength: 2)
                     Text("\(completed) / \(round.progressTotal)")
                         .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        .layoutPriority(1)
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .font(.subheadline.weight(.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.72)
                 StageMeter(round: round, reduced: subdued)
@@ -579,6 +587,9 @@ struct PracticeView: View {
                 Image(systemName: "pause.fill").font(.body.weight(.medium))
                     .frame(width: 44, height: 44).contentShape(.circle)
             }.buttonStyle(.plain).accessibilityLabel("暂停与回顾").accessibilityIdentifier("session.pause")
+            #if DEBUG && targetEnvironment(simulator)
+                .modifier(SimulatorFrameReport())
+            #endif
             Button {
                 WordSpeech.shared.stop()
                 showingAppearance = true
@@ -603,7 +614,7 @@ struct PracticeView: View {
                 expandEnabled: !interrupted && round.showsAnalysisDrawer && !drawerExpanded,
                 reduced: subdued,
                 commit: {
-                    if let feedback = round.feedback { advance(feedback, from: round) }
+                    if let feedback = round.feedback { advance(feedback, from: round, trigger: .swipe) }
                 },
                 expand: {
                     guard !interrupted, !drawerExpanded, self.round?.current?.id == prompt.id,
@@ -665,7 +676,7 @@ struct PracticeView: View {
                                    previouslyIndependent: history?.promptID == prompt.id && history?.previouslyIndependent == true)) {
                     toggleDrawer()
                 }
-                .frame(height: min(open, max(compact, (drawerExpanded ? open : compact) - drawerDrag)), alignment: .top)
+                .frame(height: drawerExpanded ? open : compact, alignment: .top)
                 .clipped()
             }
             if round.mode != .spelling {
@@ -675,20 +686,6 @@ struct PracticeView: View {
                 }
             } else {
                 feedbackBar(feedback, round: round)
-            }
-        }
-        .overlay(alignment: .top) {
-            if !feedback.correct {
-                Capsule().fill(.secondary.opacity(0.38)).frame(width: 36, height: 4)
-                    .frame(width: 110, height: 30).contentShape(.rect).offset(y: -8)
-                    .accessibilityHidden(true)
-                    .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
-                        .updating($drawerDrag) { drag, offset, _ in
-                            if !subdued { offset = drag.translation.height }
-                        }
-                        .onEnded { drag in
-                            if drawerExpanded && drag.translation.height > 42 { toggleDrawer() }
-                        })
             }
         }
         .frame(maxWidth: 580)
@@ -709,6 +706,11 @@ struct PracticeView: View {
                     .shadow(color: .black.opacity(subdued ? 0 : 0.055), radius: 15, y: -4)
             }
         }
+        .modifier(DrawerHandle(enabled: round.showsAnalysisDrawer, expanded: drawerExpanded, reduced: subdued) {
+            guard !interrupted, drawerExpanded, self.round?.attempts == round.attempts,
+                  self.round?.current?.id == prompt.id, self.round?.feedback?.correct == false else { return }
+            toggleDrawer()
+        })
     }
 
     private func toggleDrawer() {
@@ -1166,14 +1168,17 @@ struct PracticeView: View {
         .accessibilityLabel(Text(title))
     }
 
-    private func advance(_ feedback: AnswerFeedback, from before: StudyRound) {
+    private func advance(_ feedback: AnswerFeedback, from before: StudyRound, trigger: PracticeAction = .next,
+                         since start: TimeInterval = CACurrentMediaTime()) {
         guard !interrupted, let liveRound = round, liveRound.id == before.id,
               liveRound.current?.id == before.current?.id, liveRound.attempts == before.attempts,
               liveRound.position == before.position, liveRound.feedback?.response == feedback.response,
               liveRound.feedback?.correct == feedback.correct else { return }
         let started = ProcessInfo.processInfo.systemUptime
         StudyTrace.event("Advance")
-        PracticeMetrics.shared.sampleFrames()
+        if !feedback.correct || liveRound.position + 1 < liveRound.prompts.count {
+            PracticeMetrics.shared.sampleFrames(feedback.correct ? trigger : .retry, since: start)
+        }
         accepted = nil
         countdown = nil
         drawerExpanded = false

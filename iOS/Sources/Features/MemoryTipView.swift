@@ -118,8 +118,8 @@ struct MistakeTipView: View {
     let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 9) {
+    var body: some View {
+        VStack(spacing: 6) {
             Button(action: expand) {
                 HStack(spacing: 6) {
                     Text(explanation ?? pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -129,7 +129,16 @@ struct MistakeTipView: View {
                 }
                 .font(.caption.bold()).foregroundStyle(theme.accent)
                 .frame(minHeight: 24).contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
+            .accessibilityValue(expanded ? "已展开" : "已收起")
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 9) {
             if let pair {
                 MistakeWordGrid(target: word.text, wrong: pair.wrong, meaning: word.studyMeaning,
                                 otherGloss: pair.otherGloss)
@@ -182,9 +191,4 @@ struct MistakeTipView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    var body: some View {
-        ScrollView { content }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxWidth: .infinity)
-    }
 }
