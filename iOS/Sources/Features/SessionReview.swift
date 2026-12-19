@@ -65,18 +65,30 @@ struct SpeechSymbol: View {
     }
 }
 
+/// Animate color stops inside the tile. An offset child would expand the
+/// accessible button bounds even when its pixels are clipped by the overlay.
+private struct TileLight: View, Animatable {
+    let tint: Color
+    var position: CGFloat
+    var animatableData: CGFloat {
+        get { position }
+        set { position = newValue }
+    }
+    var body: some View {
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(LinearGradient(colors: [.clear, tint.opacity(0.20), .clear],
+                                 startPoint: UnitPoint(x: position - 0.7, y: 0.5),
+                                 endPoint: UnitPoint(x: position, y: 0.5)))
+    }
+}
+
 struct AnswerGleam: View {
     @State private var swept = false
     let tint: Color
     var body: some View {
-        GeometryReader { proxy in
-            LinearGradient(colors: [.clear, tint.opacity(0.20), .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: proxy.size.width * 0.7)
-                .offset(x: proxy.size.width * (swept ? 1 : -0.8))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .allowsHitTesting(false).accessibilityHidden(true)
-        .onAppear { withAnimation(.easeOut(duration: 0.30)) { swept = true } }
+        TileLight(tint: tint, position: swept ? 1.7 : 0)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .onAppear { withAnimation(.easeOut(duration: 0.30)) { swept = true } }
     }
 }
 
