@@ -143,7 +143,10 @@ struct MistakeTipView: View {
                     .accessibilityIdentifier("memory.tip")
                 if expanded {
                     let tip = MemoryCue.tip(for: word, against: choice?.word)
-                    if let pair, tip != pair.distinction { Text(tip).foregroundStyle(.secondary) }
+                    if let pair {
+                        let extra = pair.extraTip(tip)
+                        if !extra.isEmpty { Text(extra).foregroundStyle(.secondary) }
+                    }
                     if let sentence = word.example {
                         Divider()
                         ExampleText(sentence: sentence, word: word, revealed: true)

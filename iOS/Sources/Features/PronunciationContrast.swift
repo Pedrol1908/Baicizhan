@@ -1,6 +1,14 @@
 import SwiftUI
 
 extension Confusion {
+    func extraTip(_ tip: String) -> String {
+        let lead = distinction
+        if tip.hasPrefix(lead) {
+            return String(tip.dropFirst(lead.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return tip.split(separator: "。").filter { !lead.contains($0) }.map { String($0) + "。" }.joined()
+    }
+
     var distinction: String {
         let a = VocabularyWord.normalized(target), b = VocabularyWord.normalized(wrong)
         if let cue = MemoryCue.contrasts.first(where: { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) }) {

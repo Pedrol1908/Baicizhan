@@ -60,6 +60,8 @@ final class UpgradeTests: XCTestCase {
         let report = LearningQuality(data, now: now)
         XCTAssertTrue(report.risks.isEmpty)
         XCTAssertEqual(report.period(7).rate, 40)
+        XCTAssertEqual(report.period(7).scores[.meaning]?.correct, 2)
+        XCTAssertEqual(report.period(7).scores[.meaning]?.total, 5)
         XCTAssertNil(report.period(7, previous: true).rate)
     }
 
@@ -131,6 +133,8 @@ final class UpgradeTests: XCTestCase {
     @MainActor func testMarkedPhonemesAndSlowIntervals() {
         XCTAssertEqual(PronunciationContrast.different("ʃɪp", "ʃip"), [1])
         XCTAssertTrue(PronunciationContrast.different("aɪ", "aɪ").isEmpty)
+        let pair = Confusion(id: "adapt|adopt", target: "adapt", meaning: "适应", wrong: "adopt", wrongMeaning: "采用")
+        XCTAssertEqual(pair.extraTip(pair.distinction + "盯住中间的 a 和 o。"), "盯住中间的 a 和 o。")
         var sample = FrameWindow()
         sample.record(0.008, expected: 0.008)
         sample.record(0.035, expected: 0.016)

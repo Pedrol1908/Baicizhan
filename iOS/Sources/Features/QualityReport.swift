@@ -7,6 +7,20 @@ struct QualityReport: View {
     @State private var snapshot: LearningQuality?
     @Environment(\.studyAppearance) private var theme
 
+    private func trend(_ series: [LearningQuality.Day]) -> some View {
+        let start = series.first?.id ?? .now
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: series.last?.id ?? start) ?? .now
+        return Chart(series) { day in
+            if let rate = day.rate {
+                BarMark(x: .value("日期", day.id, unit: .day), y: .value("独立答对率", rate))
+                    .foregroundStyle(theme.accent.gradient).cornerRadius(4)
+            }
+        }
+        .chartYScale(domain: 0...100)
+        .chartXScale(domain: start...end)
+        .frame(height: 154)
+    }
+
     var body: some View {
         List {
             Picker("统计周期", selection: $days) {
@@ -40,15 +54,12 @@ struct QualityReport: View {
                 footer: { Text("按题统计首答，排除订正与回练。看提示或标记蒙对不计独立答对，各项可能重叠。") }
                 Section {
                     let series = Array(report.days.suffix(days == 1 ? 7 : days))
-                    Chart(series) { day in
-                        if let rate = day.rate {
-                            BarMark(x: .value("日期", day.id, unit: .day), y: .value("独立答对率", rate))
-                                .foregroundStyle(theme.accent.gradient).cornerRadius(4)
-                        }
+                    if series.contains(where: { $0.first > 0 }) {
+                        trend(series)
+                    } else {
+                        Label("完成一次新学或复习后，这里会显示每日独立答对率。", systemImage: "chart.bar")
+                            .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 10)
                     }
-                    .chartYScale(domain: 0...100)
-                    .chartXScale(domain: (series.first?.id ?? Date.now)...Date.now)
-                    .frame(height: 154)
                     ForEach(series.reversed().filter { $0.first > 0 }) { day in
                         LabeledContent(day.id.formatted(.dateTime.month().day()),
                                        value: "\(day.independent) / \(day.first) 题 · \(day.rate ?? 0)%")

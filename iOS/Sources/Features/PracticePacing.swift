@@ -124,6 +124,8 @@ enum GuidedHints {
             return String(word.text.prefix(1)) + String(repeating: " ·", count: min(24, max(0, word.text.count - 1)))
         }
         if let line = word.exampleTranslation, !line.isEmpty { return line }
-        return "释义开头  " + String(word.studyMeaning.prefix(2)) + "…"
+        let meaning = word.studyMeaning
+        let start = meaning.firstIndex(where: { !$0.isASCII && $0.isLetter }) ?? meaning.startIndex
+        return "释义开头  " + String(meaning[start...].prefix(2)) + "…"
     }
 }

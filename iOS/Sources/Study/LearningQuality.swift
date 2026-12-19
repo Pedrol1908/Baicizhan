@@ -32,24 +32,18 @@ struct LearningQuality: Sendable {
 
     let days: [Day]
     let risks: [Risk]
-    private let rows: [StudyMoment]
-    private let calendar: Calendar
 
     init(_ data: StudyInsights, now: Date = .now, calendar: Calendar = .current) {
-        self.calendar = calendar
         let start = calendar.startOfDay(for: now)
         var byDay = [Date: Day]()
         var byWord = [UUID: [(UUID, StudyMoment)]]()
-        var observations = [StudyMoment]()
         for (round, attempts) in data.rounds {
             for row in attempts where row.first && row.correction != true && row.when <= now {
                 let day = calendar.startOfDay(for: row.when)
                 byDay[day, default: Day(id: day)].add(row)
-                observations.append(row)
                 byWord[row.wordID, default: []].append((round, row))
             }
         }
-        rows = observations
         days = (-59...0).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
             return byDay[date] ?? Day(id: date)
@@ -94,10 +88,19 @@ struct LearningQuality: Sendable {
 
     func period(_ count: Int, previous: Bool = false) -> Day {
         let slice = days.dropLast(previous ? count : 0).suffix(count)
-        guard let start = slice.first?.id, let last = slice.last?.id,
-              let end = calendar.date(byAdding: .day, value: 1, to: last) else { return Day(id: .distantPast) }
-        var result = Day(id: start)
-        for row in rows where row.when >= start && row.when < end { result.add(row) }
+        var result = Day(id: slice.first?.id ?? .distantPast)
+        for day in slice {
+            result.first += day.first
+            result.right += day.right
+            result.independent += day.independent
+            result.hesitant += day.hesitant
+            result.helped += day.helped
+            result.guessed += day.guessed
+            for (skill, score) in day.scores {
+                result.scores[skill, default: SkillCount()].total += score.total
+                result.scores[skill, default: SkillCount()].correct += score.correct
+            }
+        }
         return result
     }
 }

@@ -541,10 +541,21 @@ struct PracticeView: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 GeometryReader { viewport in
-                    questionContent(round, prompt: prompt, word: word, height: proxy.size.height,
-                                    visibleHeight: viewport.size.height)
-                        .frame(width: viewport.size.width, height: viewport.size.height)
-                        .clipped()
+                    Group {
+                        if drawerExpanded && round.showsAnalysisDrawer {
+                            VStack(spacing: 10) {
+                                Text(instruction(prompt, word: word)).font(.subheadline).foregroundStyle(.secondary)
+                                Text(prompt.kind.selectsEnglish ? word.studyMeaning : word.text)
+                                    .font(.title.bold()).foregroundStyle(theme.ink)
+                                    .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.75)
+                            }.padding(.horizontal, 24)
+                        } else {
+                            questionContent(round, prompt: prompt, word: word, height: proxy.size.height,
+                                            visibleHeight: viewport.size.height)
+                        }
+                    }
+                    .frame(width: viewport.size.width, height: viewport.size.height)
+                    .clipped()
                 }
                 .padding(.bottom, 16)
                 if let feedback = round.feedback {
@@ -765,7 +776,8 @@ struct PracticeView: View {
                 if hintLevel == 1 {
                     Text(GuidedHints.first(word, kind: prompt.kind)).font(.subheadline)
                         .foregroundStyle(.secondary).accessibilityIdentifier("hint.level1")
-                } else if ![.sentence, .sentencePicture, .meaning, .wordPicture].contains(prompt.kind) || word.example == nil {
+                } else if ![.sentence, .sentencePicture, .meaning, .wordPicture].contains(prompt.kind) ||
+                            word.example == nil || word.exampleTranslation == nil {
                     Text(GuidedHints.second(word, kind: prompt.kind)).font(.headline)
                         .foregroundStyle(theme.accent).accessibilityIdentifier("hint.level2")
                 }
