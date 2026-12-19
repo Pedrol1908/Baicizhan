@@ -59,9 +59,18 @@ struct MemoryTipView: View {
 }
 
 /// Animate the whole bottom inset, using its measured height even for long definitions.
-/// This changes the presentation transform only. The question never animates or scrolls.
+/// Only the panel overshoots. The prompt settles when the panel reaches its peak.
 struct MistakePanelSlide: GeometryEffect {
     static let duration: TimeInterval = 0.26
+    static let peak: CGFloat = 0.74
+
+    static func promptMotion(opening: Bool, reduced: Bool) -> Animation? {
+        guard !reduced else { return nil }
+        // Matches t + t² - t³ in the rising part of the geometry effect.
+        return opening
+            ? .timingCurve(1.0 / 3, 1.0 / 3, 2.0 / 3, 1, duration: duration * Double(peak))
+            : .easeOut(duration: 0.15)
+    }
     var animatableData: CGFloat
     let reduceMotion: Bool
 
@@ -71,7 +80,7 @@ struct MistakePanelSlide: GeometryEffect {
         let height = size.height + 56
         let rebound = min(8, size.height * 0.018)
         let phase = min(1, max(0, animatableData))
-        let peak: CGFloat = 0.74
+        let peak = Self.peak
         let t = phase < peak ? phase / peak : (phase - peak) / (1 - peak)
         let eased = phase < peak ? t * (1 + t - t * t) : t * t * (3 - 2 * t)
         let y = phase < peak ? height - (height + rebound) * eased : -rebound * (1 - eased)

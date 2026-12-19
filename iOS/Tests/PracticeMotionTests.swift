@@ -17,6 +17,23 @@ final class PracticeMotionTests: XCTestCase {
         XCTAssertEqual(ReviewSwipe.offset(for: long, reduced: false), -96)
     }
 
+    func testLongDragContinuesToTrackTheFingerWithoutMovingOffScreen() {
+        var previous: CGFloat = 0
+        for distance: CGFloat in [30, 71, 120, 170, 230, 300, 390, 650, 1000] {
+            let offset = ReviewSwipe.offset(for: CGSize(width: -distance, height: 0), reduced: false)
+            XCTAssertLessThan(offset, previous)
+            XCTAssertGreaterThan(offset, -160)
+            previous = offset
+        }
+    }
+
+    @MainActor func testPromptMotionHonorsReducedMotionOnBothTransitions() {
+        for opening in [false, true] {
+            XCTAssertNil(MistakePanelSlide.promptMotion(opening: opening, reduced: true))
+            XCTAssertNotNil(MistakePanelSlide.promptMotion(opening: opening, reduced: false))
+        }
+    }
+
     func testHistoryExcludesCorrectionsOfThisQuestionAndUsesLatestPriorDay() throws {
         let now = Date(), today = Calendar.current.startOfDay(for: now)
         let card = VocabularyWord(text: "adapt", meaning: "适应")

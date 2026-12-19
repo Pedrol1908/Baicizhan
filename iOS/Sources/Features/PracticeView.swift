@@ -629,6 +629,8 @@ struct PracticeView: View {
         // The cue uses the full page height, so feedback never moves a correct answer.
         // A clipped scroll area handles large fonts, long meanings and the keyboard.
         GeometryReader { proxy in
+            let lifting = round.showsAnalysisDrawer && prompt.kind != .spelling
+            let motion = MistakePanelSlide.promptMotion(opening: lifting, reduced: subdued || !choiceMotion)
             VStack(spacing: 0) {
                 GeometryReader { viewport in
                     Group {
@@ -646,6 +648,9 @@ struct PracticeView: View {
                     }
                     .frame(width: viewport.size.width, height: viewport.size.height)
                     .clipped()
+                    // Move the viewport and the two layout children together.
+                    // Each child is laid out once at its destination size.
+                    .animation(motion, value: lifting)
                 }
                 .padding(.bottom, 16)
                 if let feedback = round.feedback {
@@ -758,6 +763,10 @@ struct PracticeView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
+                    // Animate the grid as a unit. Never tween an option to its
+                    // new answer slot or let the motion defer input on retry.
+                    .transaction { $0.animation = nil }
+                    .geometryGroup()
                 }
                 if let feedback = round.feedback {
                     if prompt.kind == .spelling {
@@ -794,6 +803,9 @@ struct PracticeView: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
         }
+        // The outer viewport supplies the animated clip. A second clip here
+        // would cut off the option rows as soon as the drawer is inserted.
+        .scrollClipDisabled()
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -1047,16 +1059,17 @@ struct PracticeView: View {
                             .foregroundStyle(ink).padding(.top, 5).padding(.trailing, 8)
                             .scaleEffect(lit || !animate ? 1 : 0.65)
                             .opacity(lit ? 1 : 0)
+                            .animation(animate && isMiss ? .linear(duration: 0.16) : nil) { mark in
+                                mark.modifier(ShakeTile(amount: animate && isMiss ? 1 : 0))
+                            }
                     }
                     .animation(animate ? .easeOut(duration: isMiss ? 0.20 : 0.16) : nil, value: lit)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
             }
         }
-        .buttonStyle(AnswerTileStyle(animate: animate))
-        .animation(animate && isMiss ? .linear(duration: 0.16) : nil) { tile in
-            tile.modifier(ShakeTile(amount: animate && isMiss ? 1 : 0))
-        }
+        // Keep all four hit targets aligned even on the first frame of a miss.
+        .buttonStyle(AnswerTileStyle(animate: animate && feedback == nil))
         .modifier(HoldAction(title: "完整中文释义", active: canPeek, action: {
             guard let input, input.valid(in: round, presentation: presentationID),
                   visiblePromptID == input.promptID, !hidden,

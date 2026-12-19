@@ -6,7 +6,9 @@ enum ReviewSwipe {
     static func offset(for motion: CGSize, reduced: Bool) -> CGFloat {
         guard !reduced, -motion.width > abs(motion.height) * 1.5 else { return 0 }
         let distance = -motion.width
-        return -min(96, distance * 0.72)
+        // Progressively resist long drags. A hard stop made the page freeze
+        // under the finger well before the gesture ended.
+        return -160 * (distance / (200 + distance))
     }
 
     static func accepts(_ motion: CGSize) -> Bool {

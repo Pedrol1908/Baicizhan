@@ -1057,9 +1057,11 @@ final class ReviewUITests: XCTestCase {
         scroll.swipeUp()
         assertAligned(choices)
         incorrect.tap()
-        assertAligned(choices, minimumHeight: 70)
         let tip = app.staticTexts["memory.tip"].firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 6))
+        // Read all four accessibility frames on the same settled layout.
+        // XCTest queries each button separately during an active transition.
+        assertAligned(choices, minimumHeight: 70)
         capture(app, name: "cue-review")
         let advance = app.buttons["practice.advance"]
         func advanceFrom(_ label: String) {
