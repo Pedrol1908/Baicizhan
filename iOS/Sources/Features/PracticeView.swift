@@ -171,6 +171,7 @@ struct PracticeView: View {
     @State private var hintLevel = 0
     private var hintVisible: Bool { hintLevel > 0 }
     @State private var mistakeEntranceID: UUID?
+    @State private var errorExplanation: String?
     @State private var arrival: QuestionTurn?
     @State private var turnStarted: TimeInterval?
     @AppStorage(RecallDelay.preference) private var delay = RecallDelay.off
@@ -426,6 +427,11 @@ struct PracticeView: View {
         return store.training.records.pairs[Confusion.key(card, picked)]
     }
 
+    private func slow(_ word: VocabularyWord) {
+        guard !interrupted, store.state.allowsReplay else { return }
+        WordSpeech.shared.say(word.text, audioURL: accent.recording(word), language: accent.language, speed: 0.7)
+    }
+
     private func pronounce(_ word: VocabularyWord, automatic: Bool = false, remaining: Int? = nil) {
         guard scenePhase == .active, (automatic ? store.state.playsAutomatically : store.state.allowsReplay) else { return }
         let count = remaining ?? (automatic ? min(3, max(1, repeatCount)) : 1)
@@ -476,6 +482,10 @@ struct PracticeView: View {
                 } else {
                     UINotificationFeedbackGenerator().notificationOccurred(.warning)
                 }
+            }
+            if !feedback.correct, let current = round, let prompt = current.current, let card = word(for: prompt) {
+                errorExplanation = MissReason.explanation(card, choice: current.mistakenChoice,
+                                                          kind: prompt.kind, observations: store.training.insights)
             }
             accepted = feedback.correct ? id : nil
             if feedback.correct, autoNext, let answered = round, answered.position + 1 < answered.prompts.count {
@@ -566,7 +576,7 @@ struct PracticeView: View {
                 let dy = drag.translation.height
                 if feedback.correct && dx < -70 && -dx > abs(dy) * 1.5 && round.position + 1 < round.prompts.count {
                     advance(feedback, from: round)
-                } else if !feedback.correct && round.showsAnalysisDrawer && dy < -76 && -dy > abs(dx) * 1.6 {
+                } else if !feedback.correct && round.showsAnalysisDrawer && dy < -42 && -dy > abs(dx) * 1.6 {
                     if self.round?.attempts == round.attempts && self.round?.feedback?.correct == false { toggleDrawer() }
                 }
             })
@@ -619,7 +629,7 @@ struct PracticeView: View {
                 let compact = min(248, max(82, height * 0.35))
                 let open = max(compact, height * 0.74 - 90)
                 MistakeTipView(word: word, choice: choice, pair: pair, expanded: drawerExpanded,
-                               explanation: MissReason.explanation(word, choice: choice, kind: prompt.kind,
+                               explanation: errorExplanation ?? MissReason.explanation(word, choice: choice, kind: prompt.kind,
                                                                    observations: store.training.insights)) {
                     toggleDrawer()
                 }
@@ -637,19 +647,17 @@ struct PracticeView: View {
         .overlay(alignment: .top) {
             if !feedback.correct {
                 Capsule().fill(.secondary.opacity(0.38)).frame(width: 36, height: 4)
-                    .offset(y: -8).accessibilityHidden(true).allowsHitTesting(false)
+                    .frame(width: 110, height: 30).contentShape(.rect).offset(y: -8)
+                    .accessibilityHidden(true)
+                    .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                        .updating($drawerDrag) { drag, offset, _ in
+                            if !subdued { offset = drag.translation.height }
+                        }
+                        .onEnded { drag in
+                            if drawerExpanded && drag.translation.height > 42 { toggleDrawer() }
+                        })
             }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($drawerDrag) { drag, offset, _ in
-                guard round.showsAnalysisDrawer, abs(drag.translation.width) < abs(drag.translation.height) else { return }
-                if !drawerExpanded || drag.translation.height > 0 { offset = drag.translation.height }
-            }
-            .onEnded { drag in
-                if drawerExpanded && drag.translation.height > 55 && drag.translation.height > abs(drag.translation.width) {
-                    toggleDrawer()
-                }
-            })
         .frame(maxWidth: 580)
         .padding(.horizontal, typeSize.isAccessibilitySize ? 12 : 22).padding(.top, 16).padding(.bottom, 7)
         .frame(maxWidth: .infinity)
@@ -780,17 +788,23 @@ struct PracticeView: View {
             case .audioWord, .listening:
                 if store.state.hasPracticeVoice {
                     if store.state.allowsReplay {
-                        Button { pronounce(word) } label: {
-                            SpeechSymbol(symbol: "speaker.wave.2.fill")
+                        SpeechSymbol(symbol: "speaker.wave.2.fill")
                                 .font(.system(size: 34, weight: .medium))
                                 .frame(width: 78, height: 78)
                                 .background(theme.accent.opacity(0.12), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .modifier(HoldAction(title: "慢速发音", active: store.state.allowsReplay) {
-                            WordSpeech.shared.say(word.text, audioURL: accent.recording(word), language: accent.language, speed: 0.7)
-                        })
-                        .accessibilityLabel("播放发音")
+                                .contentShape(.circle)
+                                .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+                                    .onEnded { action in
+                                        guard visiblePromptID == prompt.id else { return }
+                                        switch action {
+                                        case .first: slow(word)
+                                        case .second: pronounce(word)
+                                        }
+                                    })
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { pronounce(word) }
+                                .accessibilityAction(named: "慢速发音") { slow(word) }
+                                .accessibilityLabel("播放发音")
                     } else {
                         Label("听单词读音", systemImage: "waveform").font(.headline)
                     }
@@ -1138,6 +1152,7 @@ struct PracticeView: View {
         spelling = ""
         hintLevel = 0
         mistakeEntranceID = nil
+        errorExplanation = nil
         useTextChoices = false
         WordSpeech.shared.stop()
         // Apply a single, non-animated layout change. Animate just the incoming

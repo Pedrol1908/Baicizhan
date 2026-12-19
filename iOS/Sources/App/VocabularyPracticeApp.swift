@@ -15,7 +15,21 @@ struct VocabularyPracticeApp: App {
     init() {
         if let fixture = reviewUIFixture {
             let file = URL.temporaryDirectory.appending(path: "review-ui-test-\(UUID().uuidString).json")
-            do { try Data(fixture.utf8).write(to: file, options: .atomic) }
+            do {
+                var bytes = Data(fixture.utf8)
+                // Simulator only. Restore one long review queue through the same
+                // decoder as an interrupted session. Normal group sizes stay intact.
+                if ProcessInfo.processInfo.environment["PRACTICE_STRESS"] == "101" {
+                    var payload = try JSONSerialization.jsonObject(with: bytes) as! [String: Any]
+                    let words = try JSONDecoder().decode(StudyState.self, from: bytes).words
+                    precondition(words.count == 101)
+                    let queue = StudyRound(mode: .review, words: words, library: words)
+                    payload["round"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(queue))
+                    payload["automaticVoice"] = false
+                    bytes = try JSONSerialization.data(withJSONObject: payload)
+                }
+                try bytes.write(to: file, options: .atomic)
+            }
             catch { preconditionFailure("Cannot prepare the isolated review fixture: \(error)") }
             _store = State(initialValue: StudyStore(stateURL: file))
         }
@@ -27,6 +41,7 @@ struct VocabularyPracticeApp: App {
             RootView(store: store)
                 .task { await Task.detached(priority: .utility) {
                     WordInsight.prepare()
+                    _ = PaperIndex.uk.count
                     _ = WordSource.roots.count
                     _ = WordSource.all.count
                 }.value }

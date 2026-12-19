@@ -9,7 +9,7 @@
 - 进度页可查看学习节奏、跨天遗忘和未来 30 天已排期负担。单词分析展示本机画像，易混词本可跳转误选关系图。分析和冲刺任务不会写入账号服务器。
 - 英语训练增加本机逐句精听、每日翻译、写作替换词和 30 天冲刺。词频来自 26 套公开阅读样本，限时阅读可选 13 套可解析试卷。生成词频和英音资源的来源、校验与范围见 [生成器](data/build_exam_index.py)。
 - 官方音轨和本机音频均可导入 UTF-8 字幕。SRT 和 WebVTT 按句内长度估算词位。精确时间可导入 JSON 数组，例如 `[{"word":"Hello.","start":0.25,"end":0.86}]`，单位为秒。英语识别要求设备支持本机模型，手动选取每段最多 45 秒，临时文件用完清除。发音提示仅供听辨参考。
-- 设备性能复验请在签名后的 Release 上用 Instruments 的 Time Profiler、Animation Hitches、Allocations 和 Points of Interest。按 Practice 类别对照 Answer tap、Advance 和 Question visible 事件。连续作答 100 题，穿插错答、退出设置、切后台和快速点按，记录机型、系统、屏幕刷新率、低电量状态、掉帧、内存峰值与回落。自动测试中的 108 题连续队列只验证状态转换。
+- 设备性能复验请在签名后的 Release 上用 Instruments 的 Time Profiler、Animation Hitches、Allocations 和 Points of Interest。按 Practice 类别对照 Answer tap、Advance 和 Question visible 事件。连续作答 100 题，穿插错答、退出设置、切后台和快速点按，记录机型、系统、屏幕刷新率、低电量状态、掉帧、内存峰值与回落。单元测试中的 108 题队列验证状态转换。模拟器另用连续的 101 道复习题核对 100 次自动切题和末题手动结算入口。
 
 ## 0.23.1 答题交互修复
 

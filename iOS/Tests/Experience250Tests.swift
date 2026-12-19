@@ -6,11 +6,15 @@ final class Experience250Tests: XCTestCase {
 
     func testHundredConsecutiveAutoAdvancesAndStaleTouches() throws {
         // One continuous three-stage queue. No UI animation callbacks are used.
-        let words = (0..<36).map { i in
-            VocabularyWord(text: "term" + String(UnicodeScalar(65 + i / 26)!) + String(UnicodeScalar(97 + i % 26)!),
-                           meaning: String(UnicodeScalar(0x4E00 + i)!) + String(UnicodeScalar(0x6000 + i)!))
+        var words = [VocabularyWord]()
+        var cards = [UUID: VocabularyWord]()
+        for i in 0..<36 {
+            let term = "practice" + String(i)
+            let gloss = "练习词" + String(i)
+            let card = VocabularyWord(text: term, meaning: gloss)
+            words.append(card)
+            cards[card.id] = card
         }
-        let cards = Dictionary(uniqueKeysWithValues: words.map { ($0.id,$0) })
         var round = StudyRound(mode: .learning, words: words, library: words)
         var last = [Int]()
         var automatic = 0

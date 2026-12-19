@@ -30,6 +30,37 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testHundredVisibleAutoTurnsStayInteractive() throws {
+        continueAfterFailure = false
+        var cards = [Word]()
+        for index in 1...101 {
+            cards.append(Word(text: "review" + String(index), meaning: "对应释义" + String(index)))
+        }
+        let fixture = Fixture(words: cards, progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN",
+                                "-study.recallDelay","off","-study.autoNext","YES","-study.holdSeconds","0",
+                                "-study.adaptiveTurns","NO","-study.waitSpeech","NO","-study.appearance","sky"]
+        app.launchEnvironment["PRACTICE_STRESS"] = "101"
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertTrue(start.isEnabled)
+        start.tap()
+        let buttons = app.buttons.matching(identifier: "practice.choice")
+        for (index,card) in cards.enumerated() {
+            let title = app.staticTexts[card.text].firstMatch
+            if !title.exists { XCTAssertTrue(title.waitForExistence(timeout: 7), card.text) }
+            let right = buttons.matching(NSPredicate(format: "label == %@", card.meaning)).firstMatch
+            XCTAssertTrue(right.isEnabled && right.isHittable, card.text)
+            if index == 100 { capture(app, name: "hundred-turns") }
+            right.tap()
+        }
+        XCTAssertTrue(app.buttons["practice.advance"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testPauseHistoryAndResumeAfterBackground() throws {
         continueAfterFailure = false
         let fixture = Fixture(words: [Word(text: "adapt", meaning: "适应"),Word(text: "adopt", meaning: "采用"),

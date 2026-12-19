@@ -251,7 +251,7 @@ private struct ExamExercise: View {
                     } label: {
                         HStack {
                             Image(systemName: chosen ? "largecircle.fill.circle" : "circle")
-                            Text(section == .matching ? choice.text : "\(choice.id)   \(choice.text)")
+                            Text((timed ? (36...45).contains(q.id) : section == .matching) ? choice.text : "\(choice.id)   \(choice.text)")
                         }.foregroundStyle(submitted && q.answer == choice.id ? Color.green : Color.primary)
                     }.disabled(submitted)
                 }
