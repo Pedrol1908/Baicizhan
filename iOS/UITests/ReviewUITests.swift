@@ -108,7 +108,14 @@ final class ReviewUITests: XCTestCase {
         report.tap()
         XCTAssertTrue(app.navigationBars["学习质量报告"].waitForExistence(timeout: 6))
         capture(app, name: "quality-report")
-        app.tabBars.buttons["英语训练"].tap()
+
+        // The tab bar minimizes when scrolling to the editor. Start training
+        // with the full bar just as on a fresh launch, regardless of scroll history.
+        app.terminate()
+        app.launch()
+        let training = app.tabBars.buttons["英语训练"]
+        XCTAssertTrue(training.waitForExistence(timeout: 12))
+        training.tap()
         for key in ["phrases","sounds","network"] {
             let entry = app.buttons["training." + key]
             for _ in 0..<5 where !entry.isHittable { app.swipeUp() }
