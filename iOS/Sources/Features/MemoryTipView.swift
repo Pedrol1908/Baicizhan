@@ -125,6 +125,7 @@ struct MistakeTipView: View {
     let expanded: Bool
     let comparisonOnly: Bool
     var explanation: String? = nil
+    var prepared: PreparedMistake? = nil
     let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
@@ -154,7 +155,7 @@ struct MistakeTipView: View {
         VStack(alignment: .leading, spacing: comparisonOnly ? 4 : 9) {
             if let pair {
                 MistakeWordGrid(target: word.text, wrong: pair.wrong, meaning: word.studyMeaning,
-                                otherGloss: pair.otherGloss)
+                                otherGloss: prepared == nil ? pair.otherGloss : prepared?.otherGloss)
                 PronunciationContrast(pair: pair)
             } else if let choice {
                 MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
@@ -164,13 +165,12 @@ struct MistakeTipView: View {
             }
             if !comparisonOnly {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(pair?.distinction ?? MemoryCue.tip(for: word, against: choice?.word))
+                    Text(prepared?.lead ?? pair?.distinction ?? MemoryCue.tip(for: word, against: choice?.word))
                         .font(.subheadline).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("memory.tip")
                     if expanded {
-                        let tip = MemoryCue.tip(for: word, against: choice?.word)
                         if let pair {
-                            let extra = pair.extraTip(tip)
+                            let extra = prepared?.extra ?? pair.extraTip(MemoryCue.tip(for: word, against: choice?.word))
                             if !extra.isEmpty { Text(extra).foregroundStyle(.secondary) }
                         }
                         if let sentence = word.example {
@@ -178,8 +178,8 @@ struct MistakeTipView: View {
                             ExampleText(sentence: sentence, word: word, revealed: true)
                         }
                     }
-                    if let pair, let left = WordInsight.lookup(word.text).p?.first,
-                       let right = WordInsight.lookup(pair.wrong).p?.first {
+                    if let pair, let left = (prepared == nil ? WordInsight.lookup(word.text).p?.first : prepared?.leftPhrase),
+                       let right = (prepared == nil ? WordInsight.lookup(pair.wrong).p?.first : prepared?.rightPhrase) {
                         Divider()
                         Text(left).foregroundStyle(theme.correct)
                         Text(right).foregroundStyle(theme.incorrect)

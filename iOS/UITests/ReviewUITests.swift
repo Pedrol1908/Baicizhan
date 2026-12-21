@@ -127,6 +127,48 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testSixteenMixedManualAndCountdownTurnsKeepOneLiveDock() throws {
+        continueAfterFailure = false
+        let words = (1...101).map { Word(text: "turn\($0)", meaning: "练习释义\($0)") }
+        let fixture = Fixture(words: words, progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-study.appearance","sky",
+                                "-study.autoNext","YES","-study.holdSeconds","4","-study.preload","YES",
+                                "-study.adaptiveTurns","NO","-study.waitSpeech","NO","-study.recallDelay","off"]
+        app.launchEnvironment["PRACTICE_STRESS"] = "101"
+        app.launchEnvironment["PRACTICE_FRAME_REPORT"] = "1"
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        start.tap()
+        let options = app.buttons.matching(identifier: "practice.choice")
+        let next = app.buttons["practice.advance"]
+        let timer = app.buttons["practice.timer"]
+        for index in 0...16 {
+            let word = words[index]
+            XCTAssertTrue(app.staticTexts[word.text].firstMatch.waitForExistence(timeout: 10), word.text)
+            let correct = options.matching(NSPredicate(format: "label == %@", word.meaning)).firstMatch
+            XCTAssertTrue(correct.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(correct.isEnabled)
+            XCTAssertEqual(options.count, 4)
+            XCTAssertFalse(next.exists || timer.exists)
+            XCTAssertTrue(app.buttons["提示"].isHittable)
+            if index == 16 { break }
+            correct.tap()
+            XCTAssertTrue(timer.waitForExistence(timeout: 5))
+            if index.isMultiple(of: 2) {
+                XCTAssertTrue(next.isHittable)
+                next.tap()
+            }
+            XCTAssertTrue(next.waitForNonExistence(timeout: 10))
+        }
+        let report = app.buttons["session.pause"].value as? String ?? ""
+        print("PRACTICE_MIXED " + report)
+        for key in ["next=8,", "automatic=8,", "arrival=16,"] { XCTAssertTrue(report.contains(key), report) }
+    }
+
+    @MainActor
     func testRepeatedSwipesAndCorrectionsWithSpeechEnabled() throws {
         continueAfterFailure = false
         let words = [

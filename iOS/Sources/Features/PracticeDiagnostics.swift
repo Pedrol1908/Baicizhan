@@ -66,6 +66,19 @@ final class PracticeMetrics {
     private(set) var samples: [Int] = []
     private(set) var frames: [FrameWindow] = []
     @ObservationIgnored private let probe = FrameProbe()
+    private(set) var turns: [TurnPhases] = []
+
+    func commit(_ phases: TurnPhases) {
+        turns.append(phases)
+        if turns.count > 150 { turns.removeFirst(turns.count - 150) }
+    }
+
+    func reset() {
+        stopSampling()
+        samples.removeAll()
+        frames.removeAll()
+        turns.removeAll()
+    }
 
     func sampleFrames(_ action: PracticeAction, since start: TimeInterval) {
         probe.start(action, since: start) { [weak self] window in
@@ -79,7 +92,9 @@ final class PracticeMetrics {
     func finish(since start: TimeInterval) {
         let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         guard ms >= 0 else { return }
-        samples = Array(samples.suffix(99)) + [ms]
+        if turns.last?.start == start { turns[turns.count - 1].arrival = ms }
+        samples.append(ms)
+        if samples.count > 100 { samples.removeFirst() }
         #if DEBUG
         print("PRACTICE_TURN_MS \(ms)")
         #endif
@@ -127,6 +142,10 @@ struct DiagnosticsSection: View {
             }
             if usage.failed > 0 { LabeledContent("资源读取失败", value: "\(usage.failed) 次") }
             Button("刷新统计") { refresh += 1 }
+            if !PracticeMetrics.shared.frames.isEmpty || !results.isEmpty {
+                Button("清空本次性能采样") { PracticeMetrics.shared.reset() }
+                    .accessibilityIdentifier("practice.diagnostics.clear")
+            }
             NavigationLink("异常题目 · \(journal.records.issues?.count ?? 0)") { FlaggedQuestions(journal: journal) }
         } header: { Text("本机诊断") }
         footer: { Text("统计最近 100 次从开始切题到新题视图出现的耗时，不等待动画结束。每次作答和切题后短时采集显示回调，超过预期间隔 1.5 倍记为较长。受系统调频影响，只用于排查卡顿。资源失败含断网和格式错误。") }
@@ -142,11 +161,16 @@ struct DiagnosticsSection: View {
                             Text("\(action.title) · \(stats.count) 次").font(.subheadline.weight(.medium))
                             Text("首次回调 中位 \(stats.median) ms · P95 \(stats.p95) ms")
                             Text("最长间隔 \(stats.peak) ms · 较长间隔 \(stats.long)/\(stats.total)")
+                            let turns = PracticeMetrics.shared.turns.filter { $0.action == action }
+                            if !turns.isEmpty {
+                                Text(TurnPhases.report(turns)).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("practice.diagnostics." + action.rawValue)
+                            }
                         }.font(.footnote).monospacedDigit()
                     }
                 }
             } header: { Text("按动作查看流畅度") }
-            footer: { Text("仅保留最近 150 次动作的计时，不含单词或账号。首次回调从点击或左滑松手起算。P95 表示 95% 的样本不超过该值。采样最多 0.45 秒，遇到下一次动作提前结束。屏幕调频和系统负载会影响数据。") }
+            footer: { Text("仅保留最近 150 次动作的计时，不含单词或账号。首次回调从点击或左滑松手起算。P95 表示 95% 的样本不超过该值。采样最多 0.45 秒，遇到下一次动作提前结束。分项给出中位数和 P95。停音统计主线程交接耗时，提交统计进度更新和界面状态重置。到题从切题开始计算。计时偏差不含等待读音的时间。显示回调不能代表实际呈现帧率。") }
         }
     }
 }
@@ -162,6 +186,41 @@ enum PracticeAction: String, CaseIterable {
         case .automatic: return "自动切题"
         case .correct: return "答对反馈"
         }
+    }
+}
+
+struct TurnPhases {
+    let action: PracticeAction
+    let start: TimeInterval
+    let stopMS: Int
+    let commitMS: Int
+    let timerLateMS: Int?
+    var arrival: Int?
+
+    init(action: PracticeAction, start: TimeInterval, stopping: TimeInterval,
+         stopped: TimeInterval, committed: TimeInterval, timerLateMS: Int? = nil) {
+        self.action = action
+        self.start = start
+        stopMS = max(0, Int(((stopped - stopping) * 1000).rounded()))
+        commitMS = max(0, Int(((committed - stopped) * 1000).rounded()))
+        self.timerLateMS = timerLateMS
+    }
+
+    static func summary(_ values: [Int]) -> String? {
+        let sorted = values.sorted()
+        let n = sorted.count
+        guard n > 0 else { return nil }
+        let median = (sorted[(n - 1) / 2] + sorted[n / 2]) / 2
+        return "\(median) / \(sorted[(n * 95 - 1) / 100]) ms"
+    }
+
+    static func report(_ turns: [TurnPhases]) -> String {
+        var rows: [String] = []
+        if let value = summary(turns.map(\.stopMS)) { rows.append("停音 \(value)") }
+        if let value = summary(turns.map(\.commitMS)) { rows.append("提交 \(value)") }
+        if let value = summary(turns.compactMap(\.arrival)) { rows.append("到题 \(value)") }
+        if let value = summary(turns.compactMap(\.timerLateMS)) { rows.append("计时偏差 \(value)") }
+        return rows.joined(separator: " · ")
     }
 }
 

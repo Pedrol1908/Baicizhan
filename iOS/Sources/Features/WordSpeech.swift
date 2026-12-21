@@ -34,6 +34,18 @@ final class SpeechRequest<Decoder: AnyObject>: Sendable {
         }
     }
 
+    // After detaching the delegate and invalidating callbacks the main actor
+    // gives exclusive ownership back to the serial session queue.
+    func retire(_ decoder: inout Decoder?) {
+        guard let retired = decoder else { return }
+        decoder = nil
+        slot.withLockUnchecked {
+            $0.cancelled = true
+            $0.decoder = retired
+            $0.ready = true
+        }
+    }
+
     func takePrepared(discarding: Bool = false) -> Decoder? {
         slot.withLockUnchecked { state in
             guard state.ready, discarding || !state.cancelled else { return nil }
@@ -84,7 +96,34 @@ final class SpeechSession: Sendable {
 
 @Observable @MainActor
 final class SpeechActivity {
-    var busy = false
+    @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    var busy = false {
+        didSet {
+            guard oldValue && !busy else { return }
+            let pending = waiters.values
+            waiters.removeAll(keepingCapacity: true)
+            for waiter in pending { waiter.resume() }
+        }
+    }
+
+    var waitingCount: Int { waiters.count }
+
+    func waitUntilIdle() async {
+        // A completion may synchronously start another word or sentence.
+        while busy && !Task.isCancelled {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    if Task.isCancelled || !busy { continuation.resume() }
+                    else { waiters[id] = continuation }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.waiters.removeValue(forKey: id)?.resume()
+                }
+            }
+        }
+    }
 }
 
 @Observable @MainActor
@@ -247,8 +286,13 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         completion = nil
         loading?.cancel()
         loading = nil
-        player?.stop()
-        player = nil
+        if let request = sessionRequest, player != nil {
+            player?.delegate = nil
+            request.retire(&player)
+        } else {
+            player?.stop()
+            player = nil
+        }
         fallbackText = nil
         if utterance != nil {
             utterance = nil

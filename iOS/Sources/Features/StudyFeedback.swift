@@ -239,7 +239,7 @@ struct FeedbackActions<Next: View>: View {
                     }
                     .frame(height: 80)
                 }
-            } else if !round.showsAnalysisDrawer {
+            } else if round.feedback != nil && !round.showsAnalysisDrawer {
                 HStack(spacing: 8) {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(theme.incorrect)
                     Text("\(word.text)  \(word.studyMeaning)").lineLimit(3).minimumScaleFactor(0.84)
@@ -263,6 +263,9 @@ struct FeedbackActions<Next: View>: View {
             }
             .font(.system(size: 20, weight: .medium))
             .foregroundStyle(theme.accent)
+        }
+        .onChange(of: round.feedback == nil) { _, inactive in
+            if inactive && expanded { expanded = false }
         }
         .accessibilityAction(named: "展开单词详解") { panel = true }
     }

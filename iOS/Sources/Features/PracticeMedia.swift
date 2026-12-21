@@ -133,7 +133,7 @@ actor PracticeMedia {
         }
     }
 
-    func reset() {
+    func reset() async {
         generation += 1
         cache.removeAllObjects()
         keys.removeAll()
@@ -144,6 +144,9 @@ actor PracticeMedia {
         SentenceMatch.clear()
         for flight in flights.values { flight.cancel() }
         flights.removeAll()
+        PreparedMistake.clear()
+        ChoiceHeights.clear()
+        await MainActor.run { MeaningLabel.clear() }
     }
 
     func discard(_ item: PracticeAsset) {

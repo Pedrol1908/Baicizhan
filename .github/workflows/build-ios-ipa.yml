@@ -86,7 +86,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO 2>&1 | tail -80
 
       - name: Record feedback on the test simulator
-        timeout-minutes: 8
+        timeout-minutes: 13
         continue-on-error: true
         run: |
           set -o pipefail
@@ -123,7 +123,7 @@ jobs:
             -resultBundlePath PracticeTests.xcresult \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build-test.log | awk '/LABEL_BENCHMARK|LOOKUP_BENCHMARK|PRACTICE_TURN_MS|PRACTICE_FRAMES|PRACTICE_PACED|Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
+            2>&1 | tee build-test.log | awk '/LABEL_BENCHMARK|LOOKUP_BENCHMARK|PRACTICE_TURN_MS|PRACTICE_FRAMES|PRACTICE_PACED|PRACTICE_MIXED|Test Case |Test Suite .All tests|Executed |error:|TEST (SUCCEEDED|FAILED)/ { print; fflush() }'
 
       - name: Publish test log tail
         if: always()

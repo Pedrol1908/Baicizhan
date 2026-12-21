@@ -26,6 +26,12 @@ struct TurnCountdown: Equatable {
         if paused { started = now }
     }
 
+    func ticks(at now: TimeInterval = ProcessInfo.processInfo.systemUptime, date: Date = .now) -> [Date] {
+        let interval = left(at: now)
+        guard !paused, interval > 0 else { return [date] }
+        return (0...Int(ceil(interval * 10))).map { date.addingTimeInterval(min(Double($0) / 10, interval)) }
+    }
+
     static func duration(base: Double, adaptive: Bool, row: StudyMoment?, correction: Bool, context: Bool, streak: Int = 0) -> Double {
         let manual = min(5, max(0, base))
         guard adaptive else { return manual }
@@ -42,7 +48,9 @@ struct TurnPauseButton: View {
     let toggle: () -> Void
     var body: some View {
         Button(action: toggle) {
-            TimelineView(.periodic(from: .now, by: clock.paused ? 60 : 0.1)) { _ in
+            // Finite schedule. A paused clock and a clock waiting for speech
+            // have no repeating timer. The actual turn uses monotonic time.
+            TimelineView(.explicit(clock.ticks())) { _ in
                 VStack(spacing: 1) {
                     Image(systemName: clock.paused ? "play.fill" : "pause.fill").font(.caption)
                     Text(String(format: "%.1fs", clock.left())).font(.caption2.monospacedDigit())

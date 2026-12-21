@@ -204,7 +204,30 @@ struct MeaningLabel: View, Equatable {
         return term
     }
 
-    var body: some View {
+    private final class Entry {
+        let value: Text
+        init(_ value: Text) { self.value = value }
+    }
+
+    private static let formats: NSCache<NSString, Entry> = {
+        let storage = NSCache<NSString, Entry>()
+        storage.countLimit = 120
+        return storage
+    }()
+
+    static func clear() { formats.removeAllObjects() }
+
+    var body: some View { formatted() }
+
+    func formatted() -> Text {
+        let key = "\(Double(fontSize).bitPattern)|\(text)" as NSString
+        if let cached = Self.formats.object(forKey: key) { return cached.value }
+        let label = makeText()
+        Self.formats.setObject(Entry(label), forKey: key)
+        return label
+    }
+
+    private func makeText() -> Text {
         if let plain = Self.plainLabel(text) { return Text(verbatim: plain) }
         var rich = AttributedString()
         let parts = text.components(separatedBy: "；")
