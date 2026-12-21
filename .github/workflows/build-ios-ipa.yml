@@ -85,6 +85,48 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tail -80
 
+      # The hosted unit bundle must attach before any UI recorder or UI test
+      # has launched a separate copy of the app. Never retry a failed test.
+      - name: Run unit tests on a fresh simulator
+        run: |
+          set -eo pipefail
+          run_units() {
+            xcodebuild test-without-building \
+              -project VocabularyPractice.xcodeproj -scheme VocabularyPractice \
+              -destination "platform=iOS Simulator,id=$UDID" \
+              -parallel-testing-enabled NO -derivedDataPath build-test \
+              -only-testing:VocabularyPracticeTests -resultBundlePath "$1.xcresult" \
+              CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$1.log" | awk '/LABEL_BENCHMARK|LOOKUP_BENCHMARK|Test Case |Executed |error:|TEST.*(SUCCEEDED|FAILED)|hung before establishing/ { print; fflush() }'
+          }
+          if ! run_units UnitTests; then
+            if grep -q 'hung before establishing connection' UnitTests.log && ! grep -q "Test Case '" UnitTests.log; then
+              mv UnitTests.log unit-launch-failure.log
+              mv UnitTests.xcresult UnitLaunchFailure.xcresult
+              xcrun simctl shutdown "$UDID"
+              xcrun simctl erase "$UDID"
+              xcrun simctl bootstatus "$UDID" -b
+              run_units UnitTests
+            else
+              exit 1
+            fi
+          fi
+
+      - name: Export unit results
+        if: always() && hashFiles('iOS/UnitTests.xcresult/Info.plist') != ''
+        run: |
+          xcrun xcresulttool get test-results summary --path UnitTests.xcresult > unit-summary.json
+          cat unit-summary.json
+
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('iOS/UnitTests.log') != ''
+        with:
+          name: VocabularyPractice-unit-results
+          path: |
+            iOS/unit-summary.json
+            iOS/UnitTests.log
+            iOS/unit-launch-failure.log
+          retention-days: 14
+
       - name: Record feedback on the test simulator
         timeout-minutes: 13
         continue-on-error: true
@@ -112,10 +154,11 @@ jobs:
             iOS/motion-tests.log
           retention-days: 14
 
-      - name: Run unit and interface tests
+      - name: Run interface tests
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild test-without-building \
+            -only-testing:VocabularyPracticeUITests \
             -project VocabularyPractice.xcodeproj \
             -scheme VocabularyPractice \
             -destination "platform=iOS Simulator,id=$UDID" \
