@@ -100,7 +100,8 @@ jobs:
             -parallel-testing-enabled NO -derivedDataPath build-test \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testAnswerAnimationFlowAndRecallDelay \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testCorrectAnswerAdvancesOnePageInLearningAndReview \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | awk '/Test Suite |Test Case |Executed |TEST.*(SUCCEEDED|FAILED)|error:/ { print; fflush() }' | tee motion-tests.log
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testManualNextButtonAndExpiredCountdownInReview \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | awk '/Test Suite |Test Case |PRACTICE_PACED |Executed |TEST.*(SUCCEEDED|FAILED)|error:/ { print; fflush() }' | tee motion-tests.log
 
       - uses: actions/upload-artifact@v4
         if: success() && hashFiles('iOS/feedback.mp4') != ''

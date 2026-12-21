@@ -22,20 +22,22 @@ struct PracticeDrag: ViewModifier {
     let reduced: Bool
     let commit: () -> Void
     let expand: () -> Void
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.12)))
-    private var translation: CGFloat = 0
+    // Only rejected drags return to the original position. Reusing that
+    // animation for a committed drag pulls the next word in from the left.
+    @GestureState(reset: { motion, transaction in
+        transaction.animation = ReviewSwipe.accepts(motion) ? nil : .easeOut(duration: 0.12)
+    })
+    private var motion = CGSize.zero
 
     func body(content: Content) -> some View {
         content
-            .offset(x: nextEnabled && !reduced ? translation : 0)
-            // A committed turn must not spring the incoming prompt back from
-            // the old drag position. A short, rejected drag still springs back.
+            .offset(x: nextEnabled ? ReviewSwipe.offset(for: motion, reduced: reduced) : 0)
             .animation(nil, value: nextEnabled)
             .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                .updating($translation) { value, offset, transaction in
+                .updating($motion) { value, sample, transaction in
                     guard nextEnabled, !reduced else { return }
                     transaction.animation = nil
-                    offset = ReviewSwipe.offset(for: value.translation, reduced: reduced)
+                    sample = value.translation
                 }
                 .onEnded { value in
                     let drag = value.translation

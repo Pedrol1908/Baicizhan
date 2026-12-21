@@ -995,21 +995,19 @@ struct PracticeView: View {
     private func optionGrid(_ prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?, tight: Bool) -> some View {
         let stamp = PracticeInput(round, presentation: presentationID)
         return VStack(spacing: 10) {
-            // The glass belongs to each physical slot. Rebind the value and
-            // the input token together, including a shuffle on the same prompt.
-            GlassEffectContainer(spacing: 0) {
-                ChoiceGridLayout {
-                    if let pictures = prompt.pictures {
-                        ForEach(pictures) { picture in
-                            option(String(picture.id), input: stamp, tight: tight, canPeek: useTextChoices || !store.state.showLearningPictures, feedback: feedback, picture: picture)
-                        }
-                    } else {
-                        let prepared = PreparedChoices.make(prompt, word: word)
-                        ForEach(prepared.choices.indices, id: \.self) { index in
-                            let choice = prepared.choices[index]
-                            option(choice, input: stamp, tight: tight, canPeek: !prompt.kind.selectsEnglish, feedback: feedback,
-                                   title: prepared.labels[choice] ?? choice, premeasured: prepared.densities[choice])
-                        }
+            // Reuse each text slot but keep feedback above its own glass.
+            // A shared glass backdrop also blurs the tick, cross and border.
+            ChoiceGridLayout {
+                if let pictures = prompt.pictures {
+                    ForEach(pictures) { picture in
+                        option(String(picture.id), input: stamp, tight: tight, canPeek: useTextChoices || !store.state.showLearningPictures, feedback: feedback, picture: picture)
+                    }
+                } else {
+                    let prepared = PreparedChoices.make(prompt, word: word)
+                    ForEach(prepared.choices.indices, id: \.self) { index in
+                        let choice = prepared.choices[index]
+                        option(choice, input: stamp, tight: tight, canPeek: !prompt.kind.selectsEnglish, feedback: feedback,
+                               title: prepared.labels[choice] ?? choice, premeasured: prepared.densities[choice])
                     }
                 }
             }
