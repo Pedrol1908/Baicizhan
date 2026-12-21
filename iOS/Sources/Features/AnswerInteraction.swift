@@ -22,21 +22,63 @@ struct PracticeInput: Equatable {
     }
 }
 
-/// The new page owns its visual transition. No outgoing buttons are kept
-/// alive and animation callbacks never control the availability of input.
+/// Only this invisible marker changes identity on a turn. The scroll view,
+/// layout, glass surfaces and gesture hosts stay mounted and can accept input
+/// without waiting for an animation or an asynchronous preparation task.
 struct QuestionArrival: ViewModifier {
+    let prompt: UUID
     let turn: QuestionTurn?
     let started: TimeInterval?
-    @State private var arrived = false
+    @State private var arrived: UUID?
+
+    func body(content: Content) -> some View {
+        let entering = turn?.destination == prompt && arrived != prompt
+        content
+            .opacity(entering && turn?.reduceMotion == true ? 0.76 : 1)
+            .offset(x: entering && turn?.reduceMotion == false ? 14 : 0)
+            .background {
+                Color.clear.frame(width: 1, height: 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                    .onAppear {
+                        guard arrived != prompt else { return }
+                        if let started {
+                            StudyTrace.event("Question visible")
+                            PracticeMetrics.shared.finish(since: started)
+                        }
+                        withAnimation(turn?.animation) { arrived = prompt }
+                    }
+                    .id(prompt)
+            }
+    }
+}
+
+/// Keep scrolling local to this view. Reuse the normal top position and only
+/// reset it when the learner has moved down into a long explanation.
+struct PracticeScroll: ViewModifier {
+    let prompt: UUID
+    @State private var position = ScrollPosition(edge: .top)
 
     func body(content: Content) -> some View {
         content
-            .opacity(!arrived && turn != nil ? 0.76 : 1)
-            .offset(x: !arrived && turn?.reduceMotion == false ? 14 : 0)
-            .onAppear {
-                guard !arrived else { return }
-                if let started { StudyTrace.event("Question visible"); PracticeMetrics.shared.finish(since: started) }
-                withAnimation(turn?.animation) { arrived = true }
+            .scrollPosition($position)
+            .onChange(of: prompt) { _, _ in
+                if position.isPositionedByUser || position.edge != .top {
+                    position.scrollTo(edge: .top)
+                }
+            }
+    }
+}
+
+/// Speech starts and stops several times per prompt. Only this observer and
+/// the waveform need to redraw for those events.
+struct PracticeReactionObserver: View {
+    let eligible: Bool
+    let update: (Bool) -> Void
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .onChange(of: eligible && !WordSpeech.shared.activity.busy, initial: true) { _, active in
+                update(active)
             }
     }
 }
@@ -151,7 +193,19 @@ struct GlossPreview: Identifiable {
 struct MeaningLabel: View, Equatable {
     let text: String
     let fontSize: CGFloat
+    /// Most choices have one sense and no part-of-speech prefix. Keep the
+    /// same line break protection without constructing an attributed string.
+    nonisolated static func plainLabel(_ text: String) -> String? {
+        guard !text.contains("；"), !text.contains("、"), !text.contains(".") else { return nil }
+        var term = text.trimmingCharacters(in: .whitespaces)
+        if term.count >= 2, term.last?.isASCII == false {
+            term.insert("\u{2060}", at: term.index(before: term.endIndex))
+        }
+        return term
+    }
+
     var body: some View {
+        if let plain = Self.plainLabel(text) { return Text(verbatim: plain) }
         var rich = AttributedString()
         let parts = text.components(separatedBy: "；")
         for (index, value) in parts.enumerated() {

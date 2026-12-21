@@ -4,6 +4,16 @@ import XCTest
 final class PracticePerformanceTests: XCTestCase {
     private let word = VocabularyWord(text: "adapt", meaning: "适应")
 
+    func testPlainChoicesKeepWrappingAndBypassOnlyUnstyledLabels() {
+        XCTAssertEqual(MeaningLabel.plainLabel(" 适应 "), "适\u{2060}应")
+        XCTAssertEqual(MeaningLabel.plainLabel("航行中"), "航行\u{2060}中")
+        XCTAssertEqual(MeaningLabel.plainLabel("河"), "河")
+        XCTAssertEqual(MeaningLabel.plainLabel("adopt"), "adopt")
+        XCTAssertNil(MeaningLabel.plainLabel("n. 森林"))
+        XCTAssertNil(MeaningLabel.plainLabel("适应；改编"))
+        XCTAssertNil(MeaningLabel.plainLabel("调整、改编"))
+    }
+
     func testIndexPreservesFirstMatchSnapshotsAndArrayEncoding() throws {
         let duplicate = VocabularyWord(id: word.id, text: word.text, meaning: "改编")
         let other = VocabularyWord(text: "adopt", meaning: "采用")

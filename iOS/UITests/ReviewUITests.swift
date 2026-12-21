@@ -71,6 +71,62 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testManualNextButtonAndExpiredCountdownInReview() throws {
+        continueAfterFailure = false
+        let words = [Word(text: "adapt", meaning: "适应"), Word(text: "adopt", meaning: "采用"),
+                     Word(text: "cloud", meaning: "云朵"), Word(text: "forest", meaning: "森林"),
+                     Word(text: "lake", meaning: "湖泊"), Word(text: "sky", meaning: "天空"),
+                     Word(text: "table", meaning: "桌子")]
+        for timed in [false, true] {
+            let app = XCUIApplication()
+            app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-study.appearance","sky",
+                                    "-study.autoNext",timed ? "YES" : "NO","-study.holdSeconds","3",
+                                    "-study.adaptiveTurns","NO","-study.waitSpeech","NO",
+                                    "-study.motionLevel","2","-study.recallDelay","off"]
+            let fixture = Fixture(words: words, progress: Dictionary(uniqueKeysWithValues: words.map { ($0.id, Due()) }))
+            app.launchEnvironment["PRACTICE_FRAME_REPORT"] = "1"
+            app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+            app.launch()
+            let start = app.buttons["practice.start.review"]
+            XCTAssertTrue(start.waitForExistence(timeout: 20))
+            start.tap()
+            let options = app.buttons.matching(identifier: "practice.choice")
+            let next = app.buttons["practice.advance"]
+            let timer = app.buttons["practice.timer"]
+            for (index, word) in words.enumerated() {
+                let title = app.staticTexts[word.text].firstMatch
+                XCTAssertTrue(title.waitForExistence(timeout: 10), word.text)
+                let right = options.matching(NSPredicate(format: "label == %@", word.meaning)).firstMatch
+                XCTAssertTrue(right.wait(for: \.isHittable, toEqual: true, timeout: 6))
+                XCTAssertEqual(options.count, 4)
+                for option in options.allElementsBoundByIndex { XCTAssertTrue(option.isEnabled) }
+                XCTAssertFalse(next.exists)
+                if index + 1 == words.count { break }
+                let before = ProcessInfo.processInfo.systemUptime
+                right.tap()
+                if timed {
+                    // Exercise a visible countdown. The zero-delay path is a different code path.
+                    XCTAssertTrue(timer.waitForExistence(timeout: 4))
+                    XCTAssertTrue(timer.waitForNonExistence(timeout: 10))
+                    XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - before, 2.95)
+                } else {
+                    XCTAssertTrue(next.waitForExistence(timeout: 6))
+                    XCTAssertEqual(next.label, "下一题")
+                    XCTAssertFalse(timer.exists)
+                    next.tap()
+                }
+                XCTAssertTrue(next.waitForNonExistence(timeout: 8))
+            }
+            let action = timed ? "automatic" : "next"
+            let report = app.buttons["session.pause"].value as? String ?? ""
+            print("PRACTICE_PACED \(action) " + report)
+            XCTAssertTrue(report.contains(action + "="), report)
+            XCTAssertTrue(report.contains("arrival=6,"), report)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testRepeatedSwipesAndCorrectionsWithSpeechEnabled() throws {
         continueAfterFailure = false
         let words = [

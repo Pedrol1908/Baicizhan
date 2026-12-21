@@ -266,7 +266,11 @@ struct PracticeView: View {
             if stopped { countdown?.pause() }
         }
         .onChange(of: autoNext) { _, _ in accepted = nil; countdown = nil }
-        .onChange(of: timing, initial: true) { _, active in reaction.run(active) }
+        .background {
+            PracticeReactionObserver(eligible: visiblePromptID != nil && !hidden) { active in
+                reaction.run(active)
+            }
+        }
         .sheet(isPresented: Binding(get: { grammar != nil }, set: { if !$0 { grammar = nil } })) {
             if let grammar { GrammarSheet(sentence: grammar) }
         }
@@ -400,6 +404,16 @@ struct PracticeView: View {
                 await Task.detached(priority: .utility) {
                     _ = card.studyMeaning
                     _ = PreparedChoices.make(next, word: card)
+                    if next.kind == .meaning || next.kind == .wordPicture {
+                        _ = PracticeAccent.us.phonetic(card)
+                        _ = PracticeAccent.uk.phonetic(card)
+                    }
+                    if let sentence = card.example {
+                        _ = SentenceMatch.english(sentence, word: card.text)
+                        if let translation = card.exampleTranslation {
+                            _ = SentenceMatch.chinese(translation, gloss: card.meaning)
+                        }
+                    }
                 }.value
             }
             await PracticeMedia.shared.warm(assets, pixels: Int(displayScale * 400))
@@ -616,7 +630,7 @@ struct PracticeView: View {
     private func questionPages(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
         let effect = arrival?.destination == prompt.id ? arrival : nil
         return practice(round, prompt: prompt, word: word)
-            .modifier(QuestionArrival(turn: motionLevel == 0 ? nil : effect,
+            .modifier(QuestionArrival(prompt: prompt.id, turn: motionLevel == 0 ? nil : effect,
                                       started: effect == nil ? nil : turnStarted))
             .modifier(PracticeDrag(
                 nextEnabled: !interrupted && round.feedback?.correct == true && round.position + 1 < round.prompts.count,
@@ -626,7 +640,6 @@ struct PracticeView: View {
                     if let feedback = round.feedback { advance(feedback, from: round, trigger: .swipe) }
                 },
                 expand: { setDrawer(true, from: round) }))
-            .id(prompt.id)
             .transition(.identity)
     }
 
@@ -812,6 +825,7 @@ struct PracticeView: View {
         // The outer viewport supplies the animated clip. A second clip here
         // would cut off the option rows as soon as the drawer is inserted.
         .scrollClipDisabled()
+        .modifier(PracticeScroll(prompt: prompt.id))
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -932,6 +946,7 @@ struct PracticeView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 200)
+                .id(url)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
             } else {
                 mediaPlaceholder
@@ -980,15 +995,21 @@ struct PracticeView: View {
     private func optionGrid(_ prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?, tight: Bool) -> some View {
         let stamp = PracticeInput(round, presentation: presentationID)
         return VStack(spacing: 10) {
-            ChoiceGridLayout {
-                if let pictures = prompt.pictures {
-                    ForEach(pictures) { picture in
-                        option(String(picture.id), input: stamp, tight: tight, canPeek: useTextChoices || !store.state.showLearningPictures, feedback: feedback, picture: picture)
-                    }
-                } else {
-                    let prepared = PreparedChoices.make(prompt, word: word)
-                    ForEach(prepared.choices, id: \.self) { choice in
-                        option(choice, input: stamp, tight: tight, canPeek: !prompt.kind.selectsEnglish, feedback: feedback, title: prepared.labels[choice] ?? choice, premeasured: prepared.densities[choice])
+            // The glass belongs to each physical slot. Rebind the value and
+            // the input token together, including a shuffle on the same prompt.
+            GlassEffectContainer(spacing: 0) {
+                ChoiceGridLayout {
+                    if let pictures = prompt.pictures {
+                        ForEach(pictures) { picture in
+                            option(String(picture.id), input: stamp, tight: tight, canPeek: useTextChoices || !store.state.showLearningPictures, feedback: feedback, picture: picture)
+                        }
+                    } else {
+                        let prepared = PreparedChoices.make(prompt, word: word)
+                        ForEach(prepared.choices.indices, id: \.self) { index in
+                            let choice = prepared.choices[index]
+                            option(choice, input: stamp, tight: tight, canPeek: !prompt.kind.selectsEnglish, feedback: feedback,
+                                   title: prepared.labels[choice] ?? choice, premeasured: prepared.densities[choice])
+                        }
                     }
                 }
             }
@@ -1031,7 +1052,7 @@ struct PracticeView: View {
                             @unknown default:
                                 Text(label)
                             }
-                        }
+                        }.id(picture.url)
                     } else {
                         MeaningLabel(text: label, fontSize: size).equatable()
                     }
@@ -1070,7 +1091,7 @@ struct PracticeView: View {
                                 mark.modifier(ShakeTile(amount: animate && isMiss ? 1 : 0))
                             }
                     }
-                    .animation(animate ? .easeOut(duration: isMiss ? 0.20 : 0.16) : nil, value: lit)
+                    .animation(animate && lit ? .easeOut(duration: isMiss ? 0.20 : 0.16) : nil, value: lit)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
             }

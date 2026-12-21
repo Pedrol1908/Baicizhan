@@ -28,6 +28,9 @@ struct PracticeDrag: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(x: nextEnabled && !reduced ? translation : 0)
+            // A committed turn must not spring the incoming prompt back from
+            // the old drag position. A short, rejected drag still springs back.
+            .animation(nil, value: nextEnabled)
             .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
                 .updating($translation) { value, offset, transaction in
                     guard nextEnabled, !reduced else { return }
