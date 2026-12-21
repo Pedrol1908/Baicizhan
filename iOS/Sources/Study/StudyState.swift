@@ -30,8 +30,40 @@ struct StudyReceipt: Identifiable, Codable, Sendable {
     var accuracy: Double { attempts == 0 ? 0 : Double(correctAnswers) / Double(attempts) }
 }
 
+/// Keep byte-compatible array encoding for existing progress files and backups.
+/// A state snapshot owns its offsets by value. Every array mutation invalidates
+/// them, including in-place edits through the property wrapper's modify accessor.
+@propertyWrapper
+struct IndexedWords: Codable, Sendable {
+    var wrappedValue: [VocabularyWord] {
+        didSet { offsets = nil }
+    }
+    private var offsets: [UUID: Int]?
+
+    init(wrappedValue: [VocabularyWord]) { self.wrappedValue = wrappedValue }
+    init(from decoder: Decoder) throws { self.init(wrappedValue: try [VocabularyWord](from: decoder)) }
+    func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
+
+    /// Preparation happens at the boundary of a round, never while swiping.
+    @discardableResult mutating func prepare() -> Bool {
+        guard offsets == nil else { return false }
+        var positions = [UUID: Int](minimumCapacity: wrappedValue.count)
+        for (position, word) in wrappedValue.enumerated() where positions[word.id] == nil {
+            positions[word.id] = position
+        }
+        offsets = positions
+        return true
+    }
+
+    func word(_ id: UUID) -> VocabularyWord? {
+        guard let offsets else { return wrappedValue.first { $0.id == id } }
+        guard let position = offsets[id] else { return nil }
+        return wrappedValue[position]
+    }
+}
+
 struct StudyState: Codable, Sendable {
-    var words: [VocabularyWord]
+    @IndexedWords var words: [VocabularyWord]
     var dailyGoal = 10
     /// The official word-book id when words came from the online catalog.
     var sourceBookID: Int32?
@@ -97,8 +129,8 @@ struct StudyState: Codable, Sendable {
     func word(withID id: UUID, in roundID: UUID? = nil) -> VocabularyWord? {
         if let roundID, let pinned = roundCards?[roundID]?.first(where: { $0.id == id }) { return pinned }
         if let old = oldCards?[id] { return old }
-        if let word = words.first(where: { $0.id == id }) { return word }
-        guard let primary = formerWordIDs?[id], let card = words.first(where: { $0.id == primary }),
+        if let word = _words.word(id) { return word }
+        guard let primary = formerWordIDs?[id], let card = _words.word(primary),
               let item = card.bookTopic else { return nil }
         return card.identified(as: id, for: item)
     }
@@ -127,6 +159,7 @@ struct StudyState: Codable, Sendable {
     }
 
     private mutating func activate(_ session: StudyRound) -> UUID {
+        _words.prepare()
         if round?.id == session.id { return session.id }
         func slot(_ item: StudyRound) -> String {
             if let bookID = item.bookID, item.topics != nil { return "book-\(bookID)-\(item.mode.rawValue)" }
@@ -336,7 +369,10 @@ struct StudyState: Codable, Sendable {
     mutating func add(_ incoming: [VocabularyWord]) -> ImportReport {
         var existing = Set(words.map { $0.key })
         let unique = incoming.filter { existing.insert($0.key).inserted }
-        words.append(contentsOf: unique)
+        if !unique.isEmpty {
+            words.append(contentsOf: unique)
+            if round != nil { _words.prepare() }
+        }
         return ImportReport(added: unique.count, skipped: incoming.count - unique.count)
     }
 }
@@ -350,6 +386,7 @@ extension StudyState {
     /// Older account rounds fetched a fresh UUID for every appearance of a topic.
     /// Only a saved book and its ordered topic/word pairs establish the old card's identity.
     mutating func restoreWordIdentities() {
+        defer { if round != nil { _words.prepare() } }
         guard wordIdentityVersion == nil else { return }
         var witnessed: [UUID: BookTopic] = [:]
         var ambiguous = Set<UUID>()

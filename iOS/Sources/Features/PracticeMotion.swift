@@ -155,3 +155,27 @@ enum PracticeWidgetUpdate: Equatable {
         return .publish(compute())
     }
 }
+
+/// An immediate retry uses the same prompt ID. Check the attempt as well so
+/// a late button or drag cannot open the next attempt's explanation.
+struct DrawerRequest {
+    let expanded: Bool
+    private let round: UUID
+    private let prompt: UUID
+    private let attempt: Int
+
+    init?(_ expanded: Bool, from source: StudyRound) {
+        guard let id = source.current?.id, source.feedback?.correct == false,
+              source.showsAnalysisDrawer else { return nil }
+        self.expanded = expanded
+        round = source.id
+        prompt = id
+        attempt = source.attempts
+    }
+
+    func applies(to current: StudyRound?, expanded now: Bool, interrupted: Bool) -> Bool {
+        guard !interrupted, now != expanded, let current else { return false }
+        return current.id == round && current.current?.id == prompt && current.attempts == attempt &&
+            current.feedback?.correct == false && current.showsAnalysisDrawer
+    }
+}

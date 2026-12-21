@@ -381,16 +381,7 @@ struct StudyRound: Identifiable, Codable, Sendable {
         prompts.indices.contains(position) ? prompts[position] : nil
     }
 
-    /// Only label stages that are actually present in this saved group.
-    var stageTitle: String? {
-        guard let current else { return nil }
-        if needsCorrection == true { return feedback?.correct == true ? "已订正" : "订正" }
-        if current.isRetry { return "回练" }
-        guard let stage = current.stage else { return nil }
-        let stages = Set(prompts.compactMap(\.stage)).sorted()
-        guard stages.count > 1, let index = stages.firstIndex(of: stage) else { return nil }
-        return "第 \(index + 1)/\(stages.count) 轮"
-    }
+    var stageTitle: String? { RoundProgress(self).title }
 
     var correctFeedbackTitle: String {
         if needsCorrection == true { return "已订正" }
@@ -398,24 +389,8 @@ struct StudyRound: Identifiable, Codable, Sendable {
         return current?.isRetry == true ? "独立答对" : "答对了"
     }
 
-    var progressTotal: Int { prompts.reduce(0) { $0 + ($1.isRetry ? 0 : 1) } }
-
-    private struct PendingStep: Hashable {
-        let word: UUID
-        let stage: Int?
-        let kind: String?
-    }
-
-    var progressCompleted: Int {
-        // Retries of the same word and stage represent the original unfinished task.
-        let pending = prompts.dropFirst(position).dropFirst(feedback?.correct == true ? 1 : 0)
-        var remaining = Set<PendingStep>()
-        for prompt in pending {
-            remaining.insert(PendingStep(word: prompt.wordID, stage: prompt.stage,
-                                         kind: prompt.stage == nil ? prompt.kind.rawValue : nil))
-        }
-        return max(0, progressTotal - remaining.count)
-    }
+    var progressTotal: Int { RoundProgress(self).total }
+    var progressCompleted: Int { RoundProgress(self).completed }
 
     var isFinished: Bool { current == nil }
 
@@ -529,4 +504,76 @@ struct StudyRound: Identifiable, Codable, Sendable {
         needsCorrection = nil
         self.feedback = nil
     }
+}
+
+/// One pass per visible state. A correction can add a prompt, but it cannot
+/// create a second original task or complete the still-pending independent retry.
+struct RoundProgress: Sendable {
+    let total: Int
+    let completed: Int
+    let stages: [StageSlice]
+    let title: String?
+
+    private struct Pending: Hashable {
+        let word: UUID
+        let stage: Int?
+        let kind: String?
+    }
+
+    init(_ round: StudyRound) {
+        let start = round.position + (round.feedback?.correct == true ? 1 : 0)
+        var remaining = Set<Pending>()
+        var counts: [Int: Int] = [:]
+        var outstanding: [Int: Int] = [:]
+        var retries: [Int: Set<UUID>] = [:]
+        var stageIDs = Set<Int>()
+        var allStaged = true
+        var original = 0
+        for (offset, prompt) in round.prompts.enumerated() {
+            let stage = prompt.stage
+            if let stage { stageIDs.insert(stage) } else { allStaged = false }
+            if !prompt.isRetry {
+                original += 1
+                if let stage { counts[stage, default: 0] += 1 }
+            }
+            guard offset >= start else { continue }
+            let step = Pending(word: prompt.wordID, stage: stage, kind: stage == nil ? prompt.kind.rawValue : nil)
+            if remaining.insert(step).inserted, let stage {
+                outstanding[stage, default: 0] += 1
+            }
+            if prompt.isRetry { retries[stage ?? 0, default: []].insert(prompt.wordID) }
+        }
+        total = original
+        completed = max(0, original - remaining.count)
+        let ordered = stageIDs.sorted()
+        if allStaged {
+            stages = ordered.compactMap { id -> StageSlice? in
+                guard let count = counts[id] else { return nil }
+                return StageSlice(id: id, total: count, done: max(0, count - (outstanding[id] ?? 0)),
+                                  waiting: retries[id]?.count ?? 0)
+            }
+        } else {
+            // Older saves may mix unnumbered prompts, identified by question kind.
+            stages = [StageSlice(id: 0, total: original, done: completed, waiting: retries[0]?.count ?? 0)]
+        }
+        guard let current = round.current else { title = nil; return }
+        if round.needsCorrection == true {
+            title = round.feedback?.correct == true ? "已订正" : "订正"
+        } else if current.isRetry {
+            title = "回练"
+        } else if let stage = current.stage, ordered.count > 1, let index = ordered.firstIndex(of: stage) {
+            title = "第 \(index + 1)/\(ordered.count) 轮"
+        } else {
+            title = nil
+        }
+    }
+}
+
+struct StageSlice: Identifiable, Equatable, Sendable {
+    let id: Int
+    let total: Int
+    let done: Int
+    let waiting: Int
+
+    static func progress(_ round: StudyRound) -> [Self] { RoundProgress(round).stages }
 }

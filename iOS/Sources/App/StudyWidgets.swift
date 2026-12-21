@@ -56,12 +56,12 @@ final class RoundActivity {
         }
     }
 
-    func update(_ round: StudyRound?) {
-        guard let round, round.progressTotal > 0, ActivityAuthorizationInfo().areActivitiesEnabled else {
+    func update(_ round: StudyRound?, progress: RoundProgress?) {
+        guard let round, let progress, progress.total > 0, ActivityAuthorizationInfo().areActivitiesEnabled else {
             end()
             return
         }
-        let state = PracticeAttributes.ContentState(done: round.progressCompleted, total: round.progressTotal)
+        let state = PracticeAttributes.ContentState(done: progress.completed, total: progress.total)
         let content = ActivityContent(state: state, staleDate: Date.now.addingTimeInterval(900))
         if let current = activity, current.attributes.roundID == round.id {
             Task { await current.update(content) }

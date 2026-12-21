@@ -243,11 +243,12 @@ struct PracticeView: View {
     }
 
     var body: some View {
+        let progress = round.map { RoundProgress($0) }
         NavigationStack {
             Group {
-                if let round, let prompt = round.current, let word = word(for: prompt) {
+                if let round, let progress, let prompt = round.current, let word = word(for: prompt) {
                     VStack(spacing: 0) {
-                        header(round)
+                        header(round, progress: progress)
                         questionPages(round, prompt: prompt, word: word)
                     }
                 } else if let receipt {
@@ -333,8 +334,8 @@ struct PracticeView: View {
             advance(feedback, from: before, trigger: .automatic)
         }
         .interactiveDismissDisabled(nextLoading)
-        .onChange(of: round?.progressCompleted, initial: true) { _, _ in
-            if showLive { live.update(round) }
+        .onChange(of: progress?.completed, initial: true) { _, _ in
+            if showLive { live.update(round, progress: progress) }
         }
         .onChange(of: round?.current?.id, initial: true) { _, id in
             displayedPromptID = id
@@ -377,14 +378,20 @@ struct PracticeView: View {
                                                      word: card, promptID: id)
             guard !Task.isCancelled, round?.current?.id == id else { return }
             history = result
-            if let sentence = card.example {
-                await Task.detached(priority: .utility) {
+            let voice = accent
+            let warmDifferences = preload && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            let warm = Task.detached(priority: .utility) {
+                if warmDifferences { ContrastOffsets.prepare(prompt, word: card, accent: voice) }
+                if !Task.isCancelled, let sentence = card.example {
                     _ = SentenceMatch.english(sentence, word: card.text)
                     if let translation = card.exampleTranslation {
                         _ = SentenceMatch.chinese(translation, gloss: card.meaning)
                     }
-                }.value
+                }
             }
+            await withTaskCancellationHandler {
+                await warm.value
+            } onCancel: { warm.cancel() }
         }
         .task(id: visiblePromptID) {
             guard preload, !ProcessInfo.processInfo.isLowPowerModeEnabled, visiblePromptID != nil, let round else { return }
@@ -398,6 +405,7 @@ struct PracticeView: View {
             await PracticeMedia.shared.warm(assets, pixels: Int(displayScale * 400))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            ContrastOffsets.clear()
             Task { await PracticeMedia.shared.reset() }
         }
         .task(id: receipt?.id) {
@@ -538,8 +546,8 @@ struct PracticeView: View {
         }
     }
 
-    private func header(_ round: StudyRound) -> some View {
-        let completed = round.progressCompleted
+    private func header(_ round: StudyRound, progress: RoundProgress) -> some View {
+        let completed = progress.completed
         return HStack(spacing: 8) {
             Button {
                 startTiming(nil)
@@ -552,7 +560,7 @@ struct PracticeView: View {
             .accessibilityLabel("返回今天")
             VStack(spacing: 7) {
                 HStack(spacing: 4) {
-                    if let title = round.stageTitle {
+                    if let title = progress.title {
                         if round.needsCorrection != true && !focused {
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 4) {
@@ -569,14 +577,15 @@ struct PracticeView: View {
                         Text(round.mode.title)
                     }
                     Spacer(minLength: 2)
-                    Text("\(completed) / \(round.progressTotal)")
+                    Text("\(completed) / \(progress.total)")
                         .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         .layoutPriority(1)
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .font(.subheadline.weight(.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.72)
-                StageMeter(round: round, reduced: subdued)
+                StageMeter(parts: progress.stages, activeStage: round.current?.stage,
+                           correcting: round.needsCorrection == true, reduced: subdued)
             }
             Button {
                 pausedSession = true
@@ -616,11 +625,7 @@ struct PracticeView: View {
                 commit: {
                     if let feedback = round.feedback { advance(feedback, from: round, trigger: .swipe) }
                 },
-                expand: {
-                    guard !interrupted, !drawerExpanded, self.round?.current?.id == prompt.id,
-                          self.round?.attempts == round.attempts, self.round?.feedback?.correct == false else { return }
-                    toggleDrawer()
-                }))
+                expand: { setDrawer(true, from: round) }))
             .id(prompt.id)
             .transition(.identity)
     }
@@ -676,10 +681,12 @@ struct PracticeView: View {
                 let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
                 let compact = min(248, max(82, height * 0.35))
                 let open = max(compact, height * 0.74 - 90)
+                let requestExpansion = !drawerExpanded
                 MistakeTipView(word: word, choice: choice, pair: pair, expanded: drawerExpanded,
+                               comparisonOnly: !drawerExpanded && (height < 575 || typeSize.isAccessibilitySize),
                                explanation: MissReason.explanation(word, choice: choice, kind: prompt.kind,
                                    previouslyIndependent: history?.promptID == prompt.id && history?.previouslyIndependent == true)) {
-                    toggleDrawer()
+                    setDrawer(requestExpansion, from: round)
                 }
                 .frame(height: drawerExpanded ? open : compact, alignment: .top)
                 .clipped()
@@ -705,14 +712,16 @@ struct PracticeView: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .modifier(DrawerHandle(enabled: round.showsAnalysisDrawer, expanded: drawerExpanded, reduced: subdued) {
-            guard !interrupted, drawerExpanded, self.round?.attempts == round.attempts,
-                  self.round?.current?.id == prompt.id, self.round?.feedback?.correct == false else { return }
-            toggleDrawer()
+            setDrawer(false, from: round)
         })
     }
 
-    private func toggleDrawer() {
-        withAnimation(subdued ? nil : .snappy(duration: 0.22, extraBounce: 0)) { drawerExpanded.toggle() }
+    private func setDrawer(_ expanded: Bool, from source: StudyRound) {
+        guard let action = DrawerRequest(expanded, from: source),
+              action.applies(to: round, expanded: drawerExpanded, interrupted: interrupted) else { return }
+        withAnimation(subdued ? nil : .snappy(duration: 0.22, extraBounce: 0)) {
+            drawerExpanded = action.expanded
+        }
     }
 
     private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,

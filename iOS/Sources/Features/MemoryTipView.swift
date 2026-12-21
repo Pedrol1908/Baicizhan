@@ -123,12 +123,13 @@ struct MistakeTipView: View {
     let choice: StudyChoice?
     let pair: Confusion?
     let expanded: Bool
+    let comparisonOnly: Bool
     var explanation: String? = nil
     let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: comparisonOnly ? 0 : 3) {
             Button(action: expand) {
                 HStack(spacing: 6) {
                     Text(explanation ?? pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -137,17 +138,19 @@ struct MistakeTipView: View {
                     Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.bold())
                 }
                 .font(.caption.bold()).foregroundStyle(theme.accent)
-                .frame(minHeight: 24).contentShape(.rect)
+                .frame(minHeight: 44).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
             .accessibilityValue(expanded ? "已展开" : "已收起")
-            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            ScrollView { content }
+                .defaultScrollAnchor(.top, for: .sizeChanges)
+                .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: .infinity)
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: comparisonOnly ? 4 : 9) {
             if let pair {
                 MistakeWordGrid(target: word.text, wrong: pair.wrong, meaning: word.studyMeaning,
                                 otherGloss: pair.otherGloss)
@@ -158,31 +161,33 @@ struct MistakeTipView: View {
             } else {
                 term(word.text, gloss: word.studyMeaning, correct: true)
             }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(pair?.distinction ?? MemoryCue.tip(for: word, against: choice?.word))
-                    .font(.subheadline).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("memory.tip")
-                if expanded {
-                    let tip = MemoryCue.tip(for: word, against: choice?.word)
-                    if let pair {
-                        let extra = pair.extraTip(tip)
-                        if !extra.isEmpty { Text(extra).foregroundStyle(.secondary) }
+            if !comparisonOnly {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(pair?.distinction ?? MemoryCue.tip(for: word, against: choice?.word))
+                        .font(.subheadline).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("memory.tip")
+                    if expanded {
+                        let tip = MemoryCue.tip(for: word, against: choice?.word)
+                        if let pair {
+                            let extra = pair.extraTip(tip)
+                            if !extra.isEmpty { Text(extra).foregroundStyle(.secondary) }
+                        }
+                        if let sentence = word.example {
+                            Divider()
+                            ExampleText(sentence: sentence, word: word, revealed: true)
+                        }
                     }
-                    if let sentence = word.example {
+                    if let pair, let left = WordInsight.lookup(word.text).p?.first,
+                       let right = WordInsight.lookup(pair.wrong).p?.first {
                         Divider()
-                        ExampleText(sentence: sentence, word: word, revealed: true)
+                        Text(left).foregroundStyle(theme.correct)
+                        Text(right).foregroundStyle(theme.incorrect)
                     }
                 }
-                if let pair, let left = WordInsight.lookup(word.text).p?.first,
-                   let right = WordInsight.lookup(pair.wrong).p?.first {
-                    Divider()
-                    Text(left).foregroundStyle(theme.correct)
-                    Text(right).foregroundStyle(theme.incorrect)
-                }
+                .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(11)
+                .background(theme.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 14))
             }
-            .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(11)
-            .background(theme.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 14))
-        }.padding(.vertical, 6)
+        }.padding(.vertical, comparisonOnly ? 2 : 5)
     }
 
     private func term(_ text: String, gloss: String?, correct: Bool) -> some View {

@@ -66,6 +66,7 @@ final class ReviewUITests: XCTestCase {
         let report = app.buttons["session.pause"].value as? String ?? ""
         // This is an event coverage check, never a device frame-rate threshold.
         print("PRACTICE_FRAMES " + report)
+        XCTAssertTrue(report.contains("arrival="), "Missing view arrival measurements")
         for action in actions { XCTAssertTrue(report.contains(action + "="), "\(action) missing: \(report)") }
     }
 
@@ -352,8 +353,27 @@ final class ReviewUITests: XCTestCase {
                 XCTAssertLessThanOrEqual(option.frame.maxY, viewport.frame.maxY + 1)
             }
             capture(app, name: "mistake-" + size)
+            let disclosure = app.buttons["contrast.expand"].firstMatch
+            let tip = app.staticTexts["memory.tip"].firstMatch
+            XCTAssertTrue(disclosure.isHittable)
+            XCTAssertGreaterThanOrEqual(disclosure.frame.height, 44)
+            XCTAssertFalse(tip.exists)
+            disclosure.tap()
+            XCTAssertTrue(tip.waitForExistence(timeout: 6))
+            XCTAssertTrue(choices.firstMatch.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(advance.isHittable)
+            XCTAssertTrue(disclosure.isHittable)
+            capture(app, name: "expanded-" + size)
+            disclosure.tap()
+            XCTAssertTrue(tip.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 6))
+            XCTAssertEqual(choices.count, 4)
+            XCTAssertTrue(advance.isHittable)
             advance.tap()
             XCTAssertTrue(advance.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(disclosure.exists)
+            XCTAssertEqual(choices.count, 4)
+            for button in choices.allElementsBoundByIndex { XCTAssertTrue(button.isEnabled) }
             let right = choices.matching(NSPredicate(format: "label == %@", "适应")).firstMatch
             if !right.isHittable { viewport.swipeUp() }
             right.tap()

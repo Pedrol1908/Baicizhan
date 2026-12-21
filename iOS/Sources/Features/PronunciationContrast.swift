@@ -32,15 +32,11 @@ struct PronunciationContrast: View {
     @Environment(\.studyAppearance) private var theme
 
     static func clean(_ value: String) -> String {
-        String(value.filter { !"/[] ".contains($0) }.prefix(100))
+        ContrastOffsets.clean(value)
     }
 
     static func different(_ left: String, _ right: String) -> Set<Int> {
-        var changes = Set<Int>()
-        for change in Array(left).difference(from: Array(right)).insertions {
-            if case .insert(let index, _, _) = change { changes.insert(index) }
-        }
-        return changes
+        ContrastOffsets.sounds(left, right)
     }
 
     private func phonemes(_ value: String, other: String, tint: Color) -> Text {
@@ -60,10 +56,8 @@ struct PronunciationContrast: View {
     }
 
     var body: some View {
-        let localA = PaperIndex.pronunciation(pair.target, accent: accent)
-        let localB = PaperIndex.pronunciation(pair.wrong, accent: accent)
-        let a = Self.clean(localA ?? (accent == .us ? pair.targetIPA : nil) ?? "")
-        let b = Self.clean(localB ?? (accent == .us ? pair.wrongIPA : nil) ?? "")
+        let a = ContrastOffsets.pronunciation(pair.target, fallback: pair.targetIPA, accent: accent)
+        let b = ContrastOffsets.pronunciation(pair.wrong, fallback: pair.wrongIPA, accent: accent)
         if !a.isEmpty && !b.isEmpty {
             HStack(alignment: .top, spacing: 20) {
                 phonemes(a, other: b, tint: theme.correct).frame(maxWidth: .infinity, alignment: .leading)

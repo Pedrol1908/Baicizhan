@@ -261,8 +261,18 @@ struct SimulatorFrameReport: ViewModifier {
                 guard let stats = PracticeFrameStats(samples, for: action) else { return nil }
                 return "\(action.rawValue)=\(stats.count),\(stats.median),\(stats.p95),\(stats.peak),\(stats.long),\(stats.total)"
             }
-            content.accessibilityValue(Text(verbatim: report.joined(separator: " ")))
+            let arrivals = PracticeMetrics.shared.samples.sorted()
+            let entry = Self.arrivalReport(arrivals)
+            content.accessibilityValue(Text(verbatim: (report + [entry]).joined(separator: " ")))
         } else { content }
+    }
+
+    // View creation and the first display callback are separate events.
+    // Report only timings from the isolated simulator fixtures.
+    private static func arrivalReport(_ ms: [Int]) -> String {
+        guard let last = ms.last else { return "" }
+        let median = (ms[(ms.count - 1) / 2] + ms[ms.count / 2]) / 2
+        return "arrival=\(ms.count),\(median),\(ms[(ms.count * 95 - 1) / 100]),\(last)"
     }
 }
 #endif

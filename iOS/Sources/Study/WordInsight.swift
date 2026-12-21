@@ -1,5 +1,6 @@
 import Foundation
 import NaturalLanguage
+import os
 
 struct WordInsight: Decodable {
     var f: [String: String]?
@@ -44,7 +45,14 @@ struct WordInsight: Decodable {
 
     /// Return offsets outside a longest common subsequence. An insertion affects just one side.
     static func changedLetters(_ left: String, _ right: String) -> Set<Int> {
-        let a = Array(left.lowercased()), b = Array(right.lowercased())
+        let a = left.lowercased(), b = right.lowercased()
+        return ContrastOffsets.lookup(.letters, a, b) {
+            letterOffsets(a, b)
+        }
+    }
+
+    private static func letterOffsets(_ left: String, _ right: String) -> Set<Int> {
+        let a = Array(left), b = Array(right)
         guard !a.isEmpty, !b.isEmpty, max(a.count,b.count) <= 60 else { return [] }
         var match = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
         for x in 1...a.count {
@@ -65,6 +73,69 @@ struct WordInsight: Decodable {
             else { j -= 1 }
         }
         return changed
+    }
+}
+
+/// Cache offsets, never styled text. The direction is significant for repeated
+/// letters and insertions. A different pronunciation produces a different key.
+enum ContrastOffsets {
+    enum Kind: Hashable, Sendable { case letters, sounds }
+    private struct Key: Hashable, Sendable {
+        let kind: Kind
+        let left: String
+        let right: String
+    }
+    private static let storage = OSAllocatedUnfairLock(initialState: [Key: Set<Int>]())
+
+    static func lookup(_ kind: Kind, _ left: String, _ right: String,
+                       compute: () -> Set<Int>) -> Set<Int> {
+        guard left.utf8.count <= 512, right.utf8.count <= 512 else { return compute() }
+        let key = Key(kind: kind, left: left, right: right)
+        if let saved = storage.withLock({ $0[key] }) { return saved }
+        // Never block an answer on a background diff.
+        let result = compute()
+        storage.withLock { cache in
+            if cache.count >= 256 { cache.removeAll(keepingCapacity: true) }
+            cache[key] = result
+        }
+        return result
+    }
+
+    static func clear() { storage.withLock { $0.removeAll() } }
+
+    static func sounds(_ left: String, _ right: String) -> Set<Int> {
+        lookup(.sounds, left, right) {
+            var changes = Set<Int>()
+            for change in Array(left).difference(from: Array(right)).insertions {
+                if case .insert(let index, _, _) = change { changes.insert(index) }
+            }
+            return changes
+        }
+    }
+
+    static func pronunciation(_ term: String, fallback: String?, accent: PracticeAccent) -> String {
+        let value = PaperIndex.pronunciation(term, accent: accent) ?? (accent == .us ? fallback : nil) ?? ""
+        return clean(value)
+    }
+
+    static func clean(_ value: String) -> String {
+        String(value.filter { !"/[] ".contains($0) }.prefix(100))
+    }
+
+    static func prepare(_ prompt: StudyPrompt, word: VocabularyWord, accent: PracticeAccent) {
+        let choices = prompt.distractors
+        guard !choices.isEmpty, !Task.isCancelled else { return }
+        let primary = pronunciation(word.text, fallback: word.phoneticUS ?? word.phoneticUK, accent: accent)
+        for choice in choices {
+            guard !Task.isCancelled else { return }
+            _ = WordInsight.changedLetters(word.text, choice.word)
+            _ = WordInsight.changedLetters(choice.word, word.text)
+            guard !primary.isEmpty else { continue }
+            let other = pronunciation(choice.word, fallback: choice.phonetic, accent: accent)
+            guard !other.isEmpty else { continue }
+            _ = sounds(primary, other)
+            _ = sounds(other, primary)
+        }
     }
 }
 

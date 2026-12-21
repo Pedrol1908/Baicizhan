@@ -45,6 +45,7 @@ struct PracticePreferences: View {
                 Toggle("预加载后两题", isOn: $preload).accessibilityIdentifier("practice.preload")
                 Button(cleared ? "已清理" : "清理图片与读音缓存") {
                     Task {
+                        ContrastOffsets.clear()
                         await PracticeMedia.shared.reset()
                         cleared = true
                         try? await Task.sleep(for: .seconds(2))

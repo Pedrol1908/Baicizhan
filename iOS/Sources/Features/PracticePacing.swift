@@ -55,42 +55,19 @@ struct TurnPauseButton: View {
     }
 }
 
-struct StageSlice: Identifiable, Equatable {
-    let id: Int
-    let total: Int
-    let done: Int
-
-    static func progress(_ round: StudyRound) -> [Self] {
-        let start = round.position + (round.feedback?.correct == true ? 1 : 0)
-        var counts = [Int: Int]()
-        var pending = [Int: Set<UUID>]()
-        for (index, p) in round.prompts.enumerated() {
-            guard let stage = p.stage else {
-                return [Self(id: 0, total: round.progressTotal, done: round.progressCompleted)]
-            }
-            if !p.isRetry { counts[stage, default: 0] += 1 }
-            if index >= start { pending[stage, default: []].insert(p.wordID) }
-        }
-        return counts.keys.sorted().map { index in
-            let total = counts[index] ?? 0
-            return Self(id: index, total: total, done: max(0, total - (pending[index]?.count ?? 0)))
-        }
-    }
-}
-
 struct StageMeter: View {
-    let round: StudyRound
+    let parts: [StageSlice]
+    let activeStage: Int?
+    let correcting: Bool
     let reduced: Bool
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
-        let parts = StageSlice.progress(round)
         HStack(spacing: 5) {
             ForEach(parts) { stage in
-                let active = stage.id == round.current?.stage
+                let active = stage.id == activeStage
                 let color = stage.done == stage.total ? theme.correct : theme.accent
-                let waiting = Set(round.prompts.dropFirst(round.position + (round.feedback?.correct == true ? 1 : 0))
-                    .filter { $0.isRetry && ($0.stage ?? 0) == stage.id }.map(\.wordID)).count
+                let waiting = stage.waiting
                 GeometryReader { box in
                     Capsule().fill(color.opacity(active ? 0.22 : 0.11))
                         .overlay(alignment: .leading) {
@@ -98,7 +75,7 @@ struct StageMeter: View {
                         }
                         .overlay(alignment: .trailing) {
                             if waiting > 0 {
-                                Capsule().fill(active && round.needsCorrection == true ? theme.incorrect : Color.orange)
+                                Capsule().fill(active && correcting ? theme.incorrect : Color.orange)
                                     .frame(width: box.size.width * CGFloat(waiting) / CGFloat(max(1, stage.total)))
                             }
                         }
@@ -107,7 +84,7 @@ struct StageMeter: View {
         }.animation(reduced ? nil : .easeOut(duration: 0.16), value: parts)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("分阶段进度")
-            .accessibilityHint(round.needsCorrection == true ? "正在订正" : "橙色段表示待独立回练")
+            .accessibilityHint(correcting ? "正在订正" : "橙色段表示待独立回练")
             .accessibilityValue(parts.enumerated().map { "第\($0.offset + 1)轮 \($0.element.done)/\($0.element.total)" }.joined(separator: "，"))
             .accessibilityIdentifier("practice.segments")
     }
