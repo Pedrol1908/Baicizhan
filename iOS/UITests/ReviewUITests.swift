@@ -157,6 +157,7 @@ final class ReviewUITests: XCTestCase {
             if index == 16 { break }
             correct.tap()
             XCTAssertTrue(timer.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["提示"].exists)
             if index.isMultiple(of: 2) {
                 XCTAssertTrue(next.isHittable)
                 next.tap()

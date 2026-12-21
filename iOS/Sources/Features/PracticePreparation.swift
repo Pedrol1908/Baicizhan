@@ -166,7 +166,7 @@ struct NextChoiceLayout: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .hidden().accessibilityHidden(true).allowsHitTesting(false)
+        .hidden().accessibilityElement(children: .ignore).accessibilityHidden(true).allowsHitTesting(false)
         .transaction { $0.animation = nil }
         .task(id: prompt.id) {
             let values = await Task.detached(priority: .utility) { [prompt, word] in

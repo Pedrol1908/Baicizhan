@@ -696,10 +696,18 @@ struct PracticeView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .dockSlot(active: round.feedback == nil)
-                    feedbackPanel(round, prompt: prompt, word: word, feedback: round.feedback, height: proxy.size.height)
-                        .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil))
-                        .id(page.mistakeEntranceID)
-                        .dockSlot(active: round.feedback != nil)
+                    // Keep both layout slots. Only install a real feedback
+                    // control when an answer exists. A transparent glass button
+                    // can remain discoverable in the system accessibility tree.
+                    VStack(spacing: 0) {
+                        if let feedback = round.feedback {
+                            feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
+                                .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil))
+                                .id(page.mistakeEntranceID)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .dockSlot(active: round.feedback != nil)
                 }
                 .layoutPriority(1)
             }.frame(width: proxy.size.width, height: proxy.size.height)
@@ -707,7 +715,7 @@ struct PracticeView: View {
     }
 
     private func feedbackPanel(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
-                               feedback: AnswerFeedback?, height: CGFloat) -> some View {
+                               feedback: AnswerFeedback, height: CGFloat) -> some View {
         VStack(spacing: 15) {
             if round.showsAnalysisDrawer {
                 let choice = round.mistakenChoice
@@ -1233,16 +1241,21 @@ struct PracticeView: View {
     }
 
     private func practiceTool(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Group {
-                if title == "提示" { Image(systemName: symbol) }
-                else { SpeechSymbol(symbol: symbol) }
+        ZStack {
+            Color.clear.accessibilityHidden(true)
+            if round?.feedback == nil {
+                Button(action: action) {
+                    Group {
+                        if title == "提示" { Image(systemName: symbol) }
+                        else { SpeechSymbol(symbol: symbol) }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(title))
             }
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
+        }.frame(width: 44, height: 44)
     }
 
     private func advance(_ feedback: AnswerFeedback, from before: StudyRound, trigger: PracticeAction = .next,
@@ -1272,7 +1285,7 @@ struct PracticeView: View {
         }
     }
 
-    private func feedbackBar(_ feedback: AnswerFeedback?, round: StudyRound) -> some View {
+    private func feedbackBar(_ feedback: AnswerFeedback, round: StudyRound) -> some View {
         HStack(spacing: 6) {
             if let clock = page.countdown, clock.prompt == round.current?.id, autoNext, page.accepted == clock.prompt {
                 TurnPauseButton(clock: clock) {
@@ -1284,11 +1297,11 @@ struct PracticeView: View {
         }
     }
 
-    private func nextButton(_ feedback: AnswerFeedback?, round: StudyRound) -> some View {
+    private func nextButton(_ feedback: AnswerFeedback, round: StudyRound) -> some View {
         Button {
-            if let feedback { advance(feedback, from: round) }
+            advance(feedback, from: round)
         } label: {
-            Text(feedback?.correct == false && round.needsCorrection == true ? "重新作答" :
+            Text(!feedback.correct && round.needsCorrection == true ? "重新作答" :
                 (round.position + 1 == round.prompts.count ? "结算本组" : "下一题"))
                 .font(.headline).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.65).dynamicTypeSize(...DynamicTypeSize.accessibility1)
