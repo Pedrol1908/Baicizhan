@@ -138,7 +138,8 @@ struct MistakeTipView: View {
                     Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.bold())
                 }
                 .font(.caption.bold()).foregroundStyle(theme.accent)
-                .frame(minHeight: 44).contentShape(.rect)
+                // Leave room for fractional coordinates in scaled layouts.
+                .frame(minHeight: 46).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
             .accessibilityValue(expanded ? "已展开" : "已收起")
