@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 80
     defaults:
       run:
@@ -69,7 +71,7 @@ jobs:
       - name: Boot iPhone simulator
         run: |
           set -o pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((d["udid"] for k, ds in devices.items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")), ""))')
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((d["udid"] for k, ds in devices.items() if k.endswith("iOS-26-2") for d in ds if d["name"] == "iPhone 17 Pro"), ""))')
           if [ -z "$UDID" ]; then
             echo "An iPhone simulator is required for these tests."
             exit 1

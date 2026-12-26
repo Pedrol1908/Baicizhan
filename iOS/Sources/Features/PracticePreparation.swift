@@ -220,10 +220,10 @@ struct PracticeDock: Layout {
 
 extension View {
     func dockSlot(active: Bool) -> some View {
+        // The inactive slot contains no buttons. Do not disable the parent
+        // gesture host and then try to re-enable it as a new button mounts.
         self.opacity(active ? 1 : 0)
-            .allowsHitTesting(active)
             .accessibilityHidden(!active)
-            .disabled(!active)
     }
 }
 

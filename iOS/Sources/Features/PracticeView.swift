@@ -1268,7 +1268,14 @@ struct PracticeView: View {
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(theme.accent)
                 .padding(.horizontal, 14).padding(.vertical, 6)
-                .glassEffect(.regular.tint(theme.accent.opacity(0.045)).interactive(), in: Capsule())
+                // The background stays mounted while feedback is open. Keep
+                // the glass out of the hit-testing path when controls return.
+                .background {
+                    Color.clear
+                        .glassEffect(.regular.tint(theme.accent.opacity(0.045)), in: Capsule())
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }
@@ -1286,6 +1293,8 @@ struct PracticeView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
                 .accessibilityLabel(Text(title))
             }
         }.frame(width: 44, height: 44)
