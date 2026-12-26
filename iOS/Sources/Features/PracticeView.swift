@@ -702,6 +702,7 @@ struct PracticeView: View {
                     }
                     .frame(width: viewport.size.width, height: viewport.size.height)
                     .clipped()
+                    .contentShape(.interaction, Rectangle())
                     // The moving grid and the viewport clip must share one
                     // transaction. An instant clip hides the second row before
                     // the drawer gets there. Inner tiles retain fixed geometry.
@@ -709,30 +710,27 @@ struct PracticeView: View {
                 }
                 .modifier(arrival(for: prompt, cue: false))
                 .padding(.bottom, 16)
-                PracticeDock(feedback: round.feedback != nil) {
-                    VStack(spacing: 0) {
+                // The dock has one permanent layout slot. Never leave an
+                // overlapping invisible control host after a manual turn.
+                VStack(spacing: 0) {
+                    if let feedback = round.feedback {
+                        feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
+                            .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil,
+                                                      lightweight: smoothTransitions))
+                            .id(page.mistakeEntranceID)
+                            .transition(.identity)
+                    } else {
                         actionBar(word, prompt: prompt)
                             .frame(maxWidth: .infinity, alignment: thumbReach ? (leftHand ? .leading : .trailing) : .center)
                             .padding(.horizontal, thumbReach ? 24 : 0)
                             .padding(.bottom, !thumbReach && proxy.size.height > 575 ? 32 : 8)
+                            .id(prompt.id)
+                            .transition(.identity)
                     }
-                    .frame(maxWidth: .infinity)
-                    .dockSlot(active: round.feedback == nil)
-                    // Keep both layout slots. Only install a real feedback
-                    // control when an answer exists. A transparent glass button
-                    // can remain discoverable in the system accessibility tree.
-                    VStack(spacing: 0) {
-                        if let feedback = round.feedback {
-                            feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
-                                .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil,
-                                                          lightweight: smoothTransitions))
-                                .id(page.mistakeEntranceID)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .dockSlot(active: round.feedback != nil)
                 }
+                .frame(maxWidth: .infinity)
                 .layoutPriority(1)
+                .zIndex(1)
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }
     }
@@ -1268,8 +1266,7 @@ struct PracticeView: View {
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(theme.accent)
                 .padding(.horizontal, 14).padding(.vertical, 6)
-                // The background stays mounted while feedback is open. Keep
-                // the glass out of the hit-testing path when controls return.
+                // Glass is decoration only. The buttons own their hit regions.
                 .background {
                     Color.clear
                         .glassEffect(.regular.tint(theme.accent.opacity(0.045)), in: Capsule())
@@ -1281,23 +1278,21 @@ struct PracticeView: View {
     }
 
     private func practiceTool(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        ZStack {
-            Color.clear.accessibilityHidden(true)
-            if round?.feedback == nil {
-                Button(action: action) {
-                    Group {
-                        if title == "提示" { Image(systemName: symbol) }
-                        else { SpeechSymbol(symbol: symbol) }
-                    }
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-                .accessibilityLabel(Text(title))
+        let input = PracticeInput(round, presentation: presentationID)
+        return Button {
+            guard let input, input.valid(in: round, presentation: presentationID),
+                  visiblePromptID == input.promptID else { return }
+            action()
+        } label: {
+            Group {
+                if title == "提示" { Image(systemName: symbol) }
+                else { SpeechSymbol(symbol: symbol) }
             }
-        }.frame(width: 44, height: 44)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
     }
 
     private func advance(_ feedback: AnswerFeedback, from before: StudyRound, trigger: PracticeAction = .next,

@@ -210,7 +210,14 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(correct.isEnabled)
             XCTAssertEqual(options.count, 4)
             XCTAssertFalse(next.exists || timer.exists)
-            XCTAssertTrue(app.buttons["提示"].isHittable)
+            let hint = app.buttons["提示"]
+            let usable = hint.isHittable
+            if !usable {
+                print("DOCK_FAILURE index=\(index) hint=\(hint.debugDescription)")
+                print(app.debugDescription)
+                capture(app, name: "failed-dock")
+            }
+            XCTAssertTrue(usable, "Hint must accept input at turn \(index + 1)")
             if index == 16 { break }
             correct.tap()
             XCTAssertTrue(timer.waitForExistence(timeout: 5))

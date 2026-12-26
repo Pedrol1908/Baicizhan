@@ -200,33 +200,6 @@ struct NextChoiceLayout: View, Equatable {
     }
 }
 
-/// Only the visible controls contribute height. Both slots remain mounted.
-struct PracticeDock: Layout {
-    let feedback: Bool
-    private var selected: Int { feedback ? 1 : 0 }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.indices.contains(selected) else { return .zero }
-        return subviews[selected].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (index, child) in subviews.enumerated() {
-            child.place(at: CGPoint(x: bounds.midX, y: bounds.maxY), anchor: .bottom,
-                        proposal: ProposedViewSize(width: bounds.width, height: index == selected ? bounds.height : nil))
-        }
-    }
-}
-
-extension View {
-    func dockSlot(active: Bool) -> some View {
-        // The inactive slot contains no buttons. Do not disable the parent
-        // gesture host and then try to re-enable it as a new button mounts.
-        self.opacity(active ? 1 : 0)
-            .accessibilityHidden(!active)
-    }
-}
-
 /// Content only. Include the exact previous error, sense and sentence so
 /// two versions of the same headword cannot share the wrong tip.
 final class PreparedTip: Sendable {
