@@ -71,10 +71,15 @@ struct PracticePreferences: View {
 
 struct AnswerTileStyle: ButtonStyle {
     let animate: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(animate && configuration.isPressed ? 0.965 : 1)
-            .animation(animate ? .snappy(duration: 0.10, extraBounce: 0.05) : nil,
-                       value: configuration.isPressed)
+    var fixedSize = false
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if fixedSize {
+            configuration.label.opacity(animate && configuration.isPressed ? 0.78 : 1)
+        } else {
+            configuration.label
+                .scaleEffect(animate && configuration.isPressed ? 0.965 : 1)
+                .animation(animate ? .snappy(duration: 0.10, extraBounce: 0.05) : nil,
+                           value: configuration.isPressed)
+        }
     }
 }

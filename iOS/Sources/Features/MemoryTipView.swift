@@ -110,7 +110,9 @@ struct MistakeEntrance: ViewModifier {
                     guard !entered else { return }
                     StudyTrace.event("Mistake visible")
                     let motion: Animation = simplified ? .easeOut(duration: 0.12)
-                        : .timingCurve(0.20, 0.75, 0.25, 1, duration: MistakePanelSlide.duration)
+                        // Let the grid lead. The panel uses the same curve
+                        // over the full duration without a second overshoot.
+                        : .timingCurve(1.0 / 3, 1.0 / 3, 2.0 / 3, 1, duration: MistakePanelSlide.duration)
                     withAnimation(motion) { entered = true }
                 }
         } else if play && level > 0 {

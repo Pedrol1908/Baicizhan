@@ -702,9 +702,10 @@ struct PracticeView: View {
                     }
                     .frame(width: viewport.size.width, height: viewport.size.height)
                     .clipped()
-                    // In the lightweight mode only the cue and grid positions
-                    // animate. Keep the scroll viewport at its final size.
-                    .animation(smoothTransitions ? nil : motion, value: lifting)
+                    // The moving grid and the viewport clip must share one
+                    // transaction. An instant clip hides the second row before
+                    // the drawer gets there. Inner tiles retain fixed geometry.
+                    .animation(motion, value: lifting)
                 }
                 .modifier(arrival(for: prompt, cue: false))
                 .padding(.bottom, 16)
@@ -761,7 +762,8 @@ struct PracticeView: View {
             }
             if round.mode != .spelling {
                 FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt,
-                                lastMistake: history?.promptID == prompt.id ? history?.lastMistake : nil, panel: $more) {
+                                lastMistake: history?.promptID == prompt.id ? history?.lastMistake : nil,
+                                lightweight: smoothTransitions, panel: $more) {
                     feedbackBar(feedback, round: round)
                 }
             } else {
@@ -850,8 +852,6 @@ struct PracticeView: View {
                     .transaction { $0.animation = nil }
                     .geometryGroup()
                 }
-                .animation(smoothTransitions ? MistakePanelSlide.promptMotion(opening: compact, reduced: subdued) : nil,
-                           value: compact)
                 if let feedback = round.feedback {
                     if prompt.kind == .spelling {
                         Label(feedback.correct ? round.correctFeedbackTitle : "正确答案是 \(word.text)",
@@ -1174,7 +1174,7 @@ struct PracticeView: View {
             }
         }
         // Keep all four hit targets aligned even on the first frame of a miss.
-        .buttonStyle(AnswerTileStyle(animate: animate && feedback == nil))
+        .buttonStyle(AnswerTileStyle(animate: animate && feedback == nil, fixedSize: smoothTransitions))
         .modifier(HoldAction(title: "完整中文释义", active: canPeek, action: {
             guard let input, input.valid(in: round, presentation: presentationID),
                   visiblePromptID == input.promptID, !hidden,

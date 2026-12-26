@@ -28,6 +28,7 @@ struct StarWord: View {
     let journal: TrainingJournal
     var identifier = "word.star"
     var circular = false
+    var lightweight = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage("study.motionLevel") private var motion = 2
     @State private var shelves = false
@@ -41,7 +42,7 @@ struct StarWord: View {
         }
         Group {
             if circular {
-                button.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+                button.buttonStyle(.plain).modifier(FeedbackCircle(lightweight: lightweight, tint: theme.accent))
             } else {
                 button.buttonStyle(.glass)
             }

@@ -180,6 +180,20 @@ struct MistakeHistory: View {
     }
 }
 
+/// The moving dock is already on an opaque surface. Avoid installing a
+/// second live backdrop for each button on every answer.
+struct FeedbackCircle: ViewModifier {
+    let lightweight: Bool
+    let tint: Color
+    @ViewBuilder func body(content: Content) -> some View {
+        if lightweight {
+            content.background(tint.opacity(0.09), in: Circle())
+        } else {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        }
+    }
+}
+
 struct FeedbackActions<Next: View>: View {
     let store: StudyStore
     let account: AccountSession
@@ -187,6 +201,7 @@ struct FeedbackActions<Next: View>: View {
     let round: StudyRound
     let prompt: StudyPrompt
     let lastMistake: String?
+    let lightweight: Bool
     @Binding var panel: Bool
     @ViewBuilder let next: () -> Next
     @Environment(\.studyAppearance) private var theme
@@ -251,13 +266,13 @@ struct FeedbackActions<Next: View>: View {
                 Button { panel = true } label: {
                     Image(systemName: "book").frame(width: 48, height: 48).contentShape(.circle)
                 }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+                .buttonStyle(.plain).modifier(FeedbackCircle(lightweight: lightweight, tint: theme.accent))
                 .accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
                 if round.showsAnalysisDrawer, store.state.allowsReplay, let choice = round.mistakenChoice,
                    let pair = journal.records.pairs[Confusion.key(word, choice)] {
                     PairPlayback(pair: pair, compact: true).fixedSize()
                 } else {
-                    StarWord(word: word, journal: journal, circular: true)
+                    StarWord(word: word, journal: journal, circular: true, lightweight: lightweight)
                 }
                 if !leftHand { next() }
             }
