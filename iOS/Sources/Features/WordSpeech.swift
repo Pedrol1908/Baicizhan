@@ -62,7 +62,13 @@ final class SpeechSession: Sendable {
     private let active = OSAllocatedUnfairLock<Request?>(initialState: nil)
 
     func activate(_ request: Request, rate: Float, configure: () throws -> Void = {
-        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+        let session = AVAudioSession.sharedInstance()
+        let options: AVAudioSession.CategoryOptions = [.mixWithOthers, .duckOthers]
+        // Other learning tools can change the shared session between words.
+        // Consult the live category before asking the audio server to rebuild it.
+        if session.category != .playback || session.mode != .default || session.categoryOptions != options {
+            try session.setCategory(.playback, mode: .default, options: options)
+        }
     }, enable: () throws -> Void = {
         try AVAudioSession.sharedInstance().setActive(true)
     }) -> Bool {
@@ -131,7 +137,11 @@ final class SpokenRange {
     var sentence = ""
     var estimated = false
     var range: NSRange?
-    func clear() { sentence = ""; estimated = false; range = nil }
+    func clear() {
+        if !sentence.isEmpty { sentence = "" }
+        if estimated { estimated = false }
+        if range != nil { range = nil }
+    }
 
     func mark(_ input: AttributedString, text: String, color: Color) -> AttributedString {
         guard sentence == text, let range, let span = Range(range, in: text),
@@ -167,8 +177,14 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     private var language = "en-US"
     private var speed: Float = 1
 
-    private let synthesizer = AVSpeechSynthesizer()
-    private let session = AVAudioSession.sharedInstance()
+    // Reading activity.busy, silent practice and recorded pronunciations
+    // should not pay the first-use speech synthesis cost on the UI thread.
+    private lazy var synthesizer: AVSpeechSynthesizer = {
+        let engine = AVSpeechSynthesizer()
+        engine.usesApplicationAudioSession = true
+        engine.delegate = self
+        return engine
+    }()
     private var loading: Task<Void, Never>?
     private var player: AVAudioPlayer?
     private var utterance: AVSpeechUtterance?
@@ -183,12 +199,13 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
 
     private override init() {
         super.init()
-        synthesizer.usesApplicationAudioSession = true
-        synthesizer.delegate = self
+        // AVAudioSession posts for the single application audio session.
+        // Avoid initializing it on the first rendering of an idle speaker.
+
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)),
-            name: AVAudioSession.interruptionNotification, object: session)
+            name: AVAudioSession.interruptionNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(routeChanged(_:)),
-            name: AVAudioSession.routeChangeNotification, object: session)
+            name: AVAudioSession.routeChangeNotification, object: nil)
     }
 
     func sayWord(_ word: VocabularyWord, accent: PracticeAccent = .current) {
@@ -197,9 +214,9 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
 
     func say(_ text: String, audioURL: String? = nil, language: String = PracticeAccent.current.language,
              speed: Float = 1, finished: (() -> Void)? = nil) {
-        stop()
-        guard !text.isEmpty else { return }
-        activity.busy = true
+        guard !text.isEmpty else { stop(); return }
+        cancelCurrent(replacing: true)
+        if !activity.busy { activity.busy = true }
         self.language = language
         self.speed = speed
         completion = finished
@@ -238,14 +255,17 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
     }
 
     private func follow(_ recording: AVAudioPlayer, text: String) {
+        guard text.contains(where: \.isWhitespace) else { return }
         let words = text.split(whereSeparator: \.isWhitespace)
-        guard words.count > 1, recording.duration.isFinite, recording.duration > 0 else { return }
+        let duration = recording.duration
+        guard words.count > 1, duration.isFinite, duration > 0 else { return }
+        let rate = Double(text.utf16.count) / duration
         cursor.sentence = text
         cursor.estimated = true
         let ranges = words.map { NSRange($0.startIndex..<$0.endIndex, in: text) }
         following = Task { [weak self, weak recording] in
             while !Task.isCancelled, let self, let recording, self.player === recording {
-                let position = Double(text.utf16.count) * recording.currentTime / recording.duration
+                let position = rate * recording.currentTime
                 let match = ranges.first { Double(NSMaxRange($0)) > position }
                 if self.cursor.range != match { self.cursor.range = match }
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { break }
@@ -276,13 +296,17 @@ final class WordSpeech: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDele
         synthesizer.speak(speech)
     }
 
-    func stop() {
+    func stop() { cancelCurrent(replacing: false) }
+
+    private func cancelCurrent(replacing: Bool) {
         guard activity.busy || sessionRequest != nil || loading != nil || player != nil || utterance != nil else { return }
         sessionRequest?.cancel()
         following?.cancel()
         following = nil
         cursor.clear()
-        activity.busy = false
+        // A replacement is already committed to start. Avoid waking every
+        // waiter and toggling every waveform between these two recordings.
+        if !replacing { activity.busy = false }
         completion = nil
         loading?.cancel()
         loading = nil

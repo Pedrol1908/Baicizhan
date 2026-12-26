@@ -126,6 +126,14 @@ struct StudyState: Codable, Sendable {
         wordIdentityVersion = 1
     }
 
+    /// Only an in-progress round changes during an ordinary answer or turn.
+    /// Synthesized Codable omits the nil round from this immutable base.
+    func excludingCurrentRound() -> Self {
+        var copy = self
+        copy.round = nil
+        return copy
+    }
+
     func word(withID id: UUID, in roundID: UUID? = nil) -> VocabularyWord? {
         if let roundID, let pinned = roundCards?[roundID]?.first(where: { $0.id == id }) { return pinned }
         if let old = oldCards?[id] { return old }

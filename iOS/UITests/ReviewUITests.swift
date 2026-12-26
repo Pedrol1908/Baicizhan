@@ -62,12 +62,69 @@ final class ReviewUITests: XCTestCase {
         checkFrameReport(app, actions: ["automatic"])
     }
 
+    @MainActor private func frameReports(_ app: XCUIApplication, scenario: String) -> (first: String, motion: String) {
+        let raw = app.buttons["session.pause"].value as? String ?? ""
+        let parts = raw.components(separatedBy: "|motion|")
+        let motion = parts.count == 2 ? parts[1] : ""
+        print("PRACTICE_MOTION \(scenario) " + motion)
+        return (parts.first ?? "", motion)
+    }
+
     @MainActor private func checkFrameReport(_ app: XCUIApplication, actions: [String]) {
-        let report = app.buttons["session.pause"].value as? String ?? ""
+        let scenario = actions.contains("swipe") ? "review.swipe" : "review.immediate"
+        let report = frameReports(app, scenario: scenario).first
         // This is an event coverage check, never a device frame-rate threshold.
         print("PRACTICE_FRAMES " + report)
         XCTAssertTrue(report.contains("arrival="), "Missing view arrival measurements")
         for action in actions { XCTAssertTrue(report.contains(action + "="), "\(action) missing: \(report)") }
+    }
+
+    @MainActor
+    func testLearningMotionAcrossWordSentenceAndListeningStages() throws {
+        continueAfterFailure = false
+        let words = [
+            Word(text: "lake", meaning: "湖泊", example: "The lake is calm.", exampleTranslation: "湖泊很平静。"),
+            Word(text: "forest", meaning: "森林", example: "We walked in a forest.", exampleTranslation: "我们在森林里散步。"),
+            Word(text: "sky", meaning: "天空", example: "The sky is blue.", exampleTranslation: "天空是蓝色的。"),
+            Word(text: "table", meaning: "桌子", example: "The table is new.", exampleTranslation: "桌子是新的。")
+        ]
+        let fixture = Fixture(words: words, progress: [:])
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-study.appearance","sky",
+                                "-study.autoNext","NO","-study.preload","YES","-study.motionLevel","2",
+                                "-study.focusMode","NO","-study.recallDelay","off"]
+        app.launchEnvironment["PRACTICE_FRAME_REPORT"] = "1"
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        app.launch()
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 25))
+        start.tap()
+        let options = app.buttons.matching(identifier: "practice.choice")
+        let next = app.buttons["practice.advance"]
+        for (stage, prompt) in ["根据释义选择单词", "根据例句选择释义", "听发音，选择单词"].enumerated() {
+            for word in words {
+                XCTAssertTrue(app.staticTexts[prompt].firstMatch.waitForExistence(timeout: 8))
+                let answer = stage == 1 ? word.meaning : word.text
+                let correct = options.matching(NSPredicate(format: "label == %@", answer)).firstMatch
+                XCTAssertTrue(correct.wait(for: \.isHittable, toEqual: true, timeout: 6))
+                XCTAssertTrue(correct.isEnabled)
+                XCTAssertEqual(options.count, 4)
+                XCTAssertFalse(next.exists)
+                correct.tap()
+                XCTAssertTrue(next.waitForExistence(timeout: 8))
+                if stage == 2 && word.id == words.last?.id {
+                    XCTAssertEqual(next.label, "结算本组")
+                } else {
+                    XCTAssertEqual(next.label, "下一题")
+                    next.tap()
+                    XCTAssertTrue(next.waitForNonExistence(timeout: 8))
+                }
+            }
+        }
+        let report = frameReports(app, scenario: "learning.manual")
+        print("PRACTICE_MOTION learning.first " + report.first)
+        XCTAssertTrue(report.first.contains("arrival=11,"), report.first)
+        XCTAssertTrue(report.motion.contains("next="), report.motion)
     }
 
     @MainActor
@@ -118,7 +175,7 @@ final class ReviewUITests: XCTestCase {
                 XCTAssertTrue(next.waitForNonExistence(timeout: 8))
             }
             let action = timed ? "automatic" : "next"
-            let report = app.buttons["session.pause"].value as? String ?? ""
+            let report = frameReports(app, scenario: "review." + action).first
             print("PRACTICE_PACED \(action) " + report)
             XCTAssertTrue(report.contains(action + "="), report)
             XCTAssertTrue(report.contains("arrival=6,"), report)
@@ -164,7 +221,7 @@ final class ReviewUITests: XCTestCase {
             }
             XCTAssertTrue(next.waitForNonExistence(timeout: 10))
         }
-        let report = app.buttons["session.pause"].value as? String ?? ""
+        let report = frameReports(app, scenario: "review.mixed").first
         print("PRACTICE_MIXED " + report)
         for key in ["next=8,", "automatic=8,", "arrival=16,"] { XCTAssertTrue(report.contains(key), report) }
     }

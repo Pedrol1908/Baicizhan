@@ -6,6 +6,7 @@ struct PracticePreferences: View {
     @AppStorage("study.answerTouch") private var haptics = true
     @AppStorage("study.choiceMotion") private var motion = true
     @AppStorage("study.preload") private var preload = true
+    @AppStorage("study.smoothTransitions") private var smoothTransitions = true
     @State private var cleared = false
 
     var body: some View {
@@ -37,9 +38,14 @@ struct PracticePreferences: View {
             } footer: {
                 Text("下组易混词练习开始生效。参考本机首答、犹豫和误选记录，逐步增加同词性、音形相近和近义词。随机词模式保持原样。")
             }
-            Section("答题反馈") {
+            Section {
                 Toggle("答题触感", isOn: $haptics).accessibilityIdentifier("practice.haptics")
                 Toggle("选项按压与高亮动效", isOn: $motion).accessibilityIdentifier("practice.motion")
+                Toggle("流畅优先", isOn: $smoothTransitions).accessibilityIdentifier("practice.smoothTransitions")
+            } header: {
+                Text("答题反馈")
+            } footer: {
+                Text("新学和复习使用轻量半透明选项，切题时只滑入题干。关闭后恢复每个选项的实时玻璃效果和整页过渡。")
             }
             Section {
                 Toggle("预加载后两题", isOn: $preload).accessibilityIdentifier("practice.preload")

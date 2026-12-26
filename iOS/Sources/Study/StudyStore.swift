@@ -10,6 +10,7 @@ final class StudyStore {
 
     @ObservationIgnored private let stateURL: URL
     @ObservationIgnored private let unreadable: Bool
+    @ObservationIgnored private var archive: RoundArchive?
 
     init(stateURL: URL = URL.applicationSupportDirectory
         .appending(path: "VocabularyPractice", directoryHint: .isDirectory)
@@ -75,7 +76,7 @@ final class StudyStore {
                 responseMS: Int? = nil, backgroundSave: Bool = false) {
         guard let current = state.round, current.id == roundID, current.feedback == nil else { return }
         let before = state.round
-        perform(backgroundSave: backgroundSave) {
+        perform(backgroundSave: backgroundSave, roundOnly: true) {
             $0.answer(value, roundID: roundID, elapsedMilliseconds: elapsedMilliseconds, usedHint: usedHint)
         }
         guard let before, before.id == roundID, before.feedback == nil,
@@ -114,14 +115,14 @@ final class StudyStore {
               round.current?.kind == .spelling, round.feedback == nil else { return }
         let draft = AnswerDraft(promptID: promptID, spelling: spelling, useTextChoices: false)
         guard (round.pausedDraft?.spelling ?? "") != spelling || (hint && round.pausedHint != true) else { return }
-        perform(backgroundSave: true) {
+        perform(backgroundSave: true, roundOnly: true) {
             $0.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: 0, usedHint: hint, draft: draft)
         }
     }
 
     func pauseAnswer(roundID: UUID, promptID: UUID, elapsedMilliseconds: Int, usedHint: Bool,
                      draft: AnswerDraft? = nil) {
-        perform {
+        perform(roundOnly: true) {
             $0.pauseAnswer(roundID: roundID, promptID: promptID, elapsedMilliseconds: elapsedMilliseconds,
                            usedHint: usedHint, draft: draft)
         }
@@ -129,7 +130,7 @@ final class StudyStore {
 
     @discardableResult
     func advance(roundID: UUID, backgroundSave: Bool = false) -> StudyReceipt? {
-        perform(backgroundSave: backgroundSave) { $0.advance(roundID: roundID, now: .now) } ?? nil
+        perform(backgroundSave: backgroundSave, roundOnly: true) { $0.advance(roundID: roundID, now: .now) } ?? nil
     }
 
     func markSynced(_ receiptID: UUID, synced: Bool) {
@@ -196,7 +197,8 @@ final class StudyStore {
     }
 
     @discardableResult
-    private func perform<Result>(backgroundSave: Bool = false, _ action: (inout StudyState) -> Result) -> Result? {
+    private func perform<Result>(backgroundSave: Bool = false, roundOnly: Bool = false,
+                                 _ action: (inout StudyState) -> Result) -> Result? {
         guard !unreadable else {
             alert = "请先恢复原有学习记录，再保存新的进度。"
             return nil
@@ -206,8 +208,23 @@ final class StudyStore {
         do {
             // A completed receipt can trigger account sync as soon as it is
             // observed. Publish it only after all pending saves have committed.
-            try PracticeWrites.save(next, to: stateURL, background: backgroundSave && next.round != nil) { [weak self] in
+            let failure: @MainActor @Sendable () -> Void = { [weak self] in
                 self?.alert = "这次作答尚未保存到设备，请检查储存空间。下一次保存会重试。"
+            }
+            if roundOnly, let round = next.round, state.round?.id == round.id {
+                if archive?.id != round.id { archive = RoundArchive(next) }
+                if let archive {
+                    try PracticeWrites.saveData(to: stateURL, background: backgroundSave, encode: {
+                        try archive.encode(round)
+                    }, onFailure: failure)
+                } else {
+                    try PracticeWrites.save(next, to: stateURL, background: backgroundSave, onFailure: failure)
+                }
+            } else {
+                // Any settings, book, profile or receipt edit invalidates the
+                // cache, even if a resumed round retains the same identifier.
+                archive = nil
+                try PracticeWrites.save(next, to: stateURL, background: backgroundSave && next.round != nil, onFailure: failure)
             }
             state = next
             return result

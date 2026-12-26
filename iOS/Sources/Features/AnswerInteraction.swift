@@ -37,17 +37,17 @@ struct QuestionArrival: ViewModifier {
             .opacity(entering && turn?.reduceMotion == true ? 0.76 : 1)
             .offset(x: entering && turn?.reduceMotion == false ? 14 : 0)
             .background {
-                Color.clear.frame(width: 1, height: 1)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-                    .onAppear {
-                        guard arrived != prompt else { return }
-                        if let started {
+                if let started {
+                    Color.clear.frame(width: 1, height: 1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                        .onAppear {
+                            guard arrived != prompt else { return }
                             StudyTrace.event("Question visible")
                             PracticeMetrics.shared.finish(since: started)
+                            if let turn { withAnimation(turn.animation) { arrived = prompt } }
                         }
-                        withAnimation(turn?.animation) { arrived = prompt }
-                    }
-                    .id(prompt)
+                        .id(prompt)
+                }
             }
     }
 }
@@ -132,7 +132,23 @@ struct StudyHeadword: View {
 struct StressMark: View {
     let text: String
     @Environment(\.studyAppearance) private var theme
-    var body: some View {
+    private final class Entry {
+        let value: Text
+        init(_ value: Text) { self.value = value }
+    }
+    private static let formats: NSCache<NSString, Entry> = {
+        let storage = NSCache<NSString, Entry>()
+        storage.countLimit = 64
+        return storage
+    }()
+
+    static func clear() { formats.removeAllObjects() }
+
+    var body: some View { formatted() }
+
+    private func formatted() -> Text {
+        let key = (theme.rawValue + "|" + text) as NSString
+        if let hit = Self.formats.object(forKey: key) { return hit.value }
         var value = AttributedString()
         let levels = IPAStress.levels(text)
         for (index, symbol) in text.enumerated() {
@@ -143,7 +159,9 @@ struct StressMark: View {
             }
             value.append(part)
         }
-        return Text(value)
+        let label = Text(value)
+        Self.formats.setObject(Entry(label), forKey: key)
+        return label
     }
 }
 

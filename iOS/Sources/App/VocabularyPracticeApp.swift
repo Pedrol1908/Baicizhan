@@ -122,12 +122,6 @@ private struct AccountTabs: View {
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     @Environment(\.scenePhase) private var phase
     @State private var presentation: RoundPresentation?
-    @State private var widgetDay = ReadingLibrary.day()
-
-    private var snapshot: StudySnapshot? {
-        .make(state: store.state, signedIn: account.signedIn, plan: account.planIsCurrent ? account.plan : nil, at: .now)
-    }
-
     var body: some View {
         TabView {
             Tab("今天", systemImage: "sun.max") {
@@ -147,21 +141,8 @@ private struct AccountTabs: View {
             }
         }
         .onAppear { RoundActivity.endPrevious() }
-        .onChange(of: PracticeWidgetUpdate.select(
-            inPractice: presentation != nil, roundActive: store.state.round != nil,
-            foreground: phase == .active, compute: { snapshot }
-        ), initial: true) { _, update in
-            if case .publish(let value) = update { StudySnapshot.publish(value) }
-        }
-        .task(id: phase) {
-            guard phase == .active else { return }
-            while !Task.isCancelled {
-                if widgetDay != ReadingLibrary.day() {
-                    widgetDay = ReadingLibrary.day()
-                    StudySnapshot.publish(snapshot)
-                }
-                do { try await Task.sleep(for: .seconds(60)) } catch { return }
-            }
+        .background {
+            PracticeWidgetObserver(store: store, account: account, inPractice: presentation != nil)
         }
         .task(id: phase == .active && account.signedIn) {
             guard phase == .active, account.signedIn else { return }
@@ -190,5 +171,40 @@ private struct AccountTabs: View {
         } message: {
             Text(store.alert ?? "")
         }
+    }
+}
+
+/// Observe round state in this leaf. A new answer need not invalidate all
+/// five tabs, their navigation stacks or the full-screen presentation.
+private struct PracticeWidgetObserver: View {
+    let store: StudyStore
+    let account: AccountSession
+    let inPractice: Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var widgetDay = ReadingLibrary.day()
+
+    private var snapshot: StudySnapshot? {
+        .make(state: store.state, signedIn: account.signedIn, plan: account.planIsCurrent ? account.plan : nil, at: .now)
+    }
+
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .onChange(of: PracticeWidgetUpdate.select(
+                inPractice: inPractice, roundActive: store.state.round != nil,
+                foreground: phase == .active, compute: { snapshot }
+            ), initial: true) { _, update in
+                if case .publish(let value) = update { StudySnapshot.publish(value) }
+            }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    if widgetDay != ReadingLibrary.day() {
+                        widgetDay = ReadingLibrary.day()
+                        StudySnapshot.publish(snapshot)
+                    }
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                }
+            }
     }
 }

@@ -9,9 +9,9 @@ struct MemoryTipView: View {
     @Environment(\.studyAppearance) private var theme
 
     init(_ word: VocabularyWord, pastError: String? = nil) {
-        let primary = MemoryCue.tip(for: word)
-        text = primary
-        extras = MemoryCue.more(for: word, primary: primary, pastError: pastError)
+        let prepared = PreparedTip.make(word, pastError: pastError)
+        text = prepared.primary
+        extras = prepared.extras
     }
 
     init(text: String, count: Int? = nil, word: VocabularyWord? = nil) {
@@ -90,19 +90,36 @@ struct MistakePanelSlide: GeometryEffect {
 
 struct MistakeEntrance: ViewModifier {
     let play: Bool
+    let lightweight: Bool
     @AppStorage("study.motionLevel") private var level = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
 
     @ViewBuilder func body(content: Content) -> some View {
-        if play && level > 0 {
+        let simplified = reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled
+        if play && level > 0 && lightweight {
+            // Translate the final-size panel on the compositor. Never interpolate
+            // its layout or run a custom GeometryEffect on each display tick.
+            let fraction: CGFloat = entered || simplified ? 0 : 1
+            content
+                .visualEffect { surface, geometry in
+                    surface.offset(y: (geometry.size.height + 56) * fraction)
+                }
+                .opacity(simplified && !entered ? 0 : 1)
+                .onAppear {
+                    guard !entered else { return }
+                    StudyTrace.event("Mistake visible")
+                    let motion: Animation = simplified ? .easeOut(duration: 0.12)
+                        : .timingCurve(0.20, 0.75, 0.25, 1, duration: MistakePanelSlide.duration)
+                    withAnimation(motion) { entered = true }
+                }
+        } else if play && level > 0 {
             content
                 .modifier(MistakePanelSlide(animatableData: entered ? 1 : 0, reduceMotion: reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled))
                 .opacity((reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled) && !entered ? 0 : 1)
                 .onAppear {
                     guard !entered else { return }
                     StudyTrace.event("Mistake visible")
-                    let simplified = reduceMotion || level < 2 || ProcessInfo.processInfo.isLowPowerModeEnabled
                     let motion: Animation = simplified ? .easeOut(duration: 0.12) : .linear(duration: MistakePanelSlide.duration)
                     withAnimation(motion) { entered = true }
                 }

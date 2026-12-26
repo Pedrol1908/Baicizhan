@@ -122,9 +122,20 @@ struct ChoiceSurface<Content: View>: View {
 /// are foreground content and never enter a shared blur or rasterized group.
 struct AnswerGlass: View, Equatable {
     let theme: StudyAppearance
+    let lightweight: Bool
+
     var body: some View {
-        Color.clear.studyTile(theme, corner: 24, fallback: Color(.secondarySystemGroupedBackground))
-            .allowsHitTesting(false).accessibilityHidden(true)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        Group {
+            if lightweight {
+                let tint = theme == .standard ? Color(.secondarySystemGroupedBackground) : theme.tile
+                shape.fill(tint.opacity(theme == .standard ? 0.96 : 0.31))
+                    .overlay { shape.strokeBorder(theme.ink.opacity(0.09), lineWidth: 0.75) }
+            } else {
+                Color.clear.studyTile(theme, corner: 24, fallback: Color(.secondarySystemGroupedBackground))
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -134,7 +145,15 @@ extension PreparedChoices {
 
 /// Prepare one passive text surface after the incoming animation. No actions,
 /// voice, answers, gesture recognizers or accessibility elements in this tree.
-struct NextChoiceLayout: View {
+struct NextChoiceLayout: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.prompt.id == rhs.prompt.id && lhs.prompt.choices == rhs.prompt.choices &&
+        lhs.prompt.labels == rhs.prompt.labels && lhs.prompt.kind == rhs.prompt.kind &&
+        lhs.word.text == rhs.word.text && lhs.word.meaning == rhs.word.meaning &&
+        lhs.word.exampleTranslation == rhs.word.exampleTranslation &&
+        lhs.style == rhs.style && lhs.headline == rhs.headline && lhs.theme == rhs.theme
+    }
+
     let prompt: StudyPrompt
     let word: VocabularyWord
     let style: ChoiceTypography
@@ -169,10 +188,11 @@ struct NextChoiceLayout: View {
         .hidden().accessibilityElement(children: .ignore).accessibilityHidden(true).allowsHitTesting(false)
         .transaction { $0.animation = nil }
         .task(id: prompt.id) {
+            // Do not mount a second grid while the visible one is arriving.
+            do { try await Task.sleep(for: .milliseconds(285)) } catch { return }
             let values = await Task.detached(priority: .utility) { [prompt, word] in
                 PreparedChoices.make(prompt, word: word)
             }.value
-            do { try await Task.sleep(for: .milliseconds(235)) } catch { return }
             guard !Task.isCancelled else { return }
             prepared = values
             readyID = prompt.id
@@ -204,6 +224,35 @@ extension View {
             .allowsHitTesting(active)
             .accessibilityHidden(!active)
             .disabled(!active)
+    }
+}
+
+/// Content only. Include the exact previous error, sense and sentence so
+/// two versions of the same headword cannot share the wrong tip.
+final class PreparedTip: Sendable {
+    let primary: String
+    let extras: [String]
+
+    private static let cache: NSCache<NSString, PreparedTip> = {
+        let result = NSCache<NSString, PreparedTip>()
+        result.countLimit = 24
+        return result
+    }()
+    static func clear() { cache.removeAllObjects() }
+
+    static func make(_ word: VocabularyWord, pastError: String?) -> PreparedTip {
+        let fields = [word.text, word.meaning, word.example, word.exampleTranslation, pastError]
+        let key = fields.map { field in field.map { "\($0.utf8.count)|\($0)" } ?? "-" }.joined() as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        let result = PreparedTip(word, pastError: pastError)
+        cache.setObject(result, forKey: key)
+        return result
+    }
+
+    private init(_ word: VocabularyWord, pastError: String?) {
+        let tip = MemoryCue.tip(for: word)
+        primary = tip
+        extras = MemoryCue.more(for: word, primary: tip, pastError: pastError)
     }
 }
 

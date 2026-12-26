@@ -92,7 +92,10 @@ final class PracticeMetrics {
     func finish(since start: TimeInterval) {
         let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         guard ms >= 0 else { return }
-        if turns.last?.start == start { turns[turns.count - 1].arrival = ms }
+        if turns.last?.start == start {
+            guard turns.last?.arrival == nil else { return }
+            turns[turns.count - 1].arrival = ms
+        }
         samples.append(ms)
         if samples.count > 100 { samples.removeFirst() }
         #if DEBUG
@@ -161,6 +164,10 @@ struct DiagnosticsSection: View {
                             Text("\(action.title) · \(stats.count) 次").font(.subheadline.weight(.medium))
                             Text("首次回调 中位 \(stats.median) ms · P95 \(stats.p95) ms")
                             Text("最长间隔 \(stats.peak) ms · 较长间隔 \(stats.long)/\(stats.total)")
+                            if let motion = TransitionStats(PracticeMetrics.shared.frames, for: action) {
+                                Text("首次回调后最高间隔 · 中位 \(motion.median) ms · P95 \(motion.p95) ms")
+                                Text("最长 \(motion.peak) ms · 较长间隔 \(motion.long)/\(motion.total) · \(motion.count) 次动作")
+                            }
                             let turns = PracticeMetrics.shared.turns.filter { $0.action == action }
                             if !turns.isEmpty {
                                 Text(TurnPhases.report(turns)).foregroundStyle(.secondary)
@@ -170,7 +177,7 @@ struct DiagnosticsSection: View {
                     }
                 }
             } header: { Text("按动作查看流畅度") }
-            footer: { Text("仅保留最近 150 次动作的计时，不含单词或账号。首次回调从点击或左滑松手起算。P95 表示 95% 的样本不超过该值。采样最多 0.45 秒，遇到下一次动作提前结束。分项给出中位数和 P95。停音统计主线程交接耗时，提交统计进度更新和界面状态重置。到题从切题开始计算。计时偏差不含等待读音的时间。显示回调不能代表实际呈现帧率。") }
+            footer: { Text("仅保留最近 150 次动作的计时，不含单词或账号。首次回调从点击或左滑松手起算。P95 表示 95% 的样本不超过该值。每次采样 0.45 秒，若首次回调较晚则延长，保证其后有 0.30 秒观察期。遇到下一次动作提前结束。按每次动作在观察期内的最大间隔统计，未收到第二次回调的动作不计入此项。分项给出中位数和 P95。停音统计主线程交接耗时，提交统计进度更新和界面状态重置。到题从切题开始计算。计时偏差不含等待读音的时间。显示回调不能代表实际呈现帧率。") }
         }
     }
 }
@@ -245,14 +252,49 @@ struct PracticeFrameStats {
     }
 }
 
+/// The time from a tap to the first callback and a stall during motion
+/// are different signals. Weight each action equally, irrespective of Hz.
+struct TransitionStats {
+    let count, median, p95, peak, long, total: Int
+
+    init?(_ frames: [FrameWindow], for action: PracticeAction) {
+        let relevant = frames.filter { $0.action == action && $0.motionTotal > 0 }
+        let peaks = relevant.map(\.motionPeakMS).sorted()
+        guard let highest = peaks.last else { return nil }
+        let n = peaks.count
+        count = n
+        median = (peaks[(n - 1) / 2] + peaks[n / 2]) / 2
+        p95 = peaks[(n * 95 - 1) / 100]
+        peak = highest
+        long = relevant.reduce(0) { $0 + $1.motionLong }
+        total = relevant.reduce(0) { $0 + $1.motionTotal }
+    }
+}
+
 struct FrameWindow {
+    static let motionDuration: TimeInterval = 0.30
+    static let initialDuration: TimeInterval = 0.45
+    static func deadline(start: TimeInterval, first: TimeInterval) -> TimeInterval {
+        max(start + initialDuration, first + motionDuration)
+    }
+
+    var motionElapsed: TimeInterval = 0
+    var motionPeakMS = 0, motionLong = 0, motionTotal = 0
     var action: PracticeAction = .correct
     var firstMS = 0
     var total = 0, long = 0, peakMS = 0
     mutating func record(_ delta: TimeInterval, expected: TimeInterval) {
         guard delta > 0, expected > 0, expected.isFinite, delta.isFinite, delta < 5 else { return }
         let ms = Int((delta * 1000).rounded())
-        if total == 0 { firstMS = ms }
+        if total == 0 {
+            firstMS = ms
+        } else if motionElapsed < Self.motionDuration {
+            // A gap can itself run past the deadline. Count its entire duration.
+            motionElapsed += delta
+            motionPeakMS = max(motionPeakMS, ms)
+            motionTotal += 1
+            if delta > expected * 1.5 { motionLong += 1 }
+        }
         total += 1
         peakMS = max(peakMS, ms)
         if delta > expected * 1.5 { long += 1 }
@@ -273,26 +315,25 @@ struct FrameWindow {
         // following action for earlier frames. Reuse an active display link.
         if link != nil, window.total > 0 { finish?(window) }
         last = start
-        deadline = start + 0.45
+        deadline = start + FrameWindow.initialDuration
         expected = nil
         window = FrameWindow(action: action)
         finish = publish
         guard link == nil else { return }
         let driver = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        if !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled,
-           let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first {
-            let maximum = Float(screen.maximumFramesPerSecond)
-            if maximum > 60 {
-                driver.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: maximum, preferred: maximum)
-            }
-        }
+        // Observe the system cadence. Sampling must not itself request a
+        // high refresh rate, enumerate windows or change Low Power behavior.
         link = driver
         driver.add(to: .main, forMode: .common)
     }
     @objc private func frame(_ driver: CADisplayLink) {
         let now = CACurrentMediaTime()
         let interval = driver.targetTimestamp - driver.timestamp
+        let first = window.total == 0
         window.record(now - last, expected: expected ?? interval)
+        if first && window.total > 0 {
+            deadline = FrameWindow.deadline(start: last, first: now)
+        }
         last = now
         expected = interval
         if now >= deadline {
@@ -322,7 +363,12 @@ struct SimulatorFrameReport: ViewModifier {
             }
             let arrivals = PracticeMetrics.shared.samples.sorted()
             let entry = Self.arrivalReport(arrivals)
-            content.accessibilityValue(Text(verbatim: (report + [entry]).joined(separator: " ")))
+            let motion = PracticeAction.allCases.compactMap { action -> String? in
+                guard let gaps = TransitionStats(samples, for: action) else { return nil }
+                return "\(action.rawValue)=\(gaps.count),\(gaps.median),\(gaps.p95),\(gaps.peak),\(gaps.long),\(gaps.total)"
+            }
+            let original = (report + [entry]).joined(separator: " ")
+            content.accessibilityValue(Text(verbatim: original + "|motion|" + motion.joined(separator: " ")))
         } else { content }
     }
 

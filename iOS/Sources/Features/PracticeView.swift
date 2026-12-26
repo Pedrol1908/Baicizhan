@@ -14,16 +14,21 @@ private struct LearningImage<Content: View>: View {
     @State private var width: CGFloat = 400
 
     var body: some View {
-        content(phase)
+        let pixels = Int(width * scale)
+        let cached = PracticeMedia.shared.cachedThumbnail(url, pixels: pixels)
+        // Both call sites key this view by URL. Show the warm image in the
+        // first layout, then keep it if measuring the real width changes bins.
+        let display = cached.map { AsyncImagePhase.success(Image(decorative: $0, scale: scale)) } ?? phase
+        content(display)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { width = $0 } }
-            .task(id: "\(url.absoluteString)|\(PracticeMedia.thumbnailSize(Int(width * scale)))") {
-                phase = .empty
+            .task(id: "\(url.absoluteString)|\(PracticeMedia.thumbnailSize(pixels))") {
+                if cached != nil { phase = display; return }
                 do {
-                    let bitmap = try await PracticeMedia.shared.thumbnail(url, pixels: Int(width * scale))
+                    let bitmap = try await PracticeMedia.shared.thumbnail(url, pixels: pixels)
                     try Task.checkCancellation()
-                    phase = .success(Image(uiImage: UIImage(cgImage: bitmap)))
+                    phase = .success(Image(decorative: bitmap, scale: scale))
                 } catch {
-                    if !Task.isCancelled { phase = .failure(error) }
+                    if !Task.isCancelled && phase.image == nil { phase = .failure(error) }
                 }
             }
     }
@@ -153,6 +158,7 @@ struct PracticeView: View {
     @State private var page = PracticePresentation()
     @FocusState private var spellingFocused: Bool
     @AppStorage("study.answerTouch") private var answerTouch = true
+    @AppStorage("study.smoothTransitions") private var smoothTransitions = true
     @AppStorage("study.choiceMotion") private var choiceMotion = true
     @AppStorage("study.preload") private var preload = true
     @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
@@ -336,15 +342,14 @@ struct PracticeView: View {
         }
         .onChange(of: visiblePromptID, initial: true) { _, id in
             startTiming(id)
-            if let id, let prompt = round?.current, prompt.id == id, let word = word(for: prompt) {
-                if [.audioWord, .listening, .meaning, .wordPicture].contains(prompt.kind) && store.state.playsAutomatically {
-                    pronounce(word, automatic: true)
-                } else { WordSpeech.shared.stop() }
-            }
+        }
+        .task(id: visiblePromptID) {
+            await speakVisiblePrompt()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 PracticeMetrics.shared.stopSampling()
+                live.flush()
                 page.countdown?.pause()
                 WordSpeech.shared.stop()
                 PracticeWrites.flush()
@@ -372,6 +377,7 @@ struct PracticeView: View {
             let warmDifferences = preload && !ProcessInfo.processInfo.isLowPowerModeEnabled
             let warm = Task.detached(priority: .utility) {
                 if warmDifferences {
+                    _ = PreparedTip.make(card, pastError: result?.lastMistake)
                     ContrastOffsets.prepare(prompt, word: card, accent: voice)
                     PreparedMistake.warm(prompt, word: card)
                 }
@@ -417,6 +423,7 @@ struct PracticeView: View {
               next.id == key.next, let card = word(for: next) else { return }
         let assets = PracticeAsset.upcoming(round, state: store.state, accent: key.accent)
         let work = Task.detached(priority: .utility) {
+            if next.pictures == nil && next.kind != .spelling { _ = PreparedChoices.make(next, word: card) }
             _ = card.studyMeaning
             if next.kind == .meaning || next.kind == .wordPicture {
                 _ = PracticeAccent.us.phonetic(card)
@@ -434,6 +441,21 @@ struct PracticeView: View {
             await PracticeMedia.shared.warm(assets, pixels: Int(displayScale * 400))
             await work.value
         } onCancel: { work.cancel() }
+    }
+
+    private func speakVisiblePrompt() async {
+        guard let id = visiblePromptID, let prompt = round?.current, prompt.id == id else { return }
+        guard [.audioWord, .listening, .meaning, .wordPicture].contains(prompt.kind),
+              store.state.playsAutomatically else { WordSpeech.shared.stop(); return }
+        // Give the incoming cue a frame before starting the audio engine.
+        // Listening cues are time-critical. Manual replay always takes priority.
+        if smoothTransitions && page.arrival?.destination == id &&
+            prompt.kind != .listening && prompt.kind != .audioWord {
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+        }
+        guard !Task.isCancelled, visiblePromptID == id, !WordSpeech.shared.activity.busy,
+              let word = word(for: prompt) else { return }
+        pronounce(word, automatic: true)
     }
 
     private func runAutomatic(_ key: AutoTurnKey) async {
@@ -680,12 +702,11 @@ struct PracticeView: View {
                     }
                     .frame(width: viewport.size.width, height: viewport.size.height)
                     .clipped()
-                    // Move the viewport and the two layout children together.
-                    // Each child is laid out once at its destination size.
-                    .animation(motion, value: lifting)
+                    // In the lightweight mode only the cue and grid positions
+                    // animate. Keep the scroll viewport at its final size.
+                    .animation(smoothTransitions ? nil : motion, value: lifting)
                 }
-                .modifier(QuestionArrival(prompt: prompt.id, turn: motionLevel == 0 ? nil : page.arrival,
-                                          started: page.arrival?.destination == prompt.id ? page.turnStarted : nil))
+                .modifier(arrival(for: prompt, cue: false))
                 .padding(.bottom, 16)
                 PracticeDock(feedback: round.feedback != nil) {
                     VStack(spacing: 0) {
@@ -702,7 +723,8 @@ struct PracticeView: View {
                     VStack(spacing: 0) {
                         if let feedback = round.feedback {
                             feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
-                                .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil))
+                                .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil,
+                                                          lightweight: smoothTransitions))
                                 .id(page.mistakeEntranceID)
                         }
                     }
@@ -770,6 +792,13 @@ struct PracticeView: View {
         }
     }
 
+    private func arrival(for prompt: StudyPrompt, cue: Bool) -> QuestionArrival {
+        let active = smoothTransitions == cue && page.arrival?.destination == prompt.id &&
+            round?.feedback == nil && round?.needsCorrection != true
+        return QuestionArrival(prompt: prompt.id, turn: active && motionLevel != 0 ? page.arrival : nil,
+                               started: active ? page.turnStarted : nil)
+    }
+
     private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
                                  height: CGFloat, visibleHeight: CGFloat) -> some View {
         let compact = round.showsAnalysisDrawer && prompt.kind != .spelling
@@ -788,10 +817,11 @@ struct PracticeView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
-                            // Move the cue and IPA as one unit without crossing
-                            // the outgoing instruction over compact phonetics.
+                            // Keep the cue as one layer. The arrival offset
+                            // sits outside the transaction that freezes text.
                             .transaction { $0.animation = nil }
                             .geometryGroup()
+                            .modifier(arrival(for: prompt, cue: true))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     VStack(spacing: 0) {
@@ -820,6 +850,8 @@ struct PracticeView: View {
                     .transaction { $0.animation = nil }
                     .geometryGroup()
                 }
+                .animation(smoothTransitions ? MistakePanelSlide.promptMotion(opening: compact, reduced: subdued) : nil,
+                           value: compact)
                 if let feedback = round.feedback {
                     if prompt.kind == .spelling {
                         Label(feedback.correct ? round.correctFeedbackTitle : "正确答案是 \(word.text)",
@@ -865,6 +897,7 @@ struct PracticeView: View {
                let nextCard = self.word(for: next) {
                 NextChoiceLayout(prompt: next, word: nextCard, style: typography(tight: height < 575 || typeSize.isAccessibilitySize),
                                  headline: min(96, headSize * typeScale), theme: theme)
+                    .equatable()
                     .frame(maxWidth: 600).padding(.horizontal, 24)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -1107,7 +1140,7 @@ struct PracticeView: View {
             .foregroundStyle(labelInk)
             .contentShape(Rectangle())
             .background {
-                AnswerGlass(theme: theme).equatable()
+                AnswerGlass(theme: theme, lightweight: smoothTransitions).equatable()
                     .overlay {
                         if isMiss || isExpected {
                             RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -1116,7 +1149,7 @@ struct PracticeView: View {
                     }
             }
             .overlay {
-                if isExpected && feedback?.correct == true && animate {
+                if isExpected && feedback?.correct == true && animate && !smoothTransitions {
                     AnswerGleam(tint: theme.correct)
                 }
             }
@@ -1132,7 +1165,7 @@ struct PracticeView: View {
                             .scaleEffect(lit || !animate ? 1 : 0.65)
                             .opacity(lit ? 1 : 0)
                             .animation(animate && isMiss ? .linear(duration: 0.16) : nil) { mark in
-                                mark.modifier(ShakeTile(amount: animate && isMiss ? 1 : 0))
+                                mark.modifier(ShakeTile(amount: animate && isMiss && !smoothTransitions ? 1 : 0))
                             }
                     }
                     .animation(animate && lit ? .easeOut(duration: isMiss ? 0.20 : 0.16) : nil, value: lit)
@@ -1307,7 +1340,7 @@ struct PracticeView: View {
                 .lineLimit(1).minimumScaleFactor(0.65).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(theme.solid, in: Capsule())
-                .glassEffect(.clear.tint(theme.solid.opacity(0.12)).interactive(), in: Capsule())
+                .glassEffect(smoothTransitions ? .identity : .clear.tint(theme.solid.opacity(0.12)).interactive(), in: Capsule())
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
