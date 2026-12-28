@@ -137,13 +137,13 @@ struct PocketPractice: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let w = max(1, min(470, min(proxy.size.width - 22, (proxy.size.height - 20) / 1.38)))
+            let viewport = PocketViewport(proxy.size)
+            let w = viewport.width
             ZStack(alignment: .top) {
-                PocketShell(width: w, palette: palette)
                 display(w)
                     .frame(width: w * 0.84, height: w * 0.824)
                     .background(PocketBezel(width: w, palette: palette))
-                    .padding(.top, w * 0.08)
+                    .padding(.top, viewport.top)
                 PocketDeck(width: w, selected: selected?.direction, canChoose: canChoose, canSpeak: replay,
                            animated: animated, confirmTitle: confirmTitle,
                            speechTitle: audition ? "试听所选单词" : "单词发音",
@@ -152,10 +152,9 @@ struct PocketPractice: View {
                                event(.speak(audition ? selected?.value : nil))
                            }, settings: { event(.settings) })
                     .id(presentation)
-                    .padding(.top, w * 0.924)
+                    .padding(.top, viewport.deckTop)
             }
-            .frame(width: w, height: w * 1.38)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 

@@ -636,11 +636,8 @@ struct PracticeView: View {
                 pocketEvent(action, source: round, turn: turn, stamp: stamp, word: word)
             }
         }
-        .background {
-            Image(uiImage: PocketFinish.sheet).resizable(resizingMode: .tile)
-                .opacity(scheme == .dark ? 0.16 : 0.21).ignoresSafeArea()
-                .accessibilityHidden(true).allowsHitTesting(false)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PocketPalette(dark: scheme == .dark).shell.ignoresSafeArea())
     }
 
     private func pocketEvent(_ event: PocketEvent, source: StudyRound, turn: PocketTurn, stamp: UUID,

@@ -34,6 +34,7 @@ enum PocketDirection: Int, CaseIterable, Identifiable {
 
 struct PocketPalette {
     let dark: Bool
+    var shell: Color { dark ? Color(white: 0.145) : Color(white: 0.958) }
     var ink: Color { dark ? Color(red: 0.81, green: 0.94, blue: 0.85) : Color(red: 0.13, green: 0.23, blue: 0.20) }
     var lcd: Color { dark ? Color(red: 0.10, green: 0.19, blue: 0.17) : Color(red: 0.89, green: 0.93, blue: 0.87) }
     var green: Color { dark ? Color(red: 0.52, green: 0.98, blue: 0.71) : Color(red: 0.04, green: 0.40, blue: 0.23) }
@@ -44,7 +45,6 @@ struct PocketPalette {
 @MainActor
 enum PocketFinish {
     static let lcd = dots(step: 3, radius: 0.36)
-    static let sheet = dots(step: 15, radius: 0.75)
 
     private static func dots(step: CGFloat, radius: CGFloat) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: step, height: step)).image { c in
@@ -54,46 +54,21 @@ enum PocketFinish {
         }
     }
 
-    static let flecks: UIImage = {
-        let colors: [UIColor] = [.systemBlue, .systemOrange, .darkGray, .white]
-        var seed: UInt32 = 1171
-        func next() -> CGFloat {
-            seed = 1664525 &* seed &+ 1013904223
-            return CGFloat(seed >> 8) / 16777216
-        }
-        return UIGraphicsImageRenderer(size: CGSize(width: 163, height: 163)).image { c in
-            for i in 0..<135 {
-                let d = next() * 1.1 + 0.4
-                c.cgContext.setFillColor(colors[i % colors.count].cgColor)
-                c.cgContext.fillEllipse(in: CGRect(x: next() * 163, y: next() * 163, width: d, height: d))
-            }
-        }
-    }()
 }
 
-struct PocketShell: View {
+/// Keep the LCD aspect and the physical button sizes independent from the
+/// phone's aspect ratio. The shell itself covers the whole window.
+struct PocketViewport {
     let width: CGFloat
-    let palette: PocketPalette
-    var body: some View {
-        let dark = palette.dark
-        let edge = RoundedRectangle(cornerRadius: width * 0.114, style: .continuous)
-        let caseColors: [Color] = dark
-            ? [Color(white: 0.28), Color(white: 0.18), Color(white: 0.13)]
-            : [.white, Color(red: 0.968, green: 0.963, blue: 0.946), Color(white: 0.89)]
-        ZStack {
-            edge.fill(LinearGradient(colors: [.white, .gray, .white, .gray],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(edge.strokeBorder(Color.gray.opacity(0.6), lineWidth: 0.8))
-                .shadow(color: .black.opacity(0.22), radius: 2, y: 3)
-                .shadow(color: .black.opacity(0.12), radius: 9, y: 10)
-            edge.inset(by: 2).fill(.white.opacity(dark ? 0.22 : 0.56))
-            edge.inset(by: 6).fill(LinearGradient(colors: caseColors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(Image(uiImage: PocketFinish.flecks).resizable(resizingMode: .tile)
-                    .opacity(dark ? 0.14 : 0.32).clipShape(edge.inset(by: 6)))
-                .overlay(edge.inset(by: 6).strokeBorder(.gray.opacity(0.48), lineWidth: 1))
-                .shadow(color: .black.opacity(0.21), radius: 2, y: 1)
-        }
-        .allowsHitTesting(false).accessibilityHidden(true)
+    let top: CGFloat
+    let deckTop: CGFloat
+
+    init(_ available: CGSize) {
+        let w = max(1, min(520, min(available.width, available.height / 1.36)))
+        let extra = max(0, available.height - w * 1.264)
+        width = w
+        top = min(w * 0.16, extra * 0.26)
+        deckTop = top + w * 0.824 + (extra - top) * 0.54
     }
 }
 
@@ -104,12 +79,11 @@ struct PocketBezel: View {
     var body: some View {
         let rim = RoundedRectangle(cornerRadius: width * 0.031, style: .continuous)
         let surround = RoundedRectangle(cornerRadius: width * 0.052, style: .continuous)
-        let metal = LinearGradient(colors: [Color(white: 0.55), Color(white: 0.87), Color(white: 0.61)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
         ZStack {
-            surround.fill(metal).brightness(palette.dark ? -0.35 : 0)
-                .overlay(surround.strokeBorder(.white.opacity(0.55), lineWidth: 1))
-                .padding(-width * 0.023).shadow(color: .white.opacity(0.38), radius: 0.5, y: 2)
+            surround.fill(Color(white: palette.dark ? 0.09 : 0.82))
+                .overlay(surround.strokeBorder(.black.opacity(0.16), lineWidth: 1))
+                .padding(-width * 0.018)
+                .shadow(color: .white.opacity(palette.dark ? 0.10 : 0.90), radius: 0.6, y: 1.5)
             rim.fill(palette.lcd)
             Image(uiImage: PocketFinish.lcd).resizable(resizingMode: .tile)
                 .opacity(palette.dark ? 0.28 : 0.30).clipShape(rim)
@@ -120,17 +94,29 @@ struct PocketBezel: View {
     }
 }
 
-private struct PocketCross: Shape {
+struct PocketCross: Shape {
     func path(in rect: CGRect) -> Path {
         let nodes: [CGPoint] = [
             CGPoint(x: 1, y: 0), CGPoint(x: 2, y: 0), CGPoint(x: 2, y: 1), CGPoint(x: 3, y: 1),
             CGPoint(x: 3, y: 2), CGPoint(x: 2, y: 2), CGPoint(x: 2, y: 3), CGPoint(x: 1, y: 3),
             CGPoint(x: 1, y: 2), CGPoint(x: 0, y: 2), CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 1)
         ].map { CGPoint(x: rect.minX + $0.x * rect.width / 3, y: rect.minY + $0.y * rect.height / 3) }
+        // Begin halfway along the closing edge. Explicit tangent points
+        // round both the inner and outer corners, including the upper left.
+        let radius = min(rect.width, rect.height) * 0.055
+        func towards(_ corner: CGPoint, _ other: CGPoint) -> CGPoint {
+            let dx = other.x - corner.x, dy = other.y - corner.y
+            let fraction = radius / max(0.001, hypot(dx, dy))
+            return CGPoint(x: corner.x + dx * fraction, y: corner.y + dy * fraction)
+        }
         var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.move(to: CGPoint(x: rect.minX + rect.width / 3, y: rect.minY + rect.height / 6))
         for i in nodes.indices {
-            path.addArc(tangent1End: nodes[i], tangent2End: nodes[(i + 1) % nodes.count], radius: rect.width * 0.055)
+            let vertex = nodes[i]
+            let previous = nodes[(i + nodes.count - 1) % nodes.count]
+            let next = nodes[(i + 1) % nodes.count]
+            path.addLine(to: towards(vertex, previous))
+            path.addQuadCurve(to: towards(vertex, next), control: vertex)
         }
         path.closeSubpath()
         return path

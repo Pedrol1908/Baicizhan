@@ -6,8 +6,34 @@ final class PocketPracticeTests: XCTestCase {
     private let word = VocabularyWord(text: "adapt", meaning: "v. 适应；改编；调整；使适合",
                                       example: "We adapt to change.", topicID: 17)
 
+    func testCrossHasFourSymmetricArmsAndNoNotchAtTheJoin() {
+        let path = PocketCross().path(in: CGRect(x: 0, y: 0, width: 120, height: 120))
+        for y in 0..<120 {
+            for x in 0..<120 {
+                let p = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)
+                let rotated = CGPoint(x: 120 - p.y, y: p.x)
+                XCTAssertEqual(path.contains(p), path.contains(rotated))
+            }
+        }
+        XCTAssertTrue(path.contains(CGPoint(x: 42, y: 19)))
+        XCTAssertFalse(path.contains(CGPoint(x: 33, y: 10)))
+    }
+
+    func testFullHeightShellKeepsDisplayAboveControls() {
+        for size in [CGSize(width: 320, height: 476), CGSize(width: 393, height: 705),
+                     CGSize(width: 402, height: 728), CGSize(width: 430, height: 780),
+                     CGSize(width: 768, height: 956)] {
+            let viewport = PocketViewport(size)
+            XCTAssertLessThanOrEqual(viewport.width, size.width)
+            XCTAssertGreaterThanOrEqual(viewport.top, viewport.width * 0.018)
+            XCTAssertGreaterThan(viewport.deckTop, viewport.top + viewport.width * 0.842)
+            XCTAssertLessThanOrEqual(viewport.deckTop + viewport.width * 0.44, size.height)
+            if size.width < 500 { XCTAssertEqual(viewport.width, size.width) }
+        }
+    }
+
     func testSmallKeyHitRegionsDoNotCollideAcrossWidths() {
-        for width in stride(from: CGFloat(286), through: 470, by: 1) {
+        for width in stride(from: CGFloat(286), through: 520, by: 1) {
             let deck = PocketDeckLayout(width: width)
             let padRadius = max(22, deck.pad / 6)
             var buttons: [(CGPoint, CGFloat)] = [(deck.speaker, 22), (deck.settings, 22), (deck.confirm, width * 0.215 / 2)]
