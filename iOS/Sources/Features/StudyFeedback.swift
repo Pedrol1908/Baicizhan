@@ -81,7 +81,7 @@ struct MistakeWordGrid: View {
         HStack(spacing: 5) {
             Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .accessibilityHidden(true)
-            Text(correct ? "正确词" : (alternative ? "对照词" : "误选词"))
+            Text(correct ? "正确答案" : (alternative ? "对照词" : "你的选择"))
                 .accessibilityIdentifier(correct ? "contrast.target.title" : "contrast.wrong.title")
         }
         .font(.caption.weight(.semibold))
@@ -91,7 +91,7 @@ struct MistakeWordGrid: View {
 
     private func spelling(_ term: String, against other: String, color: Color) -> some View {
         DifferenceWord(word: term, other: other, highlight: color)
-            .font(.title3.bold())
+            .font(.system(.title, design: .serif, weight: .bold))
             .foregroundStyle(theme.ink)
             .minimumScaleFactor(0.72)
             .fixedSize(horizontal: false, vertical: true)
@@ -268,12 +268,7 @@ struct FeedbackActions<Next: View>: View {
                 }
                 .buttonStyle(.plain).modifier(FeedbackCircle(lightweight: lightweight, tint: theme.accent))
                 .accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
-                if round.showsAnalysisDrawer, store.state.allowsReplay, let choice = round.mistakenChoice,
-                   let pair = journal.records.pairs[Confusion.key(word, choice)] {
-                    PairPlayback(pair: pair, compact: true).fixedSize()
-                } else {
-                    StarWord(word: word, journal: journal, circular: true, lightweight: lightweight)
-                }
+                StarWord(word: word, journal: journal, circular: true, lightweight: lightweight)
                 if !leftHand { next() }
             }
             .font(.system(size: 20, weight: .medium))

@@ -27,11 +27,10 @@ final class PracticeMotionTests: XCTestCase {
         }
     }
 
-    @MainActor func testPromptMotionHonorsReducedMotionOnBothTransitions() {
-        for opening in [false, true] {
-            XCTAssertNil(MistakePanelSlide.promptMotion(opening: opening, reduced: true))
-            XCTAssertNotNil(MistakePanelSlide.promptMotion(opening: opening, reduced: false))
-        }
+    @MainActor func testDrawerAndTurnTiming() {
+        XCTAssertEqual(MistakePanelSlide.duration, 0.18, accuracy: 0.001)
+        XCTAssertEqual(QuestionTurn(destination: UUID(), reduceMotion: false).duration, 0.14, accuracy: 0.001)
+        XCTAssertEqual(QuestionTurn(destination: UUID(), reduceMotion: true).duration, 0.10, accuracy: 0.001)
     }
 
     func testHistoryExcludesCorrectionsOfThisQuestionAndUsesLatestPriorDay() throws {

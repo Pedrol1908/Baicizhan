@@ -2,10 +2,11 @@ import SwiftUI
 
 enum HomeModule: String, CaseIterable, Identifiable {
     case calendar = "复习日历", memory = "记忆曲线", weak = "今日薄弱词", report = "学习质量报告"
+    case confusion = "今日易混词"
     case finish = "词书完成预测", exam = "考试倒计时"
     var id: String { rawValue }
     static let key = "study.home.modules"
-    static let standard = allCases.map(\.rawValue).joined(separator: "|")
+    static let standard = ([Self.confusion] + allCases.filter { $0 != .confusion }).map(\.rawValue).joined(separator: "|")
     static func visible(_ order: String) -> [Self] {
         var seen = Set<Self>()
         return order.split(separator: "|").compactMap { Self(rawValue: String($0)) }.filter { seen.insert($0).inserted }
@@ -134,13 +135,13 @@ struct HomeFeatureRow: View {
         HStack(spacing: 13) {
             Image(systemName: symbol).font(.title3.weight(.medium))
                 .foregroundStyle(theme.accent).frame(width: 40, height: 40)
-                .background(theme.accent.opacity(0.09), in: Circle())
+                .background(theme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).foregroundStyle(theme.ink)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-        }.padding(16).background { PlanCardFill(corner: 22) }.contentShape(.rect)
+        }.padding(.horizontal, 4).padding(.vertical, 6).contentShape(.rect)
     }
 }

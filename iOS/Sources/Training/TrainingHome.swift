@@ -5,6 +5,7 @@ struct TrainingHome: View {
     let account: AccountSession
     @Environment(\.studyAppearance) private var theme
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var metadata: [OfficialWordMeta] = []
     @State private var loadedBook: Int32?
@@ -26,7 +27,7 @@ struct TrainingHome: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     HStack {
-                        Label("每日外刊精读", systemImage: "newspaper").font(.headline)
+                        Text("每日外刊精读").font(.title2.bold())
                         if loading { ProgressView().controlSize(.small) }
                         Spacer()
                         NavigationLink("全部文章") {
@@ -52,20 +53,20 @@ struct TrainingHome: View {
                             }.navigationTitle("精读文库")
                         }.font(.subheadline)
                     }
-                    VStack(spacing: 10) {
+                    VStack(spacing: 0) {
                         ForEach(stories) { article in
+                            if article.id != stories.first?.id { Divider().padding(.leading, 14) }
                             NavigationLink {
                                 ArticleReader(story: article, profile: reader, journal: journal)
                             } label: { storyRow(article, profile: reader) }
                                 .buttonStyle(.plain).accessibilityIdentifier("training.article")
                         }
-                    }
+                    }.background(theme.homeSurface(in: scheme), in: RoundedRectangle(cornerRadius: 24))
                     Text(incomplete ? "部分词卡未能读取，覆盖率仅按已核对的词条估算。" :
                          (reader.verified ? "覆盖率按已匹配的账号已学词占全文不同词头的比例计算。未核对的词不会计为已学。" :
                           (account.signedIn ? "等待账号计划更新，暂时无法核对覆盖率。" : "覆盖率依据本机学习记录估算。登录后按当前词书核对。")))
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("专项训练").font(.headline)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    shelf("听力与阅读") {
                         entry("四六级听力", "headphones", "真题音轨 · A–B 循环", "listening") {
                             if account.signedIn { ListeningLibrary(account: account) }
                             else { ContentUnavailableView("请先在「今天」登录", systemImage: "headphones",
@@ -80,6 +81,8 @@ struct TrainingHome: View {
                         entry("每日长难句", "text.alignleft", "每天 3 句 · 主干拆解", "syntax") {
                             SyntaxTraining(stories: stories, journal: journal)
                         }
+                    }
+                    shelf("辨析与表达") {
                         entry("智能易混词本", "arrow.left.arrow.right", "\(journal.records.pairs.count) 对 · 强化辨析", "confusion") {
                             ConfusionView(journal: journal)
                         }
@@ -92,6 +95,8 @@ struct TrainingHome: View {
                         entry("跟读评分", "waveform", "发音 · 流畅度 · 重音", "speaking") {
                             ShadowPractice(lines: stories.flatMap(\.sentences), journal: journal)
                         }
+                    }
+                    shelf("词汇进阶") {
                         entry("熟词僻义", "text.magnifyingglass", "语境辨义 · 错题重练", "context") {
                             ContextPractice(journal: journal)
                         }
@@ -110,6 +115,8 @@ struct TrainingHome: View {
                         entry("词根词缀网络", "point.3.connected.trianglepath.dotted", "沿词基探索派生词", "network") {
                             WordNetwork(words: practiceWords, playable: store.state.allowsReplay)
                         }
+                    }
+                    shelf("备考与精听") {
                         entry("四六级冲刺", "calendar.badge.clock", "真题覆盖 · 30 天计划", "sprint") {
                             ExamCoach(store: store, profile: reader, words: practiceWords)
                         }
@@ -145,6 +152,14 @@ struct TrainingHome: View {
             .alert("训练记录", isPresented: Binding(get: { journal.error != nil }, set: { if !$0 { journal.error = nil } })) {
                 Button("好") { journal.error = nil }
             } message: { Text(journal.error ?? "") }
+        }
+    }
+
+    private func shelf<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.title2.bold()).foregroundStyle(theme.ink)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 290 : 142), spacing: 12)],
+                      spacing: 12, content: content)
         }
     }
 
@@ -231,19 +246,19 @@ struct TrainingHome: View {
                 Image(systemName: journal.records.finished[story.id] == nil ? "chevron.right" : "checkmark.circle.fill")
             }.font(.caption).foregroundStyle(.secondary)
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.homeSurface(in: scheme), in: RoundedRectangle(cornerRadius: 20))
+            .contentShape(.rect)
     }
 
     private func entry<V: View>(_ name: String, _ icon: String, _ sub: String, _ code: String,
                                 @ViewBuilder content: () -> V) -> some View {
-        NavigationLink(destination: content()) {
+        NavigationLink { content() } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).foregroundStyle(theme.accent).font(.title3)
-                Text(name).font(.subheadline.bold())
+                Image(systemName: icon).foregroundStyle(theme.accent).font(.title2.weight(.medium))
+                Text(name).font(.headline).foregroundStyle(theme.ink)
                 Text(sub).font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading).padding(13)
-            .background(theme.homeSurface(in: scheme), in: RoundedRectangle(cornerRadius: 19))
+            .background(theme.homeSurface(in: scheme), in: RoundedRectangle(cornerRadius: 24))
         }.buttonStyle(.plain).accessibilityIdentifier("training." + code)
     }
 }

@@ -100,7 +100,6 @@ struct PracticePromptLayout: Layout {
             cache = Measurements(width: width, cue: subviews[0].sizeThatFits(proposal).height.rounded(.up),
                                  grid: subviews[1].sizeThatFits(proposal).height.rounded(.up))
         }
-        // The drawer changes the available height, not the intrinsic size of the labels.
         let height = Self.cueHeight(ideal: preferredCue, minimum: cache.cue, grid: cache.grid,
                                     available: availableHeight, spacing: spacing)
         return (height, cache.grid)
@@ -126,7 +125,7 @@ struct PracticePromptLayout: Layout {
 struct QuestionTurn: Equatable {
     let destination: UUID
     let reduceMotion: Bool
-    var duration: TimeInterval { reduceMotion ? 0.10 : 0.18 }
+    var duration: TimeInterval { reduceMotion ? 0.10 : 0.14 }
 
     init(destination: UUID, reduceMotion: Bool) {
         self.destination = destination
@@ -176,7 +175,7 @@ struct PracticeView: View {
     @AppStorage("study.dense") private var dense = false
     @AppStorage("study.motionLevel") private var motionLevel = 2
     @ScaledMetric(relativeTo: .body) private var answerSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .largeTitle) private var headSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .largeTitle) private var headSize: CGFloat = 58
     @AppStorage("study.adaptiveTurns") private var adaptiveTurns = false
     @AppStorage("study.focusMode") private var focused = false
     @State private var pausedSession = false
@@ -656,7 +655,7 @@ struct PracticeView: View {
                 WordSpeech.shared.stop()
                 showingAppearance = true
             } label: {
-                Image(systemName: "gearshape").font(.title3.weight(.medium))
+                Image(systemName: "slider.horizontal.3").font(.title3.weight(.medium))
                     .frame(width: 46, height: 46).contentShape(.circle)
             }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
@@ -680,57 +679,49 @@ struct PracticeView: View {
     }
 
     private func practice(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        // The cue uses the full page height, so feedback never moves a correct answer.
-        // A clipped scroll area handles large fonts, long meanings and the keyboard.
         GeometryReader { proxy in
-            let lifting = round.showsAnalysisDrawer && prompt.kind != .spelling
-            let motion = MistakePanelSlide.promptMotion(opening: lifting, reduced: subdued)
-            VStack(spacing: 0) {
-                GeometryReader { viewport in
-                    Group {
-                        if page.drawerExpanded && round.showsAnalysisDrawer {
-                            VStack(spacing: 10) {
-                                Text(instruction(prompt, word: word)).font(.subheadline).foregroundStyle(.secondary)
-                                Text(prompt.kind.selectsEnglish ? word.studyMeaning : word.text)
-                                    .font(.title.bold()).foregroundStyle(theme.ink)
-                                    .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.75)
-                            }.padding(.horizontal, 24)
+            let overlay = round.showsAnalysisDrawer && prompt.kind != .spelling
+            ZStack(alignment: .bottom) {
+                // The disclosure sits above this stack and never participates in
+                // the grid's size proposal. A miss reuses the exact same viewport.
+                VStack(spacing: 0) {
+                    GeometryReader { viewport in
+                        questionContent(round, prompt: prompt, word: word, height: proxy.size.height,
+                                        visibleHeight: viewport.size.height)
+                            .frame(width: viewport.size.width, height: viewport.size.height)
+                            .clipped()
+                            .contentShape(.interaction, Rectangle())
+                            .scrollDisabled(overlay)
+                            .accessibilityHidden(overlay && page.drawerExpanded)
+                    }
+                    .modifier(arrival(for: prompt, cue: false))
+                    .padding(.bottom, 16)
+                    VStack(spacing: 0) {
+                        if let feedback = round.feedback, !overlay {
+                            feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
+                                .transition(.identity)
                         } else {
-                            questionContent(round, prompt: prompt, word: word, height: proxy.size.height,
-                                            visibleHeight: viewport.size.height)
+                            actionBar(word, prompt: prompt)
+                                .frame(maxWidth: .infinity, alignment: thumbReach ? (leftHand ? .leading : .trailing) : .center)
+                                .padding(.horizontal, thumbReach ? 24 : 0)
+                                .padding(.bottom, !thumbReach && proxy.size.height > 575 ? 32 : 8)
+                                .allowsHitTesting(!overlay).accessibilityHidden(overlay)
+                                .transition(.identity)
                         }
                     }
-                    .frame(width: viewport.size.width, height: viewport.size.height)
-                    .clipped()
-                    .contentShape(.interaction, Rectangle())
-                    // The moving grid and the viewport clip must share one
-                    // transaction. An instant clip hides the second row before
-                    // the drawer gets there. Inner tiles retain fixed geometry.
-                    .animation(motion, value: lifting)
+                    .frame(maxWidth: .infinity)
+                    .layoutPriority(1)
                 }
-                .modifier(arrival(for: prompt, cue: false))
-                .padding(.bottom, 16)
-                // The dock has one permanent layout slot. Never leave an
-                // overlapping invisible control host after a manual turn.
-                VStack(spacing: 0) {
-                    if let feedback = round.feedback {
-                        feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
-                            .modifier(MistakeEntrance(play: motionLevel != 0 && round.showsAnalysisDrawer && page.mistakeEntranceID != nil,
-                                                      lightweight: smoothTransitions))
-                            .id(page.mistakeEntranceID)
-                            .transition(.identity)
-                    } else {
-                        actionBar(word, prompt: prompt)
-                            .frame(maxWidth: .infinity, alignment: thumbReach ? (leftHand ? .leading : .trailing) : .center)
-                            .padding(.horizontal, thumbReach ? 24 : 0)
-                            .padding(.bottom, !thumbReach && proxy.size.height > 575 ? 32 : 8)
-                            .id(prompt.id)
-                            .transition(.identity)
-                    }
+                if overlay, let feedback = round.feedback {
+                    Color.black.opacity(scheme == .dark ? 0.31 : 0.13)
+                        .ignoresSafeArea(edges: .bottom)
+                        .accessibilityHidden(true)
+                    feedbackPanel(round, prompt: prompt, word: word, feedback: feedback, height: proxy.size.height)
+                        .modifier(MistakeEntrance(play: motionLevel != 0 && page.mistakeEntranceID != nil,
+                                                  lightweight: smoothTransitions))
+                        .id(page.mistakeEntranceID)
+                        .transition(.identity)
                 }
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
-                .zIndex(1)
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }
     }
@@ -741,8 +732,8 @@ struct PracticeView: View {
             if round.showsAnalysisDrawer {
                 let choice = round.mistakenChoice
                 let pair = choice.flatMap { store.training.records.pairs[Confusion.key(word, $0)] }
-                let compact = min(248, max(82, height * 0.35))
-                let open = max(compact, height * 0.74 - 90)
+                let compact = min(346, max(118, height * 0.57 - 64))
+                let open = max(compact, height * 0.88 - 90)
                 let requestExpansion = !page.drawerExpanded
                 let prepared = choice.flatMap { picked in
                     pair.map { PreparedMistake.make(word, choice: picked, kind: prompt.kind, pair: $0) }
@@ -752,13 +743,14 @@ struct PracticeView: View {
                                comparisonOnly: !page.drawerExpanded && (height < 575 || typeSize.isAccessibilitySize),
                                explanation: (previous ? prepared?.returning : prepared?.ordinary) ??
                                     MissReason.explanation(word, choice: choice, kind: prompt.kind, previouslyIndependent: previous),
-                               prepared: prepared) {
+                               prepared: prepared, journal: store.training,
+                               playable: store.state.allowsReplay, details: $more) {
                     setDrawer(requestExpansion, from: round)
                 }
                 .frame(height: page.drawerExpanded ? open : compact, alignment: .top)
                 .clipped()
             }
-            if round.mode != .spelling {
+            if round.mode != .spelling && !round.showsAnalysisDrawer {
                 FeedbackActions(store: store, account: account, word: word, round: round, prompt: prompt,
                                 lastMistake: history?.promptID == prompt.id ? history?.lastMistake : nil,
                                 lightweight: smoothTransitions, panel: $more) {
@@ -772,7 +764,7 @@ struct PracticeView: View {
         .padding(.horizontal, typeSize.isAccessibilitySize ? 12 : 22).padding(.top, 16).padding(.bottom, 7)
         .frame(maxWidth: .infinity)
         .background {
-            let shape = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36)
+            let shape = UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28)
             // Both feedback panels move. Avoid a full-width live backdrop
             // and shadow on every swipe sample. Keep the glass controls.
             shape.fill(theme.feedbackSurface)
@@ -787,7 +779,7 @@ struct PracticeView: View {
     private func setDrawer(_ expanded: Bool, from source: StudyRound) {
         guard let action = DrawerRequest(expanded, from: source),
               action.applies(to: round, expanded: page.drawerExpanded, interrupted: interrupted) else { return }
-        withAnimation(subdued ? nil : .snappy(duration: 0.22, extraBounce: 0)) {
+        withAnimation(subdued ? nil : .easeOut(duration: 0.18)) {
             page.drawerExpanded = action.expanded
         }
     }
@@ -801,29 +793,17 @@ struct PracticeView: View {
 
     private func questionContent(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
                                  height: CGFloat, visibleHeight: CGFloat) -> some View {
-        let compact = round.showsAnalysisDrawer && prompt.kind != .spelling
-        // Reserve the regular answer panel before tapping so a correct tap doesn't shift the choices.
-        let safeHeight = max(0, compact ? visibleHeight : min(visibleHeight, height - (thumbReach ? 136 : 164)))
-        let narrowFeedback = compact && (height < 575 || typeSize.isAccessibilitySize)
-        let ideal = prompt.kind == .spelling ? min(190, height * 0.28) : (compact ? height * 0.19 : safeHeight - 8)
+        let safeHeight = max(0, min(visibleHeight, height - (thumbReach ? 144 : 164)))
+        let ideal = prompt.kind == .spelling ? min(190, height * 0.28) : safeHeight - 8
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                PracticePromptLayout(preferredCue: narrowFeedback ? 36 : ideal, availableHeight: safeHeight - 8) {
-                    if narrowFeedback {
-                        // The analysis directly below already repeats the word and its sense.
-                        Text(prompt.kind == .pictureWord ? word.studyMeaning : word.text)
-                            .font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.72)
-                            .foregroundStyle(theme.ink)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        questionCard(prompt: prompt, word: word, feedback: round.feedback, compact: compact)
-                            // Keep the cue as one layer. The arrival offset
-                            // sits outside the transaction that freezes text.
-                            .transaction { $0.animation = nil }
-                            .geometryGroup()
-                            .modifier(arrival(for: prompt, cue: true))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                PracticePromptLayout(preferredCue: ideal, availableHeight: safeHeight - 8) {
+                    questionCard(prompt: prompt, word: word, feedback: round.feedback)
+                        .transaction { $0.animation = nil }
+                        .geometryGroup()
+                        .modifier(arrival(for: prompt, cue: true))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: prompt.kind == .sentence ? .topLeading : .center)
                     VStack(spacing: 0) {
                         if prompt.kind == .spelling {
                             spellingInput(feedback: round.feedback)
@@ -869,11 +849,6 @@ struct PracticeView: View {
                         } else if round.mode == .review {
                             memoryTip(word).padding(.top, 24)
                         }
-                    } else if let sentence = word.example, prompt.kind != .spelling,
-                              prompt.kind != .sentence, prompt.kind != .sentencePicture {
-                        ExampleText(sentence: sentence, word: word, revealed: true,
-                                    interactive: true, playable: store.state.allowsReplay)
-                            .padding(.top, 12)
                     }
                 }
                 if round.feedback?.correct == true, let card = store.training.insights.cards[word.key], !card.note.isEmpty {
@@ -885,9 +860,6 @@ struct PracticeView: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
         }
-        // The outer viewport supplies the animated clip. A second clip here
-        // would cut off the option rows as soon as the drawer is inserted.
-        .scrollClipDisabled()
         .modifier(PracticeScroll(prompt: prompt.id))
         .background {
             if let key = lookahead, let next = round.prompts.dropFirst(round.position + 1).first,
@@ -903,25 +875,25 @@ struct PracticeView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?, compact: Bool) -> some View {
+    private func questionCard(prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?) -> some View {
         let fit = min(1, max(0.62, 9.5 / CGFloat(max(1, word.text.count))))
-        let wordSize = min(96, headSize * typeScale) * (compact ? 0.71 : (typeSize.isAccessibilitySize ? 1 : fit))
+        let wordSize = min(96, headSize * typeScale) * (typeSize.isAccessibilitySize ? 1 : fit)
         let leftAligned = prompt.kind == .sentence || prompt.kind == .sentencePicture
         let alignment: HorizontalAlignment = leftAligned ? .leading : .center
         let cueAlignment: Alignment = leftAligned ? .leading : .center
-        return VStack(alignment: alignment, spacing: compact ? 5 : 12) {
-            if !compact && !focused {
+        return VStack(alignment: alignment, spacing: leftAligned ? 15 : 12) {
+            if !focused {
                 Text(instruction(prompt, word: word))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .transition(.identity)
             }
-            if !compact, !focused, store.state.showLearningPictures, prompt.kind != .pictureWord, word.imageURL != nil {
+            if !focused, store.state.showLearningPictures, prompt.kind != .pictureWord, word.imageURL != nil {
                 media(word)
             }
             switch prompt.kind {
             case .pictureWord:
-                if !compact, store.state.showLearningPictures, word.imageURL != nil {
+                if store.state.showLearningPictures, word.imageURL != nil {
                     media(word, fallback: word.studyMeaning)
                 } else {
                     Text(word.studyMeaning).font(.title2.weight(.semibold))
@@ -973,14 +945,14 @@ struct PracticeView: View {
                 EmptyView()
             case .meaning, .wordPicture:
                 StudyHeadword(word: word, enabled: store.state.allowsReplay)
-                    .font(.system(size: wordSize, weight: .bold, design: theme == .ivory ? .serif : .default))
+                    .font(.system(size: wordSize, weight: .bold, design: .serif))
                     .tracking(-1.2).minimumScaleFactor(0.53).lineLimit(2)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                 phoneticRow(word)
             }
             if (prompt.kind == .sentencePicture ||
-                ((prompt.kind == .meaning || prompt.kind == .wordPicture) && page.hintLevel >= 2 && !compact)),
+                ((prompt.kind == .meaning || prompt.kind == .wordPicture) && page.hintLevel >= 2)),
                let sentence = word.example {
                 ExampleText(sentence: sentence, word: word, revealed: page.hintLevel >= 2 || feedback != nil)
             }
@@ -997,7 +969,7 @@ struct PracticeView: View {
         }
         .foregroundStyle(theme.ink)
         .padding(.horizontal, 7)
-        .padding(.vertical, compact ? 5 : 12)
+        .padding(.top, leftAligned ? 28 : 12).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: cueAlignment)
     }
 
@@ -1138,10 +1110,10 @@ struct PracticeView: View {
             .foregroundStyle(labelInk)
             .contentShape(Rectangle())
             .background {
-                AnswerGlass(theme: theme, lightweight: smoothTransitions).equatable()
+                ChoiceBackground(theme: theme).equatable()
                     .overlay {
                         if isMiss || isExpected {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .fill((isMiss ? theme.incorrect : theme.correct).opacity(0.09))
                         }
                     }
@@ -1154,7 +1126,7 @@ struct PracticeView: View {
             .overlay(alignment: .topTrailing) {
                 let lit = isExpected || isMiss
                 let ink = isMiss ? theme.incorrect : theme.correct
-                RoundedRectangle(cornerRadius: 24)
+                RoundedRectangle(cornerRadius: 18)
                     .strokeBorder(ink.opacity(lit ? (isMiss ? 0.90 : 0.72) : 0), lineWidth: isMiss ? 2.2 : 1.4)
                     .overlay(alignment: .topTrailing) {
                         Image(systemName: isMiss ? "xmark.circle.fill" : "checkmark.circle.fill")
@@ -1172,7 +1144,7 @@ struct PracticeView: View {
             }
         }
         // Keep all four hit targets aligned even on the first frame of a miss.
-        .buttonStyle(AnswerTileStyle(animate: animate && feedback == nil, fixedSize: smoothTransitions))
+        .buttonStyle(AnswerTileStyle(animate: animate && feedback == nil, fixedSize: true))
         .modifier(HoldAction(title: "完整中文释义", active: canPeek, action: {
             guard let input, input.valid(in: round, presentation: presentationID),
                   visiblePromptID == input.promptID, !hidden,
@@ -1239,9 +1211,9 @@ struct PracticeView: View {
         let canPlay = store.state.allowsReplay && ![.pictureWord, .sentenceWord, .audioWord, .listening, .spelling].contains(prompt.kind)
         return Group {
             if hasHint || canPlay {
-                HStack(spacing: 12) {
+                HStack(spacing: 7) {
                     if hasHint {
-                        practiceTool("提示", symbol: "lightbulb.max") {
+                        practiceTool("提示", symbol: "lightbulb") {
                             page.hintLevel = min(2, page.hintLevel + 1)
                             savePresentation(for: prompt.id, elapsedMilliseconds: 0)
                         }
@@ -1251,7 +1223,8 @@ struct PracticeView: View {
                     if hasHint && canPlay { Divider().frame(height: 22) }
                     if canPlay {
                         if prompt.kind == .sentence || prompt.kind == .sentencePicture {
-                            practiceTool("单词发音", symbol: "speaker.wave.2.fill") { pronounce(word) }
+                            practiceTool("单词发音", symbol: "speaker.wave.2") { pronounce(word) }
+                            Divider().frame(height: 20)
                         }
                         practiceTool("发音", symbol: prompt.kind == .sentence || prompt.kind == .sentencePicture ? "waveform" : "speaker.wave.2.fill") {
                             if (prompt.kind == .sentence || prompt.kind == .sentencePicture), let sentence = word.example {
@@ -1265,7 +1238,7 @@ struct PracticeView: View {
                 .environment(\.layoutDirection, leftHand ? .rightToLeft : .leftToRight)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(theme.accent)
-                .padding(.horizontal, 14).padding(.vertical, 6)
+                .padding(.horizontal, 10).padding(.vertical, 4)
                 // Glass is decoration only. The buttons own their hit regions.
                 .background {
                     Color.clear
@@ -1313,7 +1286,11 @@ struct PracticeView: View {
         store.advance(roundID: roundID, backgroundSave: true)
         let destination = round
         guard destination?.feedback == nil else { return }
-        page = PracticePresentation(from: liveRound, to: destination, reduced: subdued, started: started)
+        var nextPage = PracticePresentation(from: liveRound, to: destination, reduced: subdued, started: started)
+        if !feedback.correct && destination?.current?.id == liveRound.current?.id {
+            nextPage.useTextChoices = page.useTextChoices
+        }
+        page = nextPage
         if spellingFocused { spellingFocused = false }
         if sampling {
             PracticeMetrics.shared.commit(TurnPhases(action: action, start: started, stopping: stopping,
@@ -1343,9 +1320,8 @@ struct PracticeView: View {
                 .font(.headline).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.65).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(theme.solid, in: Capsule())
-                .glassEffect(smoothTransitions ? .identity : .clear.tint(theme.solid.opacity(0.12)).interactive(), in: Capsule())
-                .contentShape(.capsule)
+                .background(theme.solid, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("practice.advance")

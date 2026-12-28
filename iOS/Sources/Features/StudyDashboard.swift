@@ -118,8 +118,7 @@ struct PlanSummary: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.font(.subheadline).monospacedDigit()
-         .padding(.horizontal, 16).padding(.vertical, 8)
-         .background { PlanCardFill(corner: 20) }
+         .padding(.horizontal, 6).padding(.vertical, 2)
     }
 }
 

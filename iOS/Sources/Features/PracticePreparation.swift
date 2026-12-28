@@ -118,24 +118,20 @@ struct ChoiceSurface<Content: View>: View {
     }
 }
 
-/// The glass material has a stable identity. Border, checkmark and mistake tint
-/// are foreground content and never enter a shared blur or rasterized group.
-struct AnswerGlass: View, Equatable {
+/// A static fill prevents a new live blur pass for each of the four answer cells.
+struct ChoiceBackground: View, Equatable {
     let theme: StudyAppearance
-    let lightweight: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.theme == rhs.theme }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        Group {
-            if lightweight {
-                let tint = theme == .standard ? Color(.secondarySystemGroupedBackground) : theme.tile
-                shape.fill(tint.opacity(theme == .standard ? 0.96 : 0.31))
-                    .overlay { shape.strokeBorder(theme.ink.opacity(0.09), lineWidth: 0.75) }
-            } else {
-                Color.clear.studyTile(theme, corner: 24, fallback: Color(.secondarySystemGroupedBackground))
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        shape.fill(theme.choiceSurface)
+            .overlay {
+                shape.strokeBorder(theme.accent.opacity(contrast == .increased ? 0.65 : 0.13),
+                                   lineWidth: contrast == .increased ? 1.5 : 0.8)
             }
-        }
-        .allowsHitTesting(false).accessibilityHidden(true)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -169,7 +165,7 @@ struct NextChoiceLayout: View, Equatable {
                     let fit = min(1, max(0.62, 9.5 / CGFloat(max(1, word.text.count))))
                     Text(verbatim: word.text)
                         .font(.system(size: headline * (style.type.isAccessibilitySize ? 1 : fit),
-                                      weight: .bold, design: theme == .ivory ? .serif : .default))
+                                      weight: .bold, design: .serif))
                         .tracking(-1.2).minimumScaleFactor(0.53).lineLimit(2)
                         .multilineTextAlignment(.center).padding(.horizontal, 7)
                 }

@@ -74,7 +74,7 @@ private struct RoundPresentation: Identifiable {
 }
 
 enum StudyTheme {
-    static let accent = Color(red: 0.06, green: 0.45, blue: 0.38)
+    static let accent = Color(uiColor: .systemBlue)
     static let background = Color(.systemGroupedBackground)
 }
 

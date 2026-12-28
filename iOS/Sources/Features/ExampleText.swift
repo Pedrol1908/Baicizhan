@@ -42,8 +42,8 @@ struct ExampleText: View {
                 Text(WordSpeech.shared.cursor.mark(
                     Self.style(AttributedString(sentence), text: sentence, focus: word.text, tint: theme.emphasis),
                     text: sentence, color: theme.accent))
-                    .font(.system(large ? .title : .body, design: theme == .ivory ? .serif : .default, weight: .semibold))
-                    .tracking(large ? -0.5 : 0).lineSpacing(large ? 4 : 2)
+                    .font(.system(large ? .title : .body, design: .serif, weight: .medium))
+                    .tracking(large ? -0.35 : 0).lineSpacing(large ? 7 : 3)
             }
             if let zh = word.exampleTranslation, !zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 // Reserve the same space without exposing a hidden answer to VoiceOver.

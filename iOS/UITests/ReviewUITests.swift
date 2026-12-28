@@ -501,6 +501,8 @@ final class ReviewUITests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(option.frame.minX, viewport.frame.minX - 1)
                 XCTAssertLessThanOrEqual(option.frame.maxX, viewport.frame.maxX + 1)
             }
+            let initialGrid = choices.allElementsBoundByIndex.map(\.frame)
+            let initialViewport = viewport.frame
             capture(app, name: "layout-" + size)
             wrong.tap()
             let advance = app.buttons["practice.advance"]
@@ -509,7 +511,8 @@ final class ReviewUITests: XCTestCase {
             let mistake = app.staticTexts["contrast.wrong.title"].firstMatch
             XCTAssertTrue(target.exists && mistake.exists)
             XCTAssertEqual(target.frame.minY, mistake.frame.minY, accuracy: 1)
-            XCTAssertLessThan(viewport.frame.maxY, target.frame.minY)
+            XCTAssertEqual(viewport.frame, initialViewport)
+            assertFrozenGrid(choices, before: initialGrid)
             XCTAssertTrue(advance.isHittable)
             XCTAssertLessThan(target.frame.maxY, advance.frame.minY)
             for option in choices.allElementsBoundByIndex {
@@ -718,10 +721,12 @@ final class ReviewUITests: XCTestCase {
             } else {
                 let wrong = choices.matching(NSPredicate(format: "label CONTAINS %@", "次要的")).firstMatch
                 XCTAssertTrue(wrong.isHittable)
+                let beforeMiss = choices.allElementsBoundByIndex.map(\.frame)
                 wrong.tap()
                 let advance = app.buttons["practice.advance"]
                 XCTAssertTrue(advance.waitForExistence(timeout: 8))
                 assertAligned(choices, minimumHeight: 70)
+                assertFrozenGrid(choices, before: beforeMiss)
                 let target = app.staticTexts["contrast.target.title"].firstMatch
                 let error = app.staticTexts["contrast.wrong.title"].firstMatch
                 XCTAssertTrue(target.exists && error.exists)
@@ -733,7 +738,7 @@ final class ReviewUITests: XCTestCase {
                 XCTAssertTrue(app.staticTexts["subsidiary"].firstMatch.exists)
                 for button in choices.allElementsBoundByIndex {
                     XCTAssertLessThanOrEqual(button.frame.maxY, viewport.frame.maxY + 1)
-                    XCTAssertLessThan(button.frame.maxY, target.frame.minY)
+                    XCTAssertFalse(button.isEnabled)
                 }
                 capture(app, name: "ivory-contrast")
                 app.buttons["word.insight"].firstMatch.tap()
@@ -1016,7 +1021,7 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(start.waitForExistence(timeout: 12))
             start.tap()
             XCTAssertTrue(button(answer).waitForExistence(timeout: 8))
-            settings("暖白")
+            settings("暖象牙")
             button(answer).tap()
             XCTAssertTrue(app.staticTexts[cue].firstMatch.waitForExistence(timeout: 8))
             XCTAssertTrue(button(right).isHittable)
@@ -1032,7 +1037,7 @@ final class ReviewUITests: XCTestCase {
             advance.tap()
             XCTAssertTrue(advance.waitForNonExistence(timeout: 6))
             XCTAssertEqual(initial.height, button(right).frame.height, accuracy: 1)
-            settings("浅蓝")
+            settings("晴空蓝")
             XCTAssertEqual(app.staticTexts["practice.stage"].firstMatch.label, "订正")
             capture(app, name: "stable-retry-" + mode)
             button(right).tap()
@@ -1566,7 +1571,7 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(button.isSelected)
             app.tabBars.buttons["今天"].tap()
         }
-        for (title, key) in [("浅蓝", "sky"), ("暖白", "ivory")] {
+        for (title, key) in [("晴空蓝", "sky"), ("暖象牙", "ivory")] {
             choose(title)
             let learn = app.buttons["practice.start.learning"]
             XCTAssertTrue(learn.waitForExistence(timeout: 6))
@@ -1587,7 +1592,7 @@ final class ReviewUITests: XCTestCase {
                 app.buttons["practice.settings"].tap()
                 let selection = app.segmentedControls["practice.theme"]
                 XCTAssertTrue(selection.waitForExistence(timeout: 6))
-                XCTAssertTrue(selection.buttons["浅蓝"].isSelected)
+                XCTAssertTrue(selection.buttons["晴空蓝"].isSelected)
                 capture(app, name: "appearance-sheet")
                 app.buttons["practice.settings.done"].tap()
                 XCTAssertTrue(selection.waitForNonExistence(timeout: 6))
@@ -1614,12 +1619,12 @@ final class ReviewUITests: XCTestCase {
         app.terminate()
         app.launch()
         app.tabBars.buttons["设置"].tap()
-        XCTAssertTrue(app.segmentedControls.buttons["暖白"].isSelected)
+        XCTAssertTrue(app.segmentedControls.buttons["暖象牙"].isSelected)
         app.terminate()
         device.appearance = .dark
         app.launchArguments.append("-previewDark")
         app.launch()
-        for (title, key) in [("浅蓝", "sky"), ("暖白", "ivory")] {
+        for (title, key) in [("晴空蓝", "sky"), ("暖象牙", "ivory")] {
             choose(title)
             let review = app.buttons["practice.start.review"]
             XCTAssertTrue(review.waitForExistence(timeout: 6))
@@ -1631,6 +1636,20 @@ final class ReviewUITests: XCTestCase {
         }
         app.tabBars.buttons["设置"].tap()
         app.segmentedControls.buttons["默认"].tap()
+    }
+
+    @MainActor
+    private func assertFrozenGrid(_ choices: XCUIElementQuery, before: [CGRect]) {
+        XCTAssertEqual(before.count, 4)
+        let now = choices.allElementsBoundByIndex
+        XCTAssertEqual(now.count, before.count)
+        for (item, rect) in zip(now, before) {
+            XCTAssertFalse(item.isEnabled)
+            XCTAssertEqual(item.frame.minX, rect.minX, accuracy: 1)
+            XCTAssertEqual(item.frame.minY, rect.minY, accuracy: 1)
+            XCTAssertEqual(item.frame.width, rect.width, accuracy: 1)
+            XCTAssertEqual(item.frame.height, rect.height, accuracy: 1)
+        }
     }
 
     @MainActor

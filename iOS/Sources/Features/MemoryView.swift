@@ -5,6 +5,7 @@ struct MemoryHomeCard: View {
     let account: AccountSession
     let plan: AccountPlan
     let title: String
+    @Environment(\.studyAppearance) private var theme
     var body: some View {
         NavigationLink {
             MemoryWordsView(account: account, bookID: plan.bookId)
@@ -16,7 +17,7 @@ struct MemoryHomeCard: View {
                 Image(systemName: "chevron.right").font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 18).frame(minHeight: 62)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+            .background(theme.surface, in: RoundedRectangle(cornerRadius: 24))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -177,7 +178,7 @@ struct ReviewCalendarCard: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 24))
     }
 }
 

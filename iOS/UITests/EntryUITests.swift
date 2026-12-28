@@ -82,6 +82,30 @@ final class EntryUITests: XCTestCase {
         capture(app, name: "study-reminder")
     }
 
+    @MainActor
+    func testHomeCoverIsAvailableWithoutRequestingPhotoLibraryAccess() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let home = app.buttons["home.cover"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        XCTAssertTrue(home.isHittable)
+        home.tap()
+        let choose = app.buttons["cover.choose"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 6))
+        XCTAssertTrue(choose.isEnabled)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        capture(app, name: "home-cover")
+        app.buttons["cover.done"].tap()
+        XCTAssertTrue(choose.waitForNonExistence(timeout: 6))
+        app.tabBars.buttons["设置"].tap()
+        let row = app.buttons["settings.cover"]
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        row.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
     func testLoginFormAndNewLearningEntry() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

@@ -45,7 +45,7 @@ struct PracticePreferences: View {
             } header: {
                 Text("答题反馈")
             } footer: {
-                Text("新学和复习使用轻量半透明选项，切题时只滑入题干。关闭后恢复每个选项的实时玻璃效果和整页过渡。")
+                Text("开启时仅题干轻滑进入。关闭后题干和选项一同过渡，保留答对时的光效。答错和重答时选项保持原位。")
             }
             Section {
                 Toggle("预加载后两题", isOn: $preload).accessibilityIdentifier("practice.preload")

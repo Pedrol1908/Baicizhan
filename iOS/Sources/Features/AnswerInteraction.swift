@@ -181,8 +181,8 @@ struct AccentLine: View {
                 HStack(spacing: 8) {
                     Text(accent == .us ? "美" : "英").font(.caption.bold()).foregroundStyle(.secondary)
                     StressMark(text: (accent == .us ? us : uk) ?? "暂无音标")
-                        .font(.title3).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, minHeight: 36).contentShape(.rect)
+                        .font(.title2).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityIdentifier("practice.phonetic")
              .accessibilityHint("切换英美口音")
              .accessibilityAction(named: "慢速发音") {

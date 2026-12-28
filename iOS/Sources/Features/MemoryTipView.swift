@@ -58,19 +58,11 @@ struct MemoryTipView: View {
     }
 }
 
-/// Animate the whole bottom inset, using its measured height even for long definitions.
-/// Only the panel overshoots. The prompt settles when the panel reaches its peak.
+/// Only the panel moves. The grid keeps its pre-answer geometry.
 struct MistakePanelSlide: GeometryEffect {
-    static let duration: TimeInterval = 0.26
+    static let duration: TimeInterval = 0.18
     static let peak: CGFloat = 0.74
 
-    static func promptMotion(opening: Bool, reduced: Bool) -> Animation? {
-        guard !reduced else { return nil }
-        // Matches t + t² - t³ in the rising part of the geometry effect.
-        return opening
-            ? .timingCurve(1.0 / 3, 1.0 / 3, 2.0 / 3, 1, duration: duration * Double(peak))
-            : .easeOut(duration: 0.15)
-    }
     var animatableData: CGFloat
     let reduceMotion: Bool
 
@@ -110,9 +102,7 @@ struct MistakeEntrance: ViewModifier {
                     guard !entered else { return }
                     StudyTrace.event("Mistake visible")
                     let motion: Animation = simplified ? .easeOut(duration: 0.12)
-                        // Let the grid lead. The panel uses the same curve
-                        // over the full duration without a second overshoot.
-                        : .timingCurve(1.0 / 3, 1.0 / 3, 2.0 / 3, 1, duration: MistakePanelSlide.duration)
+                        : .easeOut(duration: MistakePanelSlide.duration)
                     withAnimation(motion) { entered = true }
                 }
         } else if play && level > 0 {
@@ -145,24 +135,33 @@ struct MistakeTipView: View {
     let comparisonOnly: Bool
     var explanation: String? = nil
     var prepared: PreparedMistake? = nil
+    let journal: TrainingJournal
+    let playable: Bool
+    @Binding var details: Bool
     let expand: () -> Void
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
         VStack(spacing: comparisonOnly ? 0 : 3) {
-            Button(action: expand) {
-                HStack(spacing: 6) {
-                    Text(explanation ?? pair?.reason ?? "本题解析").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text(expanded ? "收起辨析" : "展开辨析")
-                    Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.bold())
+            HStack(spacing: 6) {
+                Button(action: expand) {
+                    HStack(spacing: 5) {
+                        Text(choice == nil ? "本题解析" : "易混词辨析")
+                            .font(.headline.bold()).foregroundStyle(theme.ink)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption.bold())
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(.rect)
                 }
-                .font(.caption.bold()).foregroundStyle(theme.accent)
-                // Leave room for fractional coordinates in scaled layouts.
-                .frame(minHeight: 46).contentShape(.rect)
-            }
-            .buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
-            .accessibilityValue(expanded ? "已展开" : "已收起")
+                .buttonStyle(.plain).accessibilityIdentifier("contrast.expand")
+                .accessibilityLabel(expanded ? "收起辨析" : "展开辨析")
+                .accessibilityValue(expanded ? "已展开" : "已收起")
+                if let pair, playable { PairPlayback(pair: pair, compact: true).fixedSize() }
+                Button { details = true } label: {
+                    Image(systemName: "book").frame(width: 44, height: 44).contentShape(.rect)
+                }.buttonStyle(.plain).accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
+                StarWord(word: word, journal: journal, circular: true, lightweight: true)
+            }.foregroundStyle(theme.accent).dynamicTypeSize(...DynamicTypeSize.xxLarge)
             ScrollView { content }
                 .defaultScrollAnchor(.top, for: .sizeChanges)
                 .scrollBounceBehavior(.basedOnSize)
@@ -176,6 +175,12 @@ struct MistakeTipView: View {
                 MistakeWordGrid(target: word.text, wrong: pair.wrong, meaning: word.studyMeaning,
                                 otherGloss: prepared == nil ? pair.otherGloss : prepared?.otherGloss)
                 PronunciationContrast(pair: pair)
+                if !comparisonOnly, let prepared, prepared.leftPhrase != nil || prepared.rightPhrase != nil {
+                    HStack(alignment: .top, spacing: 20) {
+                        Text(prepared.leftPhrase ?? "").frame(maxWidth: .infinity, alignment: .leading)
+                        Text(prepared.rightPhrase ?? "").frame(maxWidth: .infinity, alignment: .leading)
+                    }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             } else if let choice {
                 MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
                                 otherGloss: choice.meaning ?? choice.title)
@@ -188,6 +193,7 @@ struct MistakeTipView: View {
                         .font(.subheadline).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("memory.tip")
                     if expanded {
+                        if let explanation { Text(explanation).foregroundStyle(.secondary) }
                         if let pair {
                             let extra = prepared?.extra ?? pair.extraTip(MemoryCue.tip(for: word, against: choice?.word))
                             if !extra.isEmpty { Text(extra).foregroundStyle(.secondary) }
@@ -196,12 +202,6 @@ struct MistakeTipView: View {
                             Divider()
                             ExampleText(sentence: sentence, word: word, revealed: true)
                         }
-                    }
-                    if let pair, let left = (prepared == nil ? WordInsight.lookup(word.text).p?.first : prepared?.leftPhrase),
-                       let right = (prepared == nil ? WordInsight.lookup(pair.wrong).p?.first : prepared?.rightPhrase) {
-                        Divider()
-                        Text(left).foregroundStyle(theme.correct)
-                        Text(right).foregroundStyle(theme.incorrect)
                     }
                 }
                 .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(11)

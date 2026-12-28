@@ -7,11 +7,38 @@ struct ProgressHistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink {
-                    StudyDashboard(store: store, account: account)
-                } label: {
-                    Label("学习数据中心", systemImage: "chart.xyaxis.line")
-                }.accessibilityIdentifier("progress.dashboard")
+                Section("学习概览") {
+                    NavigationLink {
+                        StudyDashboard(store: store, account: account)
+                    } label: {
+                        Label("学习数据中心", systemImage: "chart.xyaxis.line")
+                    }.accessibilityIdentifier("progress.dashboard")
+                    NavigationLink { QualityReport(store: store) } label: {
+                        Label("学习质量与趋势", systemImage: "chart.bar.xaxis")
+                    }.accessibilityIdentifier("progress.trend")
+                    if account.signedIn, account.planIsCurrent, let plan = account.plan, plan.isCurrent(at: .now) {
+                        NavigationLink { MemoryWordsView(account: account, bookID: plan.bookId) } label: {
+                            Label("记忆曲线", systemImage: "waveform.path.ecg")
+                        }.accessibilityIdentifier("progress.memory")
+                        NavigationLink {
+                            List {
+                                ForEach(ReviewCalendar(plan: plan, at: .now).upcoming) { day in
+                                    NavigationLink {
+                                        MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
+                                    } label: {
+                                        LabeledContent(day.label, value: "预计 \(day.topics.count) 词")
+                                    }
+                                }
+                            }.navigationTitle("未来 7 天")
+                        } label: {
+                            Label("复习日历", systemImage: "calendar")
+                        }.accessibilityIdentifier("progress.calendar")
+                    } else {
+                        NavigationLink { LearningAnalysis(journal: store.training) } label: {
+                            Label("本机记忆预测", systemImage: "brain.head.profile")
+                        }
+                    }
+                }
                 if account.signedIn {
                     Section {
                         if let entries = account.bookProgress {

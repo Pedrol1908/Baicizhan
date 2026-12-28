@@ -10,7 +10,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("学习设置") {
+                Section("外观") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("主题")
                         Picker("主题", selection: $appearance) {
@@ -21,6 +21,11 @@ struct SettingsView: View {
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("settings.theme")
                     }
+                    NavigationLink { CoverEditor() } label: {
+                        Label("首页封面", systemImage: "photo.on.rectangle")
+                    }.accessibilityIdentifier("settings.cover")
+                }
+                Section("学习设置") {
                     if !account.signedIn {
                         Stepper(value: Binding(
                             get: { store.state.dailyGoal },
