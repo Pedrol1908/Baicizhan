@@ -56,19 +56,22 @@ enum PocketFinish {
 
 }
 
-/// Keep the LCD aspect and the physical button sizes independent from the
-/// phone's aspect ratio. The shell itself covers the whole window.
+/// The case fills the whole window. Keep the controls in the safe area
+/// and give all remaining vertical space to the display and its tool rows.
 struct PocketViewport {
     let width: CGFloat
     let top: CGFloat
+    let screenHeight: CGFloat
     let deckTop: CGFloat
 
     init(_ available: CGSize) {
-        let w = max(1, min(520, min(available.width, available.height / 1.36)))
-        let extra = max(0, available.height - w * 1.264)
+        let w = max(1, min(540, min(available.width, available.height / 1.48)))
+        let h = min(w * 1.52, available.height - w * 0.558)
         width = w
-        top = min(w * 0.16, extra * 0.26)
-        deckTop = top + w * 0.824 + (extra - top) * 0.54
+        screenHeight = max(1, h)
+        let space = max(0, available.height - h - w * 0.44)
+        top = space * 0.36
+        deckTop = available.height - w * 0.44 - space * 0.20
     }
 }
 

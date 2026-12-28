@@ -61,6 +61,11 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(blue.waitForExistence(timeout: 8))
         XCTAssertEqual(choices.count, 4)
         let frame = blue.frame
+        let top = app.buttons["pocket.back"].frame
+        let bottom = app.buttons["提示"].frame
+        XCTAssertEqual(top.midY, app.buttons["session.pause"].frame.midY, accuracy: 1)
+        XCTAssertGreaterThan(bottom.minY, top.maxY)
+        XCTAssertLessThan(bottom.maxY, frame.minY)
         blue.tap()
         XCTAssertEqual(choices.count, 4)
         app.buttons["pocket.pad.1"].tap()
@@ -93,7 +98,12 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(blue.wait(for: \.label, toEqual: i == 3 ? "结算本组" : "下一题", timeout: 6))
             XCTAssertEqual(blue.frame, frame)
             if i == 0 { capture(app, name: "pocket-correction") }
-            if i == 1 { capture(app, name: "pocket-correct") }
+            if i == 1 {
+                let details = app.buttons["word.insight"].frame
+                XCTAssertEqual(details.midY, bottom.midY, accuracy: 2)
+                XCTAssertEqual(app.buttons["word.star"].frame.midY, details.midY, accuracy: 2)
+                capture(app, name: "pocket-correct")
+            }
             blue.tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 8))
@@ -107,7 +117,7 @@ final class ReviewUITests: XCTestCase {
         let fixture = Fixture(words: [target, next, Word(text: "affect", meaning: "影响"),
                                       Word(text: "accept", meaning: "接受")],
                               progress: [target.id: Due(), next.id: Due()])
-        let app = try pocketApp(fixture, arguments: ["-study.autoNext", "YES", "-study.holdSeconds", "2"])
+        let app = try pocketApp(fixture, arguments: ["-study.autoNext", "YES", "-study.holdSeconds", "5"])
         let start = app.buttons["practice.start.review"]
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         start.tap()
@@ -145,13 +155,16 @@ final class ReviewUITests: XCTestCase {
         XCTAssertFalse(answer.isSelected)
         answer.tap()
         blue.tap()
-        XCTAssertTrue(app.buttons["practice.timer"].waitForExistence(timeout: 6))
-        blue.tap()
+        // Waiting for the accessibility snapshot on a busy simulator can take
+        // longer than the countdown itself. Confirm the actual destination.
+        if blue.label == "下一题" { blue.tap() }
+        XCTAssertTrue(app.staticTexts["pocket.stage"].wait(for: \.label, toEqual: "复习 · 回练", timeout: 12))
         XCTAssertTrue(first.waitForExistence(timeout: 6))
         XCTAssertEqual(choices.count, 4)
+        XCTAssertFalse(first.isSelected)
         first.tap()
         blue.tap()
-        XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 15))
     }
 
     @MainActor

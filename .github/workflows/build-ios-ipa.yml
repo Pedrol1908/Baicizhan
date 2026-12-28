@@ -167,7 +167,7 @@ jobs:
               if isinstance(item, dict):
                   file = item.get("exportedFileName")
                   if file:
-                      match = re.search(r"preview-(pocket-[a-z-]+)\.png", str(item))
+                      match = re.search(r"preview-(pocket-[a-z-]+)(?:[._]|$)", str(item))
                       if match:
                           shutil.copyfile(source / pathlib.Path(file).name, target / (match[1] + ".png"))
                   else:

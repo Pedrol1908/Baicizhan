@@ -623,18 +623,24 @@ struct PracticeView: View {
         let stamp = presentationID
         let values = PocketOption.make(prompt, word: word, pictures: state.showLearningPictures && !page.useTextChoices)
         let book = round.bookID == account.plan?.bookId ? account.plan?.book?.title : nil
-        return VStack(spacing: 0) {
-            pocketToolbar(round, prompt: prompt, word: word)
-                .frame(maxWidth: 480).padding(.horizontal, 16).padding(.top, 4)
-            PocketPractice(round: round, prompt: prompt, word: word, turn: turn, progress: progress,
+        return PocketPractice(round: round, prompt: prompt, word: word, turn: turn, progress: progress,
                            book: book, options: values, pair: currentPair, page: page, presentation: stamp,
                            hidden: hidden, timedReveal: delay == .timed ? visiblePromptID : nil,
                            masked: prompt.kind == .sentenceWord ? maskedSentence(word) : nil,
                            accent: accent, pictures: state.showLearningPictures, voice: state.hasPracticeVoice,
                            replay: state.allowsReplay, animated: !subdued, animateChoices: choiceMotion && !subdued,
-                           focused: focused, sizeScale: typeScale) { action in
-                pocketEvent(action, source: round, turn: turn, stamp: stamp, word: word)
-            }
+                           focused: focused, sizeScale: typeScale, back: {
+            startTiming(nil)
+            dismiss()
+        }, pause: {
+            pausedSession = true
+            page.countdown?.pause()
+            WordSpeech.shared.stop()
+            startTiming(nil)
+        }, event: { action in
+            pocketEvent(action, source: round, turn: turn, stamp: stamp, word: word)
+        }) {
+            pocketToolbar(round, prompt: prompt, word: word)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PocketPalette(dark: scheme == .dark).shell.ignoresSafeArea())
@@ -689,80 +695,55 @@ struct PracticeView: View {
     }
 
     private func pocketToolbar(_ source: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
-        HStack(spacing: 5) {
-            Button {
-                startTiming(nil)
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(.circle)
-            }
-            .accessibilityLabel("返回今天")
-            .glassEffect(.regular.interactive(), in: Circle())
-            ScrollView(.horizontal) {
-                HStack(spacing: 5) {
-                    if let feedback = source.feedback {
-                        if let clock = page.countdown, clock.prompt == prompt.id, autoNext, page.accepted == clock.prompt {
-                            TurnPauseButton(clock: clock) {
-                                guard page.countdown?.prompt == prompt.id else { return }
-                                if clock.paused { page.countdown?.resume() } else { page.countdown?.pause() }
-                            }
-                        }
-                        if feedback.correct, let row = store.training.insights.rounds[source.id]?.last, row.promptID == prompt.id {
-                            let guessed = row.guessed == true
-                            Button {
-                                guard PocketTurn(source) == PocketTurn(round) else { return }
-                                store.training.personal { $0.toggleGuess(round: source.id, prompt: prompt.id) }
-                            } label: {
-                                Image(systemName: guessed ? "questionmark.circle.fill" : "questionmark.circle")
-                                    .frame(width: 44, height: 44).contentShape(.circle)
-                            }.accessibilityLabel(guessed ? "已标记蒙对" : "蒙对了").accessibilityIdentifier("answer.guess")
-                        }
-                        Button {
-                            guard PocketTurn(source) == PocketTurn(round) else { return }
-                            page.countdown?.pause()
-                            more = true
-                        } label: {
-                            Image(systemName: "book").frame(width: 44, height: 44).contentShape(.circle)
-                        }.accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
-                        StarWord(word: word, journal: store.training, circular: true, lightweight: true)
-                    } else {
-                        practiceTool("提示", symbol: "lightbulb") {
-                            page.hintLevel = min(2, page.hintLevel + 1)
-                            savePresentation(for: prompt.id, elapsedMilliseconds: 0)
-                        }
-                        .accessibilityValue("\(page.hintLevel)/2").disabled(page.hintLevel >= 2)
-                        if prompt.pictures != nil && store.state.showLearningPictures {
-                            practiceTool(page.useTextChoices ? "显示图片选项" : "显示文字选项",
-                                         symbol: page.useTextChoices ? "photo" : "textformat") {
-                                page.useTextChoices.toggle()
-                                savePresentation(for: prompt.id, elapsedMilliseconds: 0)
-                            }
-                        }
+        HStack(spacing: 0) {
+            if let feedback = source.feedback {
+                if let clock = page.countdown, clock.prompt == prompt.id, autoNext, page.accepted == clock.prompt {
+                    TurnPauseButton(clock: clock, inline: true) {
+                        guard page.countdown?.prompt == prompt.id else { return }
+                        if clock.paused { page.countdown?.resume() } else { page.countdown?.pause() }
                     }
-                    if store.state.allowsReplay, let sentence = word.example,
-                       source.feedback != nil || prompt.kind == .sentence || prompt.kind == .sentencePicture {
-                        SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
-                            .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                }
+                if feedback.correct, let row = store.training.insights.rounds[source.id]?.last, row.promptID == prompt.id {
+                    let guessed = row.guessed == true
+                    Button {
+                        guard PocketTurn(source) == PocketTurn(round) else { return }
+                        store.training.personal { $0.toggleGuess(round: source.id, prompt: prompt.id) }
+                    } label: {
+                        Image(systemName: guessed ? "questionmark.circle.fill" : "questionmark.circle")
+                            .frame(width: 44, height: 44).contentShape(.circle)
+                    }.accessibilityLabel(guessed ? "已标记蒙对" : "蒙对了").accessibilityIdentifier("answer.guess")
+                }
+                Button {
+                    guard PocketTurn(source) == PocketTurn(round) else { return }
+                    page.countdown?.pause()
+                    more = true
+                } label: {
+                    Image(systemName: "book").frame(width: 44, height: 44).contentShape(.circle)
+                }.accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
+                StarWord(word: word, journal: store.training, inline: true)
+            } else {
+                practiceTool("提示", symbol: "lightbulb") {
+                    page.hintLevel = min(2, page.hintLevel + 1)
+                    savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                }
+                .accessibilityValue("\(page.hintLevel)/2").disabled(page.hintLevel >= 2)
+                if prompt.pictures != nil && store.state.showLearningPictures {
+                    practiceTool(page.useTextChoices ? "显示图片选项" : "显示文字选项",
+                                 symbol: page.useTextChoices ? "photo" : "textformat") {
+                        page.useTextChoices.toggle()
+                        savePresentation(for: prompt.id, elapsedMilliseconds: 0)
                     }
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .defaultScrollAnchor(.center, for: .alignment)
-            .scrollIndicators(.hidden)
-            Button {
-                pausedSession = true
-                page.countdown?.pause()
-                WordSpeech.shared.stop()
-                startTiming(nil)
-            } label: {
-                Image(systemName: "pause.fill").frame(width: 44, height: 44).contentShape(.circle)
-            }.accessibilityLabel("暂停与回顾").accessibilityIdentifier("session.pause")
-                .glassEffect(.regular.interactive(), in: Circle())
+            if store.state.allowsReplay, let sentence = word.example,
+               source.feedback != nil || prompt.kind == .sentence || prompt.kind == .sentencePicture {
+                SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            }
         }
         .buttonStyle(.plain)
-        .font(.system(size: 19, weight: .semibold))
-        .foregroundStyle(theme.ink)
-        .frame(height: 50)
+        .font(.system(size: 18, weight: .semibold))
+        .frame(height: 48)
     }
 
     private func header(_ round: StudyRound, progress: RoundProgress) -> some View {

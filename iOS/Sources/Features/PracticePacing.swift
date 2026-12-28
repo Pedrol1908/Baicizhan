@@ -45,6 +45,7 @@ struct TurnCountdown: Equatable {
 
 struct TurnPauseButton: View {
     let clock: TurnCountdown
+    var inline = false
     let toggle: () -> Void
     var body: some View {
         Button(action: toggle) {
@@ -57,7 +58,10 @@ struct TurnPauseButton: View {
                 }.frame(width: 48, height: 48).contentShape(.circle)
             }
         }
-        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+        .buttonStyle(.plain)
+        .background {
+            if !inline { Color.clear.glassEffect(.regular.interactive(), in: Circle()).allowsHitTesting(false) }
+        }
         .accessibilityLabel(clock.paused ? "继续自动切题" : "暂停自动切题")
         .accessibilityIdentifier("practice.timer")
     }

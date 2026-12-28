@@ -174,7 +174,7 @@ struct PocketWord: View {
                     }
                     if let ipa, !ipa.isEmpty {
                         let clean = ipa.trimmingCharacters(in: CharacterSet(charactersIn: "/[] "))
-                        Text(verbatim: "/\(clean)/").font(.system(size: max(13, h * 0.165), weight: .medium))
+                        Text(verbatim: "/\(clean)/").font(.system(size: min(22, max(13, h * 0.155)), weight: .medium))
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }

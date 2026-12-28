@@ -66,7 +66,7 @@ enum PocketEvent {
     case submit(String), speak(String?), peek(String)
 }
 
-struct PocketPractice: View {
+struct PocketPractice<Tools: View>: View {
     let round: StudyRound
     let prompt: StudyPrompt
     let word: VocabularyWord
@@ -88,7 +88,10 @@ struct PocketPractice: View {
     let animateChoices: Bool
     let focused: Bool
     let sizeScale: Double
+    let back: () -> Void
+    let pause: () -> Void
     let event: (PocketEvent) -> Void
+    @ViewBuilder let tools: () -> Tools
     @Environment(\.colorScheme) private var scheme
     @State private var pick: PocketPick?
     @State private var lastPress: TimeInterval = 0
@@ -140,8 +143,8 @@ struct PocketPractice: View {
             let viewport = PocketViewport(proxy.size)
             let w = viewport.width
             ZStack(alignment: .top) {
-                display(w)
-                    .frame(width: w * 0.84, height: w * 0.824)
+                display(w, height: viewport.screenHeight)
+                    .frame(width: w * 0.91, height: viewport.screenHeight)
                     .background(PocketBezel(width: w, palette: palette))
                     .padding(.top, viewport.top)
                 PocketDeck(width: w, selected: selected?.direction, canChoose: canChoose, canSpeak: replay,
@@ -158,9 +161,20 @@ struct PocketPractice: View {
         }
     }
 
-    private func display(_ width: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            status(width).frame(height: width * 0.092)
+    private func display(_ width: CGFloat, height: CGFloat) -> some View {
+        let answers = max(1, min(width * 0.55, (height - 100) * 0.51))
+        return VStack(spacing: 0) {
+            HStack(spacing: 1) {
+                Button(action: back) {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel("返回今天").accessibilityIdentifier("pocket.back")
+                status(width)
+                Button(action: pause) {
+                    Image(systemName: "pause.fill").frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel("暂停与回顾").accessibilityIdentifier("session.pause")
+            }
+            .font(.system(size: 18, weight: .bold)).buttonStyle(.plain)
+            .frame(height: 49)
             Rectangle().fill(palette.ink.opacity(0.4)).frame(height: 0.7)
             Group {
                 if let feedback = round.feedback {
@@ -176,15 +190,15 @@ struct PocketPractice: View {
                             }
                         })
                 } else {
-                    question(width)
+                    question(width, answers: answers)
                 }
             }
+            .padding(.horizontal, width * 0.034)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped().transition(.identity)
             Rectangle().fill(palette.ink.opacity(0.4)).frame(height: 0.7)
-            footer(width).frame(height: width * 0.083)
+            footer(width).frame(height: 51)
         }
-        .padding(.horizontal, width * 0.041)
         .foregroundStyle(palette.ink)
         .environment(\.layoutDirection, .leftToRight)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -233,18 +247,29 @@ struct PocketPractice: View {
     }
 
     private func footer(_ width: CGFloat) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: round.feedback == nil ? "plus" : (round.feedback?.correct == true ? "checkmark" : "arrow.uturn.backward"))
-            Text(instruction).accessibilityIdentifier("pocket.instruction")
-            Spacer(minLength: 3)
-            Image(systemName: "circle.inset.filled")
-            Text(confirmTitle)
+        HStack(spacing: 1) {
+            if round.feedback == nil {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus").accessibilityHidden(true)
+                    Text(instruction).accessibilityIdentifier("pocket.instruction")
+                }
+                .lineLimit(2).minimumScaleFactor(0.76)
+            }
+            Spacer(minLength: 0)
+            tools()
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(palette.ink).tint(palette.ink)
+            Spacer(minLength: 0)
+            HStack(spacing: 3) {
+                Image(systemName: "circle.inset.filled").accessibilityHidden(true)
+                Text(confirmTitle)
+            }.lineLimit(1).minimumScaleFactor(0.72)
         }
-        .font(.system(size: max(11, width * 0.03), weight: .bold))
-        .lineLimit(1).minimumScaleFactor(0.78)
+        .padding(.horizontal, width < 350 ? 6 : 12)
+        .font(.system(size: max(11.5, width * 0.033), weight: .bold))
     }
 
-    private func question(_ width: CGFloat) -> some View {
+    private func question(_ width: CGFloat, answers: CGFloat) -> some View {
         VStack(spacing: 0) {
             PocketCue(prompt: prompt, word: word, palette: palette, accent: accent, masked: masked,
                       pictures: pictures, voice: voice, replay: replay, hint: page.hintLevel,
@@ -260,7 +285,7 @@ struct PocketPractice: View {
                         .background(palette.ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("review.reveal")
-                .frame(height: width * 0.36)
+                .frame(height: answers)
                 .task(id: timedReveal) {
                     guard timedReveal == prompt.id else { return }
                     do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -271,8 +296,8 @@ struct PocketPractice: View {
                 PocketDiamond(options: options, selected: selected?.direction, palette: palette,
                               scale: sizeScale, animated: animateChoices, choose: choose, peek: { event(.peek($0)) })
                     .id(presentation)
-                    .frame(height: width * 0.35)
-                    .padding(.bottom, width * 0.025)
+                    .frame(height: answers)
+                    .padding(.bottom, width * 0.03)
             }
         }
         .contentShape(.rect)
@@ -340,7 +365,7 @@ private struct PocketDiamond: View {
         let active = selected == option.direction
         let shape = RoundedRectangle(cornerRadius: height * 0.21, style: .continuous)
         let label = Text(verbatim: option.title)
-            .font(.system(size: min(21, width * 0.149 * scale), weight: .semibold))
+            .font(.system(size: min(21, width * 0.141 * scale), weight: .semibold))
             .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.57)
         return Button { choose(option.direction) } label: {
             HStack(spacing: 4) {
