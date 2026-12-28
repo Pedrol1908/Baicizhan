@@ -6,6 +6,25 @@ final class PocketPracticeTests: XCTestCase {
     private let word = VocabularyWord(text: "adapt", meaning: "v. 适应；改编；调整；使适合",
                                       example: "We adapt to change.", topicID: 17)
 
+    func testSmallKeyHitRegionsDoNotCollideAcrossWidths() {
+        for width in stride(from: CGFloat(286), through: 470, by: 1) {
+            let deck = PocketDeckLayout(width: width)
+            let padRadius = max(22, deck.pad / 6)
+            var buttons: [(CGPoint, CGFloat)] = [(deck.speaker, 22), (deck.settings, 22), (deck.confirm, width * 0.215 / 2)]
+            for dir in PocketDirection.allCases {
+                buttons.append((dir.point(center: deck.center, x: deck.arm, y: deck.arm), padRadius))
+            }
+            for (i, button) in buttons.enumerated() {
+                let (p, r) = button
+                XCTAssertGreaterThanOrEqual(min(p.x, width - p.x), r)
+                XCTAssertGreaterThanOrEqual(min(p.y, 0.44 * width - p.y), r)
+                for (q, s) in buttons.dropFirst(i + 1) {
+                    XCTAssertGreaterThanOrEqual(hypot(p.x - q.x, p.y - q.y) + 0.001, r + s)
+                }
+            }
+        }
+    }
+
     func testDirectionMatchesTheDominantAxisAndIgnoresDrift() {
         XCTAssertNil(PocketDirection.swipe(CGSize(width: -9, height: 4)))
         for dir in PocketDirection.allCases {

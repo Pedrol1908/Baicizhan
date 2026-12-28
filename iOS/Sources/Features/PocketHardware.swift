@@ -137,8 +137,25 @@ private struct PocketCross: Shape {
     }
 }
 
+/// The physical cap can be tiny. Keep all four direction buttons and both
+/// utility buttons independently tappable on a 320-point display.
+struct PocketDeckLayout {
+    let width: CGFloat
+    var pad: CGFloat { width * 0.274 }
+    var arm: CGFloat { max(31.7, pad * 0.365) }
+    var keySpacing: CGFloat { max(22, width * 0.061) }
+    var center: CGPoint {
+        let leftKey = width / 2 - keySpacing
+        return CGPoint(x: min(width * 0.212, leftKey - arm - 34), y: width * 0.207)
+    }
+    var speaker: CGPoint { CGPoint(x: width / 2 - keySpacing, y: width * 0.32) }
+    var settings: CGPoint { CGPoint(x: width / 2 + keySpacing, y: width * 0.32) }
+    var confirm: CGPoint { CGPoint(x: width * 0.79, y: width * 0.179) }
+}
+
 private struct PocketPad: View {
-    let side: CGFloat
+    let layout: PocketDeckLayout
+    private var side: CGFloat { layout.pad }
     let selected: PocketDirection?
     let enabled: Bool
     let animated: Bool
@@ -173,7 +190,7 @@ private struct PocketPad: View {
                     }
                     .buttonStyle(.plain).keyboardShortcut(dir.shortcut, modifiers: [])
                     .accessibilityLabel(dir.label).accessibilityIdentifier("pocket.pad.\(dir.rawValue)")
-                    .position(dir.point(center: center, x: side * 0.365, y: side * 0.365))
+                    .position(dir.point(center: center, x: layout.arm, y: layout.arm))
                 }
             }
             .offset(y: touching && animated ? 2.7 : 0)
@@ -215,10 +232,10 @@ struct PocketDeck: View {
     var body: some View {
         let span = width * 0.215
         let small = max(22, width * 0.078)
-        let offset = max(22, width * 0.061)
+        let layout = PocketDeckLayout(width: width)
         ZStack {
-            PocketPad(side: width * 0.274, selected: selected, enabled: canChoose, animated: animated, choose: choose)
-                .position(x: width * 0.212, y: width * 0.207)
+            PocketPad(layout: layout, selected: selected, enabled: canChoose, animated: animated, choose: choose)
+                .position(layout.center)
             Button(action: confirm) {
                 Circle()
                     .fill(LinearGradient(colors: [Color(red: 0.19, green: 0.62, blue: 1),
@@ -239,14 +256,14 @@ struct PocketDeck: View {
                     .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
             }
             .accessibilityLabel(confirmTitle).accessibilityIdentifier("pocket.confirm")
-            .position(x: width * 0.79, y: width * 0.179)
+            .position(layout.confirm)
             smallKey("speaker.wave.2.fill", diameter: small, action: speak)
                 .accessibilityLabel(speechTitle).accessibilityIdentifier("pocket.speak")
                 .opacity(canSpeak ? 1 : 0.51).disabled(!canSpeak)
-                .position(x: width / 2 - offset, y: width * 0.32)
+                .position(layout.speaker)
             smallKey("gearshape", diameter: small, action: settings)
                 .accessibilityLabel("学习设置").accessibilityIdentifier("practice.settings")
-                .position(x: width / 2 + offset, y: width * 0.32)
+                .position(layout.settings)
         }
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: width, height: width * 0.44)
@@ -260,7 +277,7 @@ struct PocketDeck: View {
                 .overlay(Image(systemName: icon).font(.system(size: diameter * 0.46, weight: .semibold))
                     .foregroundStyle(Color(red: 0.34, green: 0.38, blue: 0.43)))
                 .frame(width: diameter, height: diameter)
-                .frame(width: 44, height: 44).contentShape(.rect)
+                .frame(width: 44, height: 44).contentShape(.circle)
         }.buttonStyle(PocketPress(animated: animated))
     }
 }

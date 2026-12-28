@@ -701,52 +701,57 @@ struct PracticeView: View {
             }
             .accessibilityLabel("返回今天")
             .glassEffect(.regular.interactive(), in: Circle())
-            Spacer(minLength: 0)
-            if let feedback = source.feedback {
-                if let clock = page.countdown, clock.prompt == prompt.id, autoNext, page.accepted == clock.prompt {
-                    TurnPauseButton(clock: clock) {
-                        guard page.countdown?.prompt == prompt.id else { return }
-                        if clock.paused { page.countdown?.resume() } else { page.countdown?.pause() }
+            ScrollView(.horizontal) {
+                HStack(spacing: 5) {
+                    if let feedback = source.feedback {
+                        if let clock = page.countdown, clock.prompt == prompt.id, autoNext, page.accepted == clock.prompt {
+                            TurnPauseButton(clock: clock) {
+                                guard page.countdown?.prompt == prompt.id else { return }
+                                if clock.paused { page.countdown?.resume() } else { page.countdown?.pause() }
+                            }
+                        }
+                        if feedback.correct, let row = store.training.insights.rounds[source.id]?.last, row.promptID == prompt.id {
+                            let guessed = row.guessed == true
+                            Button {
+                                guard PocketTurn(source) == PocketTurn(round) else { return }
+                                store.training.personal { $0.toggleGuess(round: source.id, prompt: prompt.id) }
+                            } label: {
+                                Image(systemName: guessed ? "questionmark.circle.fill" : "questionmark.circle")
+                                    .frame(width: 44, height: 44).contentShape(.circle)
+                            }.accessibilityLabel(guessed ? "已标记蒙对" : "蒙对了").accessibilityIdentifier("answer.guess")
+                        }
+                        Button {
+                            guard PocketTurn(source) == PocketTurn(round) else { return }
+                            page.countdown?.pause()
+                            more = true
+                        } label: {
+                            Image(systemName: "book").frame(width: 44, height: 44).contentShape(.circle)
+                        }.accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
+                        StarWord(word: word, journal: store.training, circular: true, lightweight: true)
+                    } else {
+                        practiceTool("提示", symbol: "lightbulb") {
+                            page.hintLevel = min(2, page.hintLevel + 1)
+                            savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                        }
+                        .accessibilityValue("\(page.hintLevel)/2").disabled(page.hintLevel >= 2)
+                        if prompt.pictures != nil && store.state.showLearningPictures {
+                            practiceTool(page.useTextChoices ? "显示图片选项" : "显示文字选项",
+                                         symbol: page.useTextChoices ? "photo" : "textformat") {
+                                page.useTextChoices.toggle()
+                                savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                            }
+                        }
                     }
-                }
-                if feedback.correct, let row = store.training.insights.rounds[source.id]?.last, row.promptID == prompt.id {
-                    let guessed = row.guessed == true
-                    Button {
-                        guard PocketTurn(source) == PocketTurn(round) else { return }
-                        store.training.personal { $0.toggleGuess(round: source.id, prompt: prompt.id) }
-                    } label: {
-                        Image(systemName: guessed ? "questionmark.circle.fill" : "questionmark.circle")
-                            .frame(width: 44, height: 44).contentShape(.circle)
-                    }.accessibilityLabel(guessed ? "已标记蒙对" : "蒙对了").accessibilityIdentifier("answer.guess")
-                }
-                Button {
-                    guard PocketTurn(source) == PocketTurn(round) else { return }
-                    page.countdown?.pause()
-                    more = true
-                } label: {
-                    Image(systemName: "book").frame(width: 44, height: 44).contentShape(.circle)
-                }.accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
-                StarWord(word: word, journal: store.training, circular: true, lightweight: true)
-            } else {
-                practiceTool("提示", symbol: "lightbulb") {
-                    page.hintLevel = min(2, page.hintLevel + 1)
-                    savePresentation(for: prompt.id, elapsedMilliseconds: 0)
-                }
-                .accessibilityValue("\(page.hintLevel)/2").disabled(page.hintLevel >= 2)
-                if prompt.pictures != nil && store.state.showLearningPictures {
-                    practiceTool(page.useTextChoices ? "显示图片选项" : "显示文字选项",
-                                 symbol: page.useTextChoices ? "photo" : "textformat") {
-                        page.useTextChoices.toggle()
-                        savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                    if store.state.allowsReplay, let sentence = word.example,
+                       source.feedback != nil || prompt.kind == .sentence || prompt.kind == .sentencePicture {
+                        SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                            .labelStyle(.iconOnly).frame(width: 44, height: 44)
                     }
                 }
             }
-            if store.state.allowsReplay, let sentence = word.example,
-               source.feedback != nil || prompt.kind == .sentence || prompt.kind == .sentencePicture {
-                SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
-                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
-            }
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollIndicators(.hidden)
             Button {
                 pausedSession = true
                 page.countdown?.pause()
