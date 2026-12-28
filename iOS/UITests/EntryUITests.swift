@@ -70,8 +70,14 @@ final class EntryUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
         let reminder = app.buttons["settings.reminder"]
+        // Form creates rows lazily. The appearance section can put the
+        // reminder outside the initial accessibility tree on short screens.
+        for _ in 0..<3 {
+            if reminder.exists && reminder.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
-        if !reminder.isHittable { app.swipeUp() }
+        XCTAssertTrue(reminder.isHittable)
         reminder.tap()
         let enable = app.buttons["reminder.save"]
         XCTAssertTrue(enable.waitForExistence(timeout: 8))
