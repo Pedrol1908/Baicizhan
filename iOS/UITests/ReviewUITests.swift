@@ -64,6 +64,7 @@ final class ReviewUITests: XCTestCase {
         let top = app.buttons["pocket.back"].frame
         let bottom = app.buttons["提示"].frame
         XCTAssertEqual(top.midY, app.buttons["session.pause"].frame.midY, accuracy: 1)
+        XCTAssertEqual(bottom.midX, app.frame.midX, accuracy: 1)
         XCTAssertGreaterThan(bottom.minY, top.maxY)
         XCTAssertLessThan(bottom.maxY, frame.minY)
         blue.tap()
@@ -90,6 +91,7 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 8))
             if i == 2 {
                 XCTAssertTrue(app.staticTexts["pocket.sentence"].exists)
+                XCTAssertEqual(app.buttons["提示"].frame.midX, app.frame.midX, accuracy: 1)
                 capture(app, name: "pocket-sentence")
             }
             if i == 3 {

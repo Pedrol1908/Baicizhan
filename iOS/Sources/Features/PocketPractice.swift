@@ -247,14 +247,18 @@ struct PocketPractice<Tools: View>: View {
     }
 
     private func footer(_ width: CGFloat) -> some View {
-        HStack(spacing: 1) {
+        let margin: CGFloat = width < 350 ? 6 : 12
+        // The first live tool is always the 44-point hint. Anchor its
+        // centre to the LCD midpoint, regardless of text or replay controls.
+        let titleWidth = width * 0.91 / 2 - margin - 22
+        return HStack(spacing: 0) {
             if round.feedback == nil {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").accessibilityHidden(true)
                     Text(instruction).accessibilityIdentifier("pocket.instruction")
                 }
                 .lineLimit(2).minimumScaleFactor(0.76)
-                Spacer(minLength: 0)
+                .frame(width: max(0, titleWidth), alignment: .leading)
             }
             tools()
                 .fixedSize(horizontal: true, vertical: false)
@@ -265,7 +269,7 @@ struct PocketPractice<Tools: View>: View {
                 Text(confirmTitle)
             }.lineLimit(1).minimumScaleFactor(0.72)
         }
-        .padding(.horizontal, width < 350 ? 6 : 12)
+        .padding(.horizontal, margin)
         .font(.system(size: max(11.5, width * 0.033), weight: .bold))
     }
 
