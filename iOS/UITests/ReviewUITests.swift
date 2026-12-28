@@ -77,6 +77,9 @@ final class ReviewUITests: XCTestCase {
         blue.tap()
         XCTAssertTrue(blue.wait(for: \.label, toEqual: "重新作答", timeout: 6))
         XCTAssertTrue(app.staticTexts["memory.tip"].waitForExistence(timeout: 6))
+        let details = app.buttons["word.insight"].frame
+        XCTAssertLessThanOrEqual(abs(details.minX - top.minX), 14)
+        XCTAssertLessThanOrEqual(details.maxX, app.buttons["word.star"].frame.minX + 1)
         capture(app, name: "pocket-learning-miss")
         blue.tap()
         XCTAssertTrue(choice(target.text).waitForExistence(timeout: 6))

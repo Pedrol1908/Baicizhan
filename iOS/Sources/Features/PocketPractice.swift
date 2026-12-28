@@ -254,8 +254,8 @@ struct PocketPractice<Tools: View>: View {
                     Text(instruction).accessibilityIdentifier("pocket.instruction")
                 }
                 .lineLimit(2).minimumScaleFactor(0.76)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             tools()
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.ink).tint(palette.ink)

@@ -722,7 +722,7 @@ struct PracticeView: View {
                 }.accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
                 StarWord(word: word, journal: store.training, inline: true)
             } else {
-                practiceTool("提示", symbol: "lightbulb") {
+                practiceTool("提示", symbol: "sparkles") {
                     page.hintLevel = min(2, page.hintLevel + 1)
                     savePresentation(for: prompt.id, elapsedMilliseconds: 0)
                 }
