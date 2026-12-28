@@ -30,6 +30,156 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    private func pocketApp(_ fixture: Fixture, arguments: [String] = [], compact: Bool = false) throws -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                                "-study.pocket", "YES", "-study.recallDelay", "off",
+                                "-study.adaptiveTurns", "NO", "-study.waitSpeech", "NO"] + arguments
+        app.launchEnvironment["VOCABULARY_UI_TEST_PROGRESS"] = String(decoding: try JSONEncoder().encode(fixture), as: UTF8.self)
+        if compact { app.launchEnvironment["PRACTICE_LAYOUT"] = "compact" }
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    func testPocketLearningMistakeCorrectionThreeCuesAndSettlement() throws {
+        continueAfterFailure = false
+        let target = Word(text: "adapt", meaning: "适应", example: "It takes time to adapt to change.",
+                          phoneticUS: "əˈdæpt", exampleTranslation: "适应变化需要时间。")
+        let others = [Word(text: "adopt", meaning: "采用"), Word(text: "accept", meaning: "接受"),
+                      Word(text: "affect", meaning: "影响")]
+        let fixture = Fixture(words: [target] + others, progress: Dictionary(uniqueKeysWithValues: others.map { ($0.id, Due()) }))
+        let app = try pocketApp(fixture, arguments: ["-study.autoNext", "NO"])
+        let start = app.buttons["practice.start.learning"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "pocket.choice")
+        let blue = app.buttons["pocket.confirm"]
+        func choice(_ label: String) -> XCUIElement {
+            choices.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        XCTAssertTrue(blue.waitForExistence(timeout: 8))
+        XCTAssertEqual(choices.count, 4)
+        let frame = blue.frame
+        blue.tap()
+        XCTAssertEqual(choices.count, 4)
+        app.buttons["pocket.pad.1"].tap()
+        XCTAssertEqual(choices.count, 4)
+        let wrong = choices.matching(NSPredicate(format: "label != %@", target.text)).firstMatch
+        wrong.tap()
+        XCTAssertTrue(wrong.isSelected)
+        capture(app, name: "pocket-learning")
+        blue.tap()
+        XCTAssertTrue(blue.wait(for: \.label, toEqual: "重新作答", timeout: 6))
+        XCTAssertTrue(app.staticTexts["memory.tip"].waitForExistence(timeout: 6))
+        capture(app, name: "pocket-learning-miss")
+        blue.tap()
+        XCTAssertTrue(choice(target.text).waitForExistence(timeout: 6))
+        XCTAssertEqual(choices.count, 4)
+        XCTAssertEqual(blue.frame, frame)
+        for (i, label) in [target.text, target.text, target.meaning, target.text].enumerated() {
+            let button = choice(label)
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            if i == 2 {
+                XCTAssertTrue(app.staticTexts["pocket.sentence"].exists)
+                capture(app, name: "pocket-sentence")
+            }
+            if i == 3 {
+                XCTAssertTrue(app.buttons["pocket.audio"].exists)
+                capture(app, name: "pocket-audio")
+            }
+            button.tap()
+            blue.tap()
+            XCTAssertTrue(blue.wait(for: \.label, toEqual: i == 3 ? "结算本组" : "下一题", timeout: 6))
+            XCTAssertEqual(blue.frame, frame)
+            if i == 0 { capture(app, name: "pocket-correction") }
+            if i == 1 { capture(app, name: "pocket-correct") }
+            blue.tap()
+        }
+        XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testPocketReviewSettingsRetryAndTimerDoNotStealTheNextPress() throws {
+        continueAfterFailure = false
+        let target = Word(text: "adapt", meaning: "适应", example: "We adapt to change.", phoneticUS: "əˈdæpt")
+        let next = Word(text: "adopt", meaning: "采用", phoneticUS: "əˈdɑːpt")
+        let fixture = Fixture(words: [target, next, Word(text: "affect", meaning: "影响"),
+                                      Word(text: "accept", meaning: "接受")],
+                              progress: [target.id: Due(), next.id: Due()])
+        let app = try pocketApp(fixture, arguments: ["-study.autoNext", "YES", "-study.holdSeconds", "2"])
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "pocket.choice")
+        let blue = app.buttons["pocket.confirm"]
+        func choice(_ label: String) -> XCUIElement {
+            choices.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        let first = choice(target.meaning)
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        first.tap()
+        XCTAssertTrue(first.isSelected)
+        capture(app, name: "pocket-review")
+        app.buttons["practice.settings"].tap()
+        let done = app.buttons["practice.settings.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        done.tap()
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(first.isSelected)
+        let wrong = choices.matching(NSPredicate(format: "label != %@", target.meaning)).firstMatch
+        wrong.tap()
+        blue.tap()
+        XCTAssertTrue(blue.wait(for: \.label, toEqual: "重新作答", timeout: 6))
+        XCTAssertFalse(app.buttons["practice.timer"].exists)
+        capture(app, name: "pocket-review-miss")
+        blue.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertFalse(first.isSelected)
+        first.tap()
+        blue.tap()
+        XCTAssertTrue(app.buttons["practice.timer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["pocket.stage"].wait(for: \.label, toEqual: "复习 · 第 1/2 轮", timeout: 10))
+        let answer = choice(next.meaning)
+        XCTAssertTrue(answer.waitForExistence(timeout: 6))
+        XCTAssertFalse(answer.isSelected)
+        answer.tap()
+        blue.tap()
+        XCTAssertTrue(app.buttons["practice.timer"].waitForExistence(timeout: 6))
+        blue.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertEqual(choices.count, 4)
+        first.tap()
+        blue.tap()
+        XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 12))
+    }
+
+    @MainActor
+    func testPocketCompactDarkReviewAndInstantAdvance() throws {
+        continueAfterFailure = false
+        let a = Word(text: "adapt", meaning: "适应", phoneticUS: "əˈdæpt")
+        let b = Word(text: "adopt", meaning: "采用")
+        let fixture = Fixture(words: [a, b, Word(text: "affect", meaning: "影响"), Word(text: "accept", meaning: "接受")],
+                              progress: [a.id: Due(), b.id: Due()])
+        let app = try pocketApp(fixture, arguments: ["-study.autoNext", "YES", "-study.holdSeconds", "0", "-previewDark"], compact: true)
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "pocket.choice")
+        let blue = app.buttons["pocket.confirm"]
+        for name in [a.meaning, b.meaning] {
+            let button = choices.matching(NSPredicate(format: "label == %@", name)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            XCTAssertFalse(button.isSelected)
+            XCTAssertTrue(blue.isHittable)
+            button.tap()
+            if name == a.meaning { capture(app, name: "pocket-compact-dark") }
+            blue.tap()
+        }
+        XCTAssertTrue(app.textFields["输入英文单词"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testHundredVisibleAutoTurnsStayInteractive() throws {
         continueAfterFailure = false
         var cards = [Word]()

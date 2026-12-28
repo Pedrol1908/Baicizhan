@@ -14,6 +14,7 @@ struct PracticePresentation {
     var mistakeEntranceID: UUID?
     var arrival: QuestionTurn?
     var turnStarted: TimeInterval?
+    var pocketSuccess: String?
 
     init(restoring round: StudyRound? = nil) {
         guard let round, let prompt = round.current else { return }

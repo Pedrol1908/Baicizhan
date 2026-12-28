@@ -1,0 +1,373 @@
+import SwiftUI
+
+enum PocketMode {
+    static let preference = "study.pocket"
+    static let sound = "study.pocket.sound"
+    static func supported(_ prompt: StudyPrompt, size: DynamicTypeSize) -> Bool {
+        let count = prompt.pictures?.count ?? prompt.choices.count
+        return prompt.kind != .spelling && (1...4).contains(count) && !size.isAccessibilitySize
+    }
+}
+
+struct PocketOption: Identifiable {
+    let direction: PocketDirection
+    let value: String
+    let title: String
+    let image: URL?
+    let fullText: String
+    var id: PocketDirection { direction }
+
+    /// Binding is by raw value, never by a shortened label, URL or screen offset.
+    static func make(_ prompt: StudyPrompt, word: VocabularyWord, pictures: Bool) -> [Self] {
+        if let items = prompt.pictures {
+            return zip(PocketDirection.allCases, items).map { direction, picture in
+                Self(direction: direction, value: String(picture.id),
+                     title: StudyMeaning.tile(StudyMeaning.compact(picture.meaning)),
+                     image: pictures ? picture.url : nil, fullText: picture.meaning)
+            }
+        }
+        let values = PreparedChoices.make(prompt, word: word)
+        return zip(PocketDirection.allCases, values.choices).map { direction, value in
+            Self(direction: direction, value: value, title: values.labels[value] ?? value,
+                 image: nil, fullText: value)
+        }
+    }
+}
+
+/// A press belongs to the exact question and attempt, even after the same ID
+/// reappears for an immediate correction. Settings may recreate the controls.
+struct PocketTurn: Hashable {
+    let round: UUID
+    let prompt: UUID
+    let attempts: Int
+    let feedback: Bool?
+    init?(_ source: StudyRound?) {
+        guard let source, let question = source.current else { return nil }
+        round = source.id
+        prompt = question.id
+        attempts = source.attempts
+        feedback = source.feedback?.correct
+    }
+}
+
+struct PocketPick {
+    let turn: PocketTurn
+    let direction: PocketDirection
+    let value: String
+
+    func option(in current: PocketTurn, options: [PocketOption]) -> PocketOption? {
+        guard current == turn, current.feedback == nil else { return nil }
+        return options.first { $0.direction == direction && $0.value == value }
+    }
+}
+
+enum PocketEvent {
+    case select, reveal, settings, next, swipe
+    case submit(String), speak(String?), peek(String)
+}
+
+struct PocketPractice: View {
+    let round: StudyRound
+    let prompt: StudyPrompt
+    let word: VocabularyWord
+    let turn: PocketTurn
+    let progress: RoundProgress
+    let book: String?
+    let options: [PocketOption]
+    let pair: Confusion?
+    let page: PracticePresentation
+    let presentation: UUID
+    let hidden: Bool
+    let timedReveal: UUID?
+    let masked: String?
+    let accent: PracticeAccent
+    let pictures: Bool
+    let voice: Bool
+    let replay: Bool
+    let animated: Bool
+    let animateChoices: Bool
+    let focused: Bool
+    let sizeScale: Double
+    let event: (PocketEvent) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var pick: PocketPick?
+    @State private var lastPress: TimeInterval = 0
+    @State private var notice: PocketTurn?
+
+    private var palette: PocketPalette { PocketPalette(dark: scheme == .dark) }
+    private var selected: PocketOption? { hidden ? nil : pick?.option(in: turn, options: options) }
+    private var canChoose: Bool { round.feedback == nil && !hidden }
+    private var audition: Bool {
+        round.feedback == nil && (prompt.kind == .pictureWord || prompt.kind == .sentenceWord ||
+                                  (prompt.kind == .audioWord && !voice))
+    }
+    private var confirmTitle: String {
+        if let feedback = round.feedback {
+            if !feedback.correct { return "重新作答" }
+            return round.position + 1 == round.prompts.count ? "结算本组" : "下一题"
+        }
+        return hidden ? "显示选项" : "确认"
+    }
+
+    private func choose(_ direction: PocketDirection) {
+        guard canChoose, let option = options.first(where: { $0.direction == direction }) else { return }
+        notice = nil
+        if selected?.direction != direction {
+            pick = PocketPick(turn: turn, direction: direction, value: option.value)
+            event(.select)
+        }
+    }
+
+    private func confirm() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if round.feedback != nil {
+            // A quick double press must not dismiss an explanation or settle a group.
+            guard now - lastPress > 0.26 else { return }
+            event(.next)
+        } else if hidden {
+            event(.reveal)
+        } else if let selected {
+            lastPress = now
+            event(.submit(selected.value))
+        } else {
+            notice = turn
+            UIAccessibility.post(notification: .announcement, argument: "请先选择一个方向")
+        }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = max(1, min(470, min(proxy.size.width - 22, (proxy.size.height - 20) / 1.38)))
+            ZStack(alignment: .top) {
+                PocketShell(width: w, palette: palette)
+                display(w)
+                    .frame(width: w * 0.84, height: w * 0.824)
+                    .background(PocketBezel(width: w, palette: palette))
+                    .padding(.top, w * 0.08)
+                PocketDeck(width: w, selected: selected?.direction, canChoose: canChoose, canSpeak: replay,
+                           animated: animated, confirmTitle: confirmTitle,
+                           speechTitle: audition ? "试听所选单词" : "单词发音",
+                           choose: choose, confirm: confirm, speak: {
+                               if audition && selected == nil { notice = turn; return }
+                               event(.speak(audition ? selected?.value : nil))
+                           }, settings: { event(.settings) })
+                    .id(presentation)
+                    .padding(.top, w * 0.924)
+            }
+            .frame(width: w, height: w * 1.38)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func display(_ width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            status(width).frame(height: width * 0.092)
+            Rectangle().fill(palette.ink.opacity(0.4)).frame(height: 0.7)
+            Group {
+                if let feedback = round.feedback {
+                    PocketVerdict(word: word, prompt: prompt, feedback: feedback, title: round.correctFeedbackTitle,
+                                  correction: round.needsCorrection == true, choice: round.mistakenChoice,
+                                  pair: pair, palette: palette, accent: accent, replay: replay,
+                                  animate: animated && (page.accepted != nil || page.mistakeEntranceID != nil))
+                        .id(turn)
+                        .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { g in
+                            if feedback.correct, round.position + 1 < round.prompts.count,
+                               g.translation.width < -56, abs(g.translation.height) < abs(g.translation.width) * 0.6 {
+                                event(.swipe)
+                            }
+                        })
+                } else {
+                    question(width)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped().transition(.identity)
+            Rectangle().fill(palette.ink.opacity(0.4)).frame(height: 0.7)
+            footer(width).frame(height: width * 0.083)
+        }
+        .padding(.horizontal, width * 0.041)
+        .foregroundStyle(palette.ink)
+        .environment(\.layoutDirection, .leftToRight)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func status(_ width: CGFloat) -> some View {
+        let label = [book, round.mode.title, progress.title].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 5) {
+            if let success = page.pocketSuccess, let start = page.turnStarted, round.feedback == nil {
+                PocketInstantResult(text: success, start: start, palette: palette).id(prompt.id)
+            } else {
+                Image(systemName: "book").accessibilityHidden(true)
+            }
+            Text(label).truncationMode(.head).accessibilityIdentifier("pocket.stage")
+            Spacer(minLength: 2)
+            HStack(spacing: 2) {
+                ForEach(progress.stages) { part in
+                    Capsule().fill(palette.ink.opacity(0.16))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(palette.ink)
+                                .frame(width: 15 * CGFloat(part.done) / CGFloat(max(part.total, 1)))
+                        }
+                        .frame(width: 15, height: 5)
+                }
+            }.accessibilityHidden(true)
+            Text(String(format: "%02d / %02d", progress.completed, progress.total))
+                .monospacedDigit().layoutPriority(1).accessibilityIdentifier("pocket.progress")
+                .accessibilityLabel("已完成 \(progress.completed) / \(progress.total)")
+        }
+        .font(.system(size: max(11.5, width * 0.031), weight: .bold, design: .rounded))
+        .lineLimit(1).minimumScaleFactor(0.78)
+    }
+
+    private var instruction: String {
+        if let feedback = round.feedback {
+            if !feedback.correct { return "对比后重答" }
+            if round.needsCorrection == true || feedback.usedHint == true { return "稍后独立回练" }
+            return "已答对"
+        }
+        if hidden { return "先回忆，再选择" }
+        if notice == turn && selected == nil { return "请先选择方向" }
+        if round.needsCorrection == true { return "重新选择" }
+        if prompt.pictures != nil { return pictures && !page.useTextChoices ? "选择图片" : "选择释义" }
+        if prompt.kind == .meaning { return "选择释义" }
+        return prompt.instruction(for: word, picturesOn: pictures, voiceOn: voice)
+    }
+
+    private func footer(_ width: CGFloat) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: round.feedback == nil ? "plus" : (round.feedback?.correct == true ? "checkmark" : "arrow.uturn.backward"))
+            Text(instruction).accessibilityIdentifier("pocket.instruction")
+            Spacer(minLength: 3)
+            Image(systemName: "circle.inset.filled")
+            Text(confirmTitle)
+        }
+        .font(.system(size: max(11, width * 0.03), weight: .bold))
+        .lineLimit(1).minimumScaleFactor(0.78)
+    }
+
+    private func question(_ width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            PocketCue(prompt: prompt, word: word, palette: palette, accent: accent, masked: masked,
+                      pictures: pictures, voice: voice, replay: replay, hint: page.hintLevel,
+                      scene: !focused, speak: { event(.speak(nil)) })
+                .modifier(QuestionArrival(prompt: prompt.id, turn: animated ? page.arrival : nil,
+                                          started: page.turnStarted))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            if hidden {
+                Button { event(.reveal) } label: {
+                    Label("显示选项", systemImage: "eye")
+                        .font(.headline).padding(12)
+                        .background(palette.ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("review.reveal")
+                .frame(height: width * 0.36)
+                .task(id: timedReveal) {
+                    guard timedReveal == prompt.id else { return }
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    event(.reveal)
+                }
+            } else {
+                PocketDiamond(options: options, selected: selected?.direction, palette: palette,
+                              scale: sizeScale, animated: animateChoices, choose: choose, peek: { event(.peek($0)) })
+                    .id(presentation)
+                    .frame(height: width * 0.35)
+                    .padding(.bottom, width * 0.025)
+            }
+        }
+        .contentShape(.rect)
+        .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { g in
+            if let dir = PocketDirection.swipe(g.translation) { choose(dir) }
+        })
+    }
+}
+
+// Zero-delay turns never mount an intermediate explanation or lock input.
+private struct PocketInstantResult: View {
+    let text: String
+    let start: TimeInterval
+    let palette: PocketPalette
+    @State private var finished = false
+    var body: some View {
+        Group {
+            if finished {
+                Image(systemName: "book").accessibilityHidden(true)
+            } else {
+                Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(palette.green)
+            }
+        }
+        .task {
+            let remaining = 0.46 - (ProcessInfo.processInfo.systemUptime - start)
+            if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+            finished = true
+        }
+    }
+}
+
+private struct PocketDiamond: View {
+    let options: [PocketOption]
+    let selected: PocketDirection?
+    let palette: PocketPalette
+    let scale: Double
+    let animated: Bool
+    let choose: (PocketDirection) -> Void
+    let peek: (String) -> Void
+
+    var body: some View {
+        GeometryReader { box in
+            let w = box.size.width, h = box.size.height
+            let center = CGPoint(x: w / 2, y: h / 2)
+            ZStack {
+                Image(systemName: "plus").font(.system(size: w * 0.105, weight: .black))
+                    .foregroundStyle(palette.ink.opacity(0.17))
+                    .overlay {
+                        if let selected {
+                            Image(systemName: selected.symbol)
+                                .font(.system(size: w * 0.046, weight: .heavy))
+                                .foregroundStyle(palette.ink)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                ForEach(options) { option in
+                    tile(option, width: w * 0.406, height: h * 0.30)
+                        .position(option.direction.point(center: center, x: w * 0.297, y: h * 0.35))
+                }
+            }
+        }
+    }
+
+    private func tile(_ option: PocketOption, width: CGFloat, height: CGFloat) -> some View {
+        let active = selected == option.direction
+        let shape = RoundedRectangle(cornerRadius: height * 0.21, style: .continuous)
+        let label = Text(verbatim: option.title)
+            .font(.system(size: min(21, width * 0.149 * scale), weight: .semibold))
+            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.57)
+        return Button { choose(option.direction) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: option.direction.symbol)
+                    .font(.system(size: width * 0.105, weight: .heavy)).opacity(active ? 1 : 0.72)
+                if let url = option.image {
+                    LearningImage(url: url) { phase in
+                        if let image = phase.image { image.resizable().scaledToFit() }
+                        else { label }
+                    }.id(url)
+                } else { label }
+            }
+            .padding(.horizontal, 4).padding(.vertical, 1)
+            .frame(width: width, height: height)
+            .foregroundStyle(active ? palette.lcd : palette.ink)
+            .background(shape.fill(active ? palette.ink : palette.lcd.opacity(0.8)))
+            .overlay(shape.strokeBorder(palette.ink.opacity(active ? 1 : 0.48), lineWidth: 1))
+            .background(shape.fill(palette.ink.opacity(0.24)).offset(y: 1.5))
+            .contentShape(.rect)
+            .animation(animated ? .easeOut(duration: 0.075) : nil, value: active)
+        }
+        .buttonStyle(.plain)
+        .modifier(HoldAction(title: "展开选项", active: true) { peek(option.fullText) })
+        .accessibilityLabel(option.title)
+        .accessibilityValue(active ? "已选中" : option.direction.label)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("pocket.choice")
+    }
+}

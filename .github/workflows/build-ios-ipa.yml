@@ -129,6 +129,60 @@ jobs:
             iOS/unit-launch-failure.log
           retention-days: 14
 
+      - name: Capture handheld practice on the simulator
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          set -eo pipefail
+          xcrun simctl io "$UDID" recordVideo --codec=h264 pocket.mp4 > pocket-recorder.log 2>&1 &
+          PID=$!
+          trap 'kill -INT "$PID" 2>/dev/null || true; wait "$PID" || true' EXIT
+          xcodebuild test-without-building \
+            -project VocabularyPractice.xcodeproj -scheme VocabularyPractice \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -derivedDataPath build-test -resultBundlePath Pocket.xcresult \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketLearningMistakeCorrectionThreeCuesAndSettlement \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketReviewSettingsRetryAndTimerDoNotStealTheNextPress \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketCompactDarkReviewAndInstantAdvance \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee pocket-tests.log | awk '/Test Case |error:|Executed |TEST.*(SUCCEEDED|FAILED)/ { print; fflush() }'
+
+      - name: Export handheld previews
+        if: always() && hashFiles('iOS/Pocket.xcresult/Info.plist') != ''
+        run: |
+          xcrun xcresulttool get test-results summary --path Pocket.xcresult > pocket-summary.json
+          xcrun xcresulttool export attachments --path Pocket.xcresult --output-path pocket-attachments
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+          source = pathlib.Path("pocket-attachments")
+          target = pathlib.Path("pocket-previews")
+          target.mkdir(exist_ok=True)
+          def extract(item):
+              if isinstance(item, list):
+                  for child in item:
+                      extract(child)
+              if isinstance(item, dict):
+                  file = item.get("exportedFileName")
+                  if file:
+                      match = re.search(r"preview-(pocket-[a-z-]+)\.png", str(item))
+                      if match:
+                          shutil.copyfile(source / pathlib.Path(file).name, target / (match[1] + ".png"))
+                  else:
+                      for child in item.values():
+                          extract(child)
+          extract(json.loads((source / "manifest.json").read_text()))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('iOS/pocket-tests.log') != ''
+        with:
+          name: VocabularyPractice-pocket-motion
+          path: |
+            iOS/pocket.mp4
+            iOS/pocket-tests.log
+            iOS/pocket-summary.json
+            iOS/pocket-previews/*.png
+          retention-days: 14
+
       - name: Record feedback on the test simulator
         timeout-minutes: 13
         continue-on-error: true
@@ -198,7 +252,7 @@ jobs:
                   filename = obj.get("exportedFileName")
                   if filename:
                       for value in obj.values():
-                          match = re.search(r"preview-(home-cover|failed-dock|hundred-turns|session-history|cet-sprint|daily-translation|writing-alternatives|local-listening|guided-hints|expanded-drawer|expanded-compact|expanded-large|paused-countdown|home-editor|quality-report|word-family|phrase-quiz|sound-quiz|stable-miss-learning|stable-miss-review|stable-retry-learning|stable-retry-review|layout-compact|layout-large|mistake-compact|mistake-large|paired-context|backup|ability-detail|comparison-details|full-gloss|today-summary|data-center|targeted-menu|reverse-answer|auto-turn|ivory-carton|ivory-contrast|ivory-retry|appearance-sheet|sentence-correct-ivory|sentence-correct|full-week|corrected|sense-choices|letter-contrast|overflow-top|overflow-bottom|context-question|context-solution|review-before|cue-expanded|experience-settings|review-footer-scrolled|review-footer|insight-terms|insight-branches|insight-main|insight-detail|insight-grammar|insight-report|insight-delay|insight-focus|cue-learning|cue-review|cue-book|cue-drill|training-home|training-reader|training-quiz|training-tools|training-speaking|distractor-settings|backlog-home|backlog-calendar|backlog-due|quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
+                          match = re.search(r"preview-(pocket-[a-z-]+|home-cover|failed-dock|hundred-turns|session-history|cet-sprint|daily-translation|writing-alternatives|local-listening|guided-hints|expanded-drawer|expanded-compact|expanded-large|paused-countdown|home-editor|quality-report|word-family|phrase-quiz|sound-quiz|stable-miss-learning|stable-miss-review|stable-retry-learning|stable-retry-review|layout-compact|layout-large|mistake-compact|mistake-large|paired-context|backup|ability-detail|comparison-details|full-gloss|today-summary|data-center|targeted-menu|reverse-answer|auto-turn|ivory-carton|ivory-contrast|ivory-retry|appearance-sheet|sentence-correct-ivory|sentence-correct|full-week|corrected|sense-choices|letter-contrast|overflow-top|overflow-bottom|context-question|context-solution|review-before|cue-expanded|experience-settings|review-footer-scrolled|review-footer|insight-terms|insight-branches|insight-main|insight-detail|insight-grammar|insight-report|insight-delay|insight-focus|cue-learning|cue-review|cue-book|cue-drill|training-home|training-reader|training-quiz|training-tools|training-speaking|distractor-settings|backlog-home|backlog-calendar|backlog-due|quick-study|lookup|spelling-correction|book-progress|memory-overdue|study-reminder|recall-spelling|memory-after-tap|book-confirm|book-preview|listening-loop|memory-calendar|memory-due|memory-detail|memory-reinforce|recall-card|dark-home-sky|dark-home-ivory|dark-review-sky|dark-review-ivory|today-sky|today-ivory|sentence-sky|sentence-ivory|review-sky|review-ivory|today|login|new-learning|review-choice|review-spelling|review-result)(?:[._-]|$)", str(value))
                           if match:
                               shutil.copyfile(source / pathlib.Path(filename).name, target / (match[1] + ".png"))
                               break

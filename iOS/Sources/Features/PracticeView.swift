@@ -6,7 +6,7 @@ import AudioToolbox
 import QuartzCore
 
 /// Display the remote card image with a memory-only session.
-private struct LearningImage<Content: View>: View {
+struct LearningImage<Content: View>: View {
     let url: URL
     @ViewBuilder let content: (AsyncImagePhase) -> Content
     @State private var phase: AsyncImagePhase = .empty
@@ -178,6 +178,8 @@ struct PracticeView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var headSize: CGFloat = 58
     @AppStorage("study.adaptiveTurns") private var adaptiveTurns = false
     @AppStorage("study.focusMode") private var focused = false
+    @AppStorage(PocketMode.preference) private var pocket = false
+    @AppStorage(PocketMode.sound) private var pocketSound = false
     @State private var pausedSession = false
     @AppStorage("study.waitSpeech") private var waitSpeech = false
     @AppStorage("study.thumbReach") private var thumbReach = false
@@ -249,9 +251,14 @@ struct PracticeView: View {
         NavigationStack {
             Group {
                 if let round, let progress, let prompt = round.current, let word = word(for: prompt) {
-                    VStack(spacing: 0) {
-                        header(round, progress: progress)
-                        questionPages(round, prompt: prompt, word: word)
+                    if pocket, PocketMode.supported(prompt, size: typeSize), let turn = PocketTurn(round) {
+                        ViewThatFits(in: [.horizontal, .vertical]) {
+                            pocketPage(round, prompt: prompt, word: word, turn: turn, progress: progress)
+                                .frame(minWidth: 310, minHeight: 470)
+                            standardPage(round, prompt: prompt, word: word, progress: progress)
+                        }
+                    } else {
+                        standardPage(round, prompt: prompt, word: word, progress: progress)
                     }
                 } else if let receipt {
                     result(receipt)
@@ -300,6 +307,10 @@ struct PracticeView: View {
                         Toggle("练习读音", isOn: Binding(get: { store.state.autoPronounce },
                                                       set: { store.setAutoPronounce($0) }))
                             .accessibilityIdentifier("practice.voice")
+                        Toggle("掌机模式", isOn: $pocket).accessibilityIdentifier("practice.pocket")
+                        if pocket {
+                            Toggle("方向键音效", isOn: $pocketSound).accessibilityIdentifier("practice.pocket.sound")
+                        }
                         Toggle("专注学习", isOn: $focused).accessibilityIdentifier("practice.focus")
                         NavigationLink("发音与答题体验") { PracticePreferences(store: store) }
                     }
@@ -563,7 +574,7 @@ struct PracticeView: View {
         store.answer(response, roundID: roundID, elapsedMilliseconds: milliseconds, usedHint: hintVisible,
                      responseMS: reaction.milliseconds(), backgroundSave: true)
         // Immediate corrections reuse the question ID. Only a new mistake starts a new entrance.
-        page.mistakeEntranceID = round?.showsAnalysisDrawer == true ? UUID() : nil
+        page.mistakeEntranceID = round?.feedback?.correct == false ? UUID() : nil
         if round?.current?.id == id, let feedback = round?.feedback {
             // Fire on an accepted tap only, never on restoration or redraw.
             if answerTouch {
@@ -596,6 +607,160 @@ struct PracticeView: View {
                 playFeedback(feedback, word: word, prompt: prompt)
             }
         }
+    }
+
+    private func standardPage(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
+                              progress: RoundProgress) -> some View {
+        VStack(spacing: 0) {
+            header(round, progress: progress)
+            questionPages(round, prompt: prompt, word: word)
+        }
+    }
+
+    private func pocketPage(_ round: StudyRound, prompt: StudyPrompt, word: VocabularyWord,
+                            turn: PocketTurn, progress: RoundProgress) -> some View {
+        let state = store.state
+        let stamp = presentationID
+        let values = PocketOption.make(prompt, word: word, pictures: state.showLearningPictures && !page.useTextChoices)
+        let book = round.bookID == account.plan?.bookId ? account.plan?.book?.title : nil
+        return VStack(spacing: 0) {
+            pocketToolbar(round, prompt: prompt, word: word)
+                .frame(maxWidth: 480).padding(.horizontal, 16).padding(.top, 4)
+            PocketPractice(round: round, prompt: prompt, word: word, turn: turn, progress: progress,
+                           book: book, options: values, pair: currentPair, page: page, presentation: stamp,
+                           hidden: hidden, timedReveal: delay == .timed ? visiblePromptID : nil,
+                           masked: prompt.kind == .sentenceWord ? maskedSentence(word) : nil,
+                           accent: accent, pictures: state.showLearningPictures, voice: state.hasPracticeVoice,
+                           replay: state.allowsReplay, animated: !subdued, animateChoices: choiceMotion && !subdued,
+                           focused: focused, sizeScale: typeScale) { action in
+                pocketEvent(action, source: round, turn: turn, stamp: stamp, word: word)
+            }
+        }
+        .background {
+            Image(uiImage: PocketFinish.sheet).resizable(resizingMode: .tile)
+                .opacity(scheme == .dark ? 0.16 : 0.21).ignoresSafeArea()
+                .accessibilityHidden(true).allowsHitTesting(false)
+        }
+    }
+
+    private func pocketEvent(_ event: PocketEvent, source: StudyRound, turn: PocketTurn, stamp: UUID,
+                             word: VocabularyWord) {
+        guard pocket, !interrupted, stamp == presentationID, turn == PocketTurn(round),
+              let prompt = round?.current, prompt.wordID == word.id else { return }
+        switch event {
+        case .select:
+            guard visiblePromptID == prompt.id, !hidden else { return }
+            if answerTouch { UISelectionFeedbackGenerator().selectionChanged() }
+            if pocketSound { AudioServicesPlaySystemSound(1104) }
+        case .reveal:
+            guard hidden, visiblePromptID == prompt.id else { return }
+            page.revealedID = prompt.id
+        case .settings:
+            page.countdown?.pause()
+            WordSpeech.shared.stop()
+            showingAppearance = true
+        case .next, .swipe:
+            guard let feedback = source.feedback else { return }
+            if case .swipe = event { advance(feedback, from: source, trigger: .swipe) }
+            else { advance(feedback, from: source) }
+        case .submit(let value):
+            guard let input = PracticeInput(source, presentation: stamp),
+                  input.valid(in: round, presentation: presentationID),
+                  visiblePromptID == input.promptID, !hidden else { return }
+            submitAnswer(value)
+        case .speak(let candidate):
+            guard store.state.allowsReplay else { return }
+            if let candidate {
+                guard prompt.kind.selectsEnglish, prompt.choices.contains(candidate), !hidden,
+                      visiblePromptID == prompt.id else { return }
+                // A picture/definition cue must never announce the right answer.
+                let option = prompt.distractors.first { $0.value == candidate }
+                let recording = candidate == word.text ? accent.recording(word) : (accent == .uk ? option?.uk : option?.us)
+                WordSpeech.shared.say(candidate, audioURL: recording,
+                                      language: accent.language, speed: Float(speed))
+            } else {
+                guard source.feedback != nil || (prompt.kind != .pictureWord && prompt.kind != .sentenceWord) else { return }
+                pronounce(word)
+            }
+        case .peek(let value):
+            guard !hidden, visiblePromptID == prompt.id else { return }
+            let full = prompt.kind.selectsEnglish ? value : GlossPreview.safe(value)
+            guard let full else { return }
+            WordSpeech.shared.stop()
+            peek = GlossPreview(text: full)
+        }
+    }
+
+    private func pocketToolbar(_ source: StudyRound, prompt: StudyPrompt, word: VocabularyWord) -> some View {
+        HStack(spacing: 5) {
+            Button {
+                startTiming(nil)
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(.circle)
+            }
+            .accessibilityLabel("返回今天")
+            .glassEffect(.regular.interactive(), in: Circle())
+            Spacer(minLength: 0)
+            if let feedback = source.feedback {
+                if let clock = page.countdown, clock.prompt == prompt.id, autoNext, page.accepted == clock.prompt {
+                    TurnPauseButton(clock: clock) {
+                        guard page.countdown?.prompt == prompt.id else { return }
+                        if clock.paused { page.countdown?.resume() } else { page.countdown?.pause() }
+                    }
+                }
+                if feedback.correct, let row = store.training.insights.rounds[source.id]?.last, row.promptID == prompt.id {
+                    let guessed = row.guessed == true
+                    Button {
+                        guard PocketTurn(source) == PocketTurn(round) else { return }
+                        store.training.personal { $0.toggleGuess(round: source.id, prompt: prompt.id) }
+                    } label: {
+                        Image(systemName: guessed ? "questionmark.circle.fill" : "questionmark.circle")
+                            .frame(width: 44, height: 44).contentShape(.circle)
+                    }.accessibilityLabel(guessed ? "已标记蒙对" : "蒙对了").accessibilityIdentifier("answer.guess")
+                }
+                Button {
+                    guard PocketTurn(source) == PocketTurn(round) else { return }
+                    page.countdown?.pause()
+                    more = true
+                } label: {
+                    Image(systemName: "book").frame(width: 44, height: 44).contentShape(.circle)
+                }.accessibilityLabel("单词详解").accessibilityIdentifier("word.insight")
+                StarWord(word: word, journal: store.training, circular: true, lightweight: true)
+            } else {
+                practiceTool("提示", symbol: "lightbulb") {
+                    page.hintLevel = min(2, page.hintLevel + 1)
+                    savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                }
+                .accessibilityValue("\(page.hintLevel)/2").disabled(page.hintLevel >= 2)
+                if prompt.pictures != nil && store.state.showLearningPictures {
+                    practiceTool(page.useTextChoices ? "显示图片选项" : "显示文字选项",
+                                 symbol: page.useTextChoices ? "photo" : "textformat") {
+                        page.useTextChoices.toggle()
+                        savePresentation(for: prompt.id, elapsedMilliseconds: 0)
+                    }
+                }
+            }
+            if store.state.allowsReplay, let sentence = word.example,
+               source.feedback != nil || prompt.kind == .sentence || prompt.kind == .sentencePicture {
+                SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            }
+            Spacer(minLength: 0)
+            Button {
+                pausedSession = true
+                page.countdown?.pause()
+                WordSpeech.shared.stop()
+                startTiming(nil)
+            } label: {
+                Image(systemName: "pause.fill").frame(width: 44, height: 44).contentShape(.circle)
+            }.accessibilityLabel("暂停与回顾").accessibilityIdentifier("session.pause")
+                .glassEffect(.regular.interactive(), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 19, weight: .semibold))
+        .foregroundStyle(theme.ink)
+        .frame(height: 50)
     }
 
     private func header(_ round: StudyRound, progress: RoundProgress) -> some View {
@@ -1289,6 +1454,9 @@ struct PracticeView: View {
         var nextPage = PracticePresentation(from: liveRound, to: destination, reduced: subdued, started: started)
         if !feedback.correct && destination?.current?.id == liveRound.current?.id {
             nextPage.useTextChoices = page.useTextChoices
+        }
+        if pocket && trigger == .automatic && page.countdown?.remaining == 0 {
+            nextPage.pocketSuccess = liveRound.correctFeedbackTitle
         }
         page = nextPage
         if spellingFocused { spellingFocused = false }
