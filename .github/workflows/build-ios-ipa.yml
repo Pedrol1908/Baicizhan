@@ -25,8 +25,12 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :BuildCommit string $(git rev-parse --short HEAD)" Resources/Info.plist
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          brew install xcodegen
-          xcodegen generate
+          # Use the upstream universal binary. Homebrew only bottles XcodeGen on arm64.
+          curl -fsSL --retry 3 --max-time 90 -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       # Keep the device build available while the complete simulator suite runs.
       - name: Build and package unsigned IPA
@@ -85,7 +89,7 @@ jobs:
           xcodebuild build-for-testing \
             -project VocabularyPractice.xcodeproj -scheme VocabularyPractice \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tail -80
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee simulator-build.log | tail -80
 
       # The hosted unit bundle must attach before any UI recorder or UI test
       # has launched a separate copy of the app. Never retry a failed test.
@@ -227,6 +231,13 @@ jobs:
       - name: Publish test log tail
         if: always()
         run: |
+          for file in build.log simulator-build.log; do
+            if [ -f "$file" ]; then
+              grep 'error:' "$file" | head -40 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+            fi
+          done
           if [ -f build-test.log ]; then
             grep -E "error:|Testing failed|The following build commands failed|FAILED" build-test.log | tail -80 | while IFS= read -r line; do
               echo "::error::$line"
