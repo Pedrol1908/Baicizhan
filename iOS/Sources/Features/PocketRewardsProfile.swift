@@ -5,7 +5,6 @@ struct PocketProfile: View {
     let account: AccountSession
     @Environment(\.pocketInk) private var ink
     @Environment(\.studyFonts) private var fonts
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
     @Environment(\.pocketQuickSettings) private var settings
     @AppStorage("pocket.scene") private var scene = 0
@@ -14,58 +13,110 @@ struct PocketProfile: View {
     @State private var section = 0
     private let headings = ["玩家档案", "学习热力图", "五项能力", "成就徽章", "场景收藏"]
 
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.studyAppearance) private var tint
+    @State private var dayIndex = 55
+    @State private var sceneIndex = 0
+    @State private var days: [PocketRewards.Day] = []
+
+    private func page(_ step: Int) {
+        section = PocketSelection.step(section, by: step, count: headings.count)
+        PocketFX.play(.move)
+    }
+
+    private func chooseScene(_ index: Int) {
+        guard rewards?.isUnlocked(index) == true else { return }
+        sceneIndex = index
+        scene = index
+        PocketFX.play(.confirm)
+    }
+
+    private func handle(_ key: PocketKey) {
+        switch key {
+        case .left: page(-1)
+        case .right: page(1)
+        case .up, .down:
+            let step = key == .up ? -1 : 1
+            if section == 1 {
+                dayIndex = PocketSelection.step(dayIndex, by: step, count: days.count)
+            } else if section == 4 {
+                sceneIndex = PocketSelection.step(sceneIndex, by: step, count: PocketRewards.sceneNames.count)
+            } else { page(step) }
+        case .confirm:
+            if section == 4 { chooseScene(sceneIndex) }
+            else { page(1) }
+        case .back: dismiss()
+        case .speak: WordSpeech.shared.say(headings[section], language: "zh-CN")
+        case .settings: settings()
+        }
+    }
+
+    private func turnButton(_ step: Int) -> some View {
+        Button { page(step) } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .frame(width: 44, height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(step < 0 ? "上一页" : "下一页")
+        .accessibilityIdentifier(step < 0 ? "profile.previous" : "profile.next")
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                if let rewards, let radar {
-                    VStack(alignment: .leading, spacing: 14) {
-                        summary(rewards).id(0)
-                        card(1) { PocketHeatmap(days: rewards.recentDays) }
-                        card(2) { PocketSkillRadar(radar: radar) }
-                        card(3) { badges(rewards) }
-                        card(4) { collection(rewards) }
-                    }
-                    .padding(12)
-                } else {
-                    ProgressView("读取本机记录…").padding()
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                turnButton(-1)
+                Spacer(minLength: 0)
+                Text(headings[section]).font(fonts.chinese(17, .headline, relativeTo: .headline))
+                Text("\(section + 1)/\(headings.count)").font(.caption.monospacedDigit())
+                Spacer(minLength: 0)
+                turnButton(1)
             }
-            .pocketInput { key in
-                switch key {
-                case .up, .left, .down, .right, .confirm:
-                    let step = (key == .up || key == .left) ? -1 : 1
-                    section = PocketSelection.step(section, by: step, count: headings.count)
-                    withAnimation(reduced ? nil : .easeOut(duration: 0.12)) {
-                        proxy.scrollTo(section, anchor: .top)
+            Divider()
+            if let rewards, let radar {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch section {
+                        case 1: PocketHeatmap(days: days, index: $dayIndex)
+                        case 2: PocketSkillRadar(radar: radar)
+                        case 3: badges(rewards)
+                        case 4: collection(rewards)
+                        default: summary(rewards)
+                        }
                     }
-                case .back: dismiss()
-                case .speak: WordSpeech.shared.say(headings[section], language: "zh-CN")
-                case .settings: settings()
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                }.id(section)
+            } else {
+                ProgressView("读取本机记录…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .foregroundStyle(ink)
+        .background(PocketLCD(palette: PocketPalette(dark: scheme == .dark, tint: tint)))
         .navigationTitle("玩家档案")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .pocketExpanded()
+        .pocketInput(handle)
         .task {
             let records = store.training.records
             let receipts = store.state.receipts
             let now = Date.now
             let output = await Task.detached(priority: .utility) {
-                (PocketRewards(receipts: receipts, insights: records.insights, now: now),
-                 PocketRadarScores(records: records, now: now))
+                let data = PocketRewards(receipts: receipts, insights: records.insights, now: now)
+                return (data, PocketRadarScores(records: records, now: now), data.recentDays)
             }.value
             guard !Task.isCancelled else { return }
             rewards = output.0
             radar = output.1
+            days = output.2
+            dayIndex = max(0, output.2.count - 1)
+            sceneIndex = output.0.isUnlocked(scene) ? scene : 0
         }
     }
 
     private func summary(_ data: PocketRewards) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
+                PocketGlyph(index: 5).fill(ink, style: FillStyle(antialiased: false))
+                    .frame(width: 29, height: 29).accessibilityHidden(true)
                 Text("Lv.\(data.level)")
                     .font(fonts.english(30, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle))
                 Spacer(minLength: 6)
@@ -86,21 +137,23 @@ struct PocketProfile: View {
         .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
         .padding(14)
         .background(ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pocket.profile.summary")
     }
 
-    private func card<Content: View>(_ index: Int, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(headings[index]).font(fonts.chinese(17, .headline, relativeTo: .headline))
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(ink.opacity(0.24), lineWidth: 1))
-        .id(index)
+    private var completed: [OfficialBook] {
+        guard account.signedIn, let progress = account.bookProgress, !account.progressUnavailable else { return [] }
+        let done = Dictionary(progress.map { ($0.id, $0.learned ?? -1) }, uniquingKeysWith: { _, new in new })
+        return account.officialBooks.filter { PocketBookMeter(total: $0.totalWords, learned: done[$0.id]).complete }
     }
 
+    @ViewBuilder
     private func badges(_ data: PocketRewards) -> some View {
+        ForEach(completed) { book in
+            Label("词书通关 · " + book.name, systemImage: "medal.fill")
+                .font(.subheadline.bold()).foregroundStyle(ink)
+                .accessibilityIdentifier("pocket.badge.book.\(book.id)")
+        }
         ForEach(data.badges) { badge in
             HStack(spacing: 10) {
                 Image(systemName: badge.symbol).frame(width: 32, height: 32)
@@ -125,9 +178,7 @@ struct PocketProfile: View {
                 let available = data.isUnlocked(index)
                 let remaining = PocketRewards.sceneThresholds[index] - data.xp
                 Button {
-                    guard available else { return }
-                    scene = index
-                    PocketFX.play(.confirm)
+                    chooseScene(index)
                 } label: {
                     HStack {
                         Image(systemName: ["tree", "water.waves", "mountain.2", "building.2"][index])
@@ -140,10 +191,13 @@ struct PocketProfile: View {
                             Text("还需 \(remaining) XP").font(.caption)
                         }
                     }
-                    .frame(minHeight: 44).contentShape(.rect)
+                    .padding(.horizontal, 6).frame(minHeight: 44)
+                    .background(ink.opacity(sceneIndex == index ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(.rect)
                 }.buttonStyle(.plain).disabled(!available)
                 .accessibilityIdentifier("pocket.profile.scene.\(index)")
             }
+            Text("上下选择，确认应用已解锁的场景").font(.caption)
             if HomeCover.shared.image != nil {
                 Text("首页正在使用自选照片。移除自选照片后会显示所选场景。")
                     .font(.caption).opacity(0.82)
@@ -155,45 +209,50 @@ struct PocketProfile: View {
 private struct PocketHeatmap: View {
     let days: [PocketRewards.Day]
     @Environment(\.pocketInk) private var ink
-    @State private var selected: Date?
-
-    private var current: PocketRewards.Day? { days.first { $0.id == selected } ?? days.last }
+    @Binding var index: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("近 8 周 · 每列 7 天，颜色越深完成组数越多").font(.caption)
-            HStack(spacing: 4) {
-                ForEach(0..<8, id: \.self) { week in
-                    VStack(spacing: 4) {
-                        ForEach(days.dropFirst(week * 7).prefix(7)) { day in
-                            cell(day)
+            GeometryReader { proxy in
+                let step = min(proxy.size.width / 8, proxy.size.height / 7)
+                Canvas { context, _ in
+                    for (position, day) in days.enumerated() {
+                        let rect = CGRect(x: CGFloat(position / 7) * step, y: CGFloat(position % 7) * step,
+                                          width: step, height: step)
+                        let cell = Path(roundedRect: rect.insetBy(dx: 3, dy: 3), cornerRadius: 3)
+                        let opacity = day.groups == 0 ? 0.08 : min(1.0, 0.25 + 0.15 * Double(day.groups))
+                        context.fill(cell, with: .color(ink.opacity(opacity)))
+                        if position == index {
+                            let outline = Path(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: 4)
+                            context.stroke(outline, with: .color(ink), lineWidth: 1.5)
                         }
                     }
                 }
+                .contentShape(.rect)
+                .onTapGesture { point in
+                    guard step > 0 else { return }
+                    let column = Int(point.x / step)
+                    let row = Int(point.y / step)
+                    let position = column * 7 + row
+                    if row < 7, days.indices.contains(position) { index = position }
+                }
             }
-            if let current {
+            .aspectRatio(8.0 / 7.0, contentMode: .fit)
+            .frame(maxWidth: 320)
+            if days.indices.contains(index) {
+                let current = days[index]
                 LabeledContent(current.id.formatted(.dateTime.month().day()),
                                value: "\(current.groups) 组 · \(current.words) 词次 · \(current.xp) XP")
                     .font(.caption.monospacedDigit())
             }
+            Text("点选日期或按上下键逐日查看").font(.caption)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAdjustableAction { direction in
+            index = PocketSelection.step(index, by: direction == .increment ? 1 : -1, count: days.count)
         }
         .accessibilityIdentifier("pocket.profile.heatmap")
-    }
-
-    private func cell(_ day: PocketRewards.Day) -> some View {
-        let picked = day.id == current?.id
-        let opacity = day.groups == 0 ? 0.08 : min(1.0, 0.25 + 0.15 * Double(day.groups))
-        return Button { selected = day.id } label: {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(ink.opacity(opacity))
-                .padding(2).aspectRatio(1, contentMode: .fit)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(ink, lineWidth: picked ? 1.5 : 0))
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(day.id.formatted(.dateTime.month().day()))
-        .accessibilityValue("\(day.groups) 组，\(day.xp) XP")
-        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 
@@ -217,7 +276,7 @@ private struct PocketSkillRadar: View {
             }
             Text("按题型统计独立答对的首答比例。提示、蒙对不算独立答对，订正和回练不重复计入。没有样本的维度留空。")
                 .font(.caption).opacity(0.82)
-        }.accessibilityIdentifier("pocket.profile.radar")
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("pocket.profile.radar")
     }
 
     private var chart: some View {

@@ -46,7 +46,7 @@ struct PocketProgress: View {
             if !inPractice {
                 PocketMenu(title: "学习进度", subtitle: "连续 \(player.streak) 天", rows: rows) {
                     HStack(spacing: 12) {
-                        Image(systemName: "person.crop.square").font(.system(size: 32)).accessibilityHidden(true)
+                        PocketGlyph(index: 5).fill(ink, style: FillStyle(antialiased: false)).frame(width: 33, height: 33).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text("Lv.\(player.level)").font(.headline)

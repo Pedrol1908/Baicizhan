@@ -101,6 +101,11 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["玩家档案"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.descendants(matching: .any)["pocket.profile.summary"].firstMatch.waitForExistence(timeout: 12))
         capture(app, name: "pocket-achievements")
+        app.buttons["pocket.pad.1"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pocket.profile.heatmap"].firstMatch.waitForExistence(timeout: 10))
+        capture(app, name: "pocket-heatmap")
+        app.buttons["profile.next"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pocket.profile.radar"].firstMatch.waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let arcade = app.buttons["pocket.tab.2"]
         XCTAssertTrue(arcade.waitForExistence(timeout: 10))
@@ -124,6 +129,38 @@ final class ReviewUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["arcade.feedback"].firstMatch.waitForExistence(timeout: 10))
             action.tap()
         }
+    }
+
+    @MainActor
+    func testPocketConsoleContextChallengeControlsAndReturn() throws {
+        let app = try launchConsole()
+        let arcade = app.buttons["pocket.tab.2"]
+        XCTAssertTrue(arcade.waitForExistence(timeout: 25))
+        arcade.tap()
+        let groups = app.buttons["training.practiceShelf"]
+        XCTAssertTrue(groups.waitForExistence(timeout: 12))
+        groups.tap()
+        let context = app.buttons["training.context"]
+        XCTAssertTrue(context.waitForExistence(timeout: 12))
+        capture(app, name: "pocket-specials")
+        context.tap()
+        let confirm = app.buttons["sense.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
+        XCTAssertFalse(confirm.isEnabled)
+        let right = app.buttons["pocket.pad.1"]
+        XCTAssertTrue(right.waitForExistence(timeout: 10))
+        right.tap()
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertEqual(app.buttons.matching(identifier: "sense.choice").count, 4)
+        capture(app, name: "pocket-context")
+        app.buttons["pocket.confirm"].tap()
+        XCTAssertTrue(app.buttons["sense.next"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(context.waitForExistence(timeout: 10))
+        XCTAssertTrue(context.isSelected)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(groups.waitForExistence(timeout: 10))
+        XCTAssertTrue(groups.isSelected)
     }
 
     @MainActor

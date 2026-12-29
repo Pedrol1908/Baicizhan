@@ -186,7 +186,9 @@ struct PocketToday: View {
     }
 
     private func menu(_ plan: PocketPlan) -> some View {
-        let status = "Lv.\(rewards.level) · 连续 \(rewards.streak) 天"
+        let sync = !account.signedIn ? "本机" : !store.state.pendingSync.isEmpty ? "待同步" :
+            plan.waiting ? "待更新" : account.busy ? "同步中" : "已读取"
+        let status = "Lv.\(rewards.level) · 连续 \(rewards.streak) 天 · \(sync)"
         return PocketMenu(title: plan.title, subtitle: status, rows: rows(plan), initial: plan.initial) {
             VStack(spacing: 8) {
                 PocketTodayScene(date: now, started: plan.done > 0 || plan.slots.contains(where: \.resume),

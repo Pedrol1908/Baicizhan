@@ -82,6 +82,12 @@ private final class VoiceInput: @unchecked Sendable {
         }
     }
 
+    func currentLevel() -> VoiceLevel? {
+        lock.lock()
+        defer { lock.unlock() }
+        return levels.last
+    }
+
     func envelope() -> [VoiceLevel] {
         lock.lock()
         defer { lock.unlock() }
@@ -124,6 +130,8 @@ private final class VoiceCoach {
     private var completed: (() -> Void)?
     private var ownsSession = false
 
+    var latestLevel: VoiceLevel? { input?.currentLevel() }
+
     func start(_ reference: String, completed: @escaping () -> Void) async {
         guard !active else { return }
         clear()
@@ -141,7 +149,8 @@ private final class VoiceCoach {
         guard current == id else { return }
         guard speech else { fail("请在系统设置中允许语音识别。"); return }
         let allowed = await AVAudioApplication.requestRecordPermission()
-        guard current == id, !Task.isCancelled else { cancel(); return }
+        guard current == id else { return }
+        guard !Task.isCancelled else { cancel(); return }
         guard allowed else { fail("请在系统设置中允许麦克风。"); return }
         guard recognizer.isAvailable else { fail("英语识别暂不可用，请稍后重试。"); return }
         self.reference = reference
@@ -227,11 +236,26 @@ struct ShadowPractice: View {
     @State private var coach = VoiceCoach()
     @State private var index = 0
     @Environment(\.scenePhase) private var phase
+    @Environment(\.pocketFull) private var handheld
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pocketQuickSettings) private var settings
+    @Environment(\.pocketInk) private var ink
+    @State private var startRequest: UUID?
+
     var body: some View {
         List {
             if lines.indices.contains(index) {
                 let current = lines[index]
                 Section {
+                    if handheld {
+                        PocketDrillArt(icon: .microphone, title: coach.recording ? "正在录音" : "跟读录音机",
+                                       hint: coach.recording ? "蓝键停止并评分" : "左右换句 · 发音键示范 · 蓝键跟读")
+                        if coach.recording {
+                            TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                                meter(coach.latestLevel)
+                            }
+                        }
+                    }
                     Text(current.en).font(.system(.title3, design: .serif)).lineSpacing(5)
                     Text(current.zh).foregroundStyle(.secondary)
                     Button("播放示范", systemImage: "speaker.wave.2") {
@@ -244,7 +268,7 @@ struct ShadowPractice: View {
                         Button("取消") { coach.cancel() }
                     } else {
                         Button("开始跟读", systemImage: "mic.fill") {
-                            Task { await coach.start(current.en) { journal.log("跟读") } }
+                            begin()
                         }
                     }
                     if let message = coach.message { Text(message).foregroundStyle(.secondary) }
@@ -264,19 +288,73 @@ struct ShadowPractice: View {
                     footer: { Text("依据识别吻合度、置信度、语速停顿和实词与虚词间的音量差估算。无法判断每个音素是否准确。") }
                 }
                 Button(index + 1 < lines.count ? "下一句" : "从头开始") {
-                    WordSpeech.shared.stop()
-                    coach.clear()
-                    index = (index + 1) % lines.count
+                    change(1)
                 }.disabled(coach.active)
             }
         }
         .navigationTitle("跟读评分")
+        .arcadeControls(handle)
         .onChange(of: phase) { _, next in
-            if next == .background || (next != .active && coach.recording) { coach.cancel(); WordSpeech.shared.stop() }
+            if next == .background || (next != .active && coach.recording) { stop() }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             if coach.recording { coach.cancel() }
         }
-        .onDisappear { coach.cancel(); WordSpeech.shared.stop() }
+        .onDisappear { stop() }
+    }
+
+    private func meter(_ level: VoiceLevel?) -> some View {
+        let value = level?.rms ?? 0
+        let filled = value.isFinite ? Int(min(16, sqrt(max(0, value)) * 40)) : 0
+        return HStack(spacing: 3) {
+            ForEach(0..<16, id: \.self) { i in
+                Rectangle().fill(ink.opacity(i < filled ? 1 : 0.14))
+                    .frame(height: 12)
+            }
+            Text(ListeningLoop.timeLabel(level?.time ?? 0) + " / 0:45")
+                .font(.caption.monospacedDigit()).fixedSize()
+        }.accessibilityElement(children: .combine)
+            .accessibilityLabel("录音中，音量 \(filled) 格")
+    }
+
+    // Neither mounting, changing lines nor playing the example can request permission.
+    private func begin() {
+        guard startRequest == nil, !coach.active, lines.indices.contains(index), phase == .active else { return }
+        let id = UUID(), reference = lines[index].en
+        startRequest = id
+        Task { @MainActor in
+            guard startRequest == id else { return }
+            defer { if startRequest == id { startRequest = nil } }
+            guard phase == .active else { return }
+            await coach.start(reference) { journal.log("跟读") }
+        }
+    }
+
+    private func stop() {
+        startRequest = nil
+        coach.cancel()
+        WordSpeech.shared.stop()
+    }
+
+    private func change(_ delta: Int) {
+        guard !lines.isEmpty, !coach.active, startRequest == nil else { return }
+        WordSpeech.shared.stop()
+        coach.clear()
+        index = PocketSelection.step(index, by: delta, count: lines.count)
+    }
+
+    private func handle(_ key: PocketKey) {
+        if key == .back { stop(); dismiss(); return }
+        if key == .settings { stop(); settings(); return }
+        guard lines.indices.contains(index) else { return }
+        switch key {
+        case .confirm:
+            if coach.recording { coach.finish() } else { begin() }
+        case .left, .up: change(-1)
+        case .right, .down: change(1)
+        case .speak:
+            if !coach.active && startRequest == nil { WordSpeech.shared.say(lines[index].en) }
+        default: break
+        }
     }
 }

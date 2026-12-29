@@ -61,6 +61,13 @@ struct ContextSession {
 
 struct ContextPractice: View {
     let journal: TrainingJournal
+    @Environment(\.pocketFull) private var pocket
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pocketQuickSettings) private var settings
+    @State private var cursor: Int?
+    @State private var secret = false
+    @State private var bonusChoice: String?
+    @State private var bonusIndex = Int.random(in: 0..<4)
     @Environment(\.studyAppearance) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage("study.choiceMotion") private var motion = true
@@ -77,6 +84,43 @@ struct ContextPractice: View {
         ContextSense.all.filter { journal.records.senseScores?[$0.id]?.missed == true }
     }
 
+    private var unlocked: Bool {
+        session.current == nil && session.questions.count - session.errors.count >= 4
+    }
+
+    private func answer(_ text: String, card: ContextSense) {
+        guard let result = session.choose(text, for: card.id) else { return }
+        if pocket { PocketFX.play(result ? .right : .wrong) }
+        journal.log("熟词僻义", correct: result ? 1 : 0, count: 1, sense: card.id)
+    }
+
+    private func advance() {
+        WordSpeech.shared.stop()
+        cursor = nil
+        session.advance()
+    }
+
+    private func handle(_ key: PocketKey) {
+        switch key {
+        case .back: dismiss()
+        case .settings: settings()
+        case .speak: if let item = session.current { WordSpeech.shared.say(item.card.en) }
+        case .up, .right, .down, .left:
+            if session.current != nil && session.response == nil { cursor = key.direction?.rawValue }
+        case .confirm:
+            if let item = session.current {
+                if session.response != nil { advance() }
+                else if let cursor, item.options.indices.contains(cursor) {
+                    answer(item.options[cursor], card: item.card)
+                }
+            } else if unlocked && bonusChoice == nil {
+                secret = true
+            } else {
+                start(ContextSense.all, retry: false)
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let question = session.current {
@@ -89,24 +133,33 @@ struct ContextPractice: View {
                     ProgressView(value: Double(session.index + (session.response == nil ? 0 : 1)),
                                  total: Double(session.questions.count))
                 }.padding(.horizontal, 20).padding(.vertical, 12)
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         prompt(question.card)
                         ForEach(question.options, id: \.self) { choice in
-                            option(choice, card: question.card)
+                            option(choice, card: question.card).id(choice)
                         }
                         if let answer = session.response {
-                            explanation(question.card, correct: answer == question.card.sense)
+                            explanation(question.card, correct: answer == question.card.sense).id("sense.solution")
                         }
                         Text("自编练习 · 只统计本机训练成绩").font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: 600).padding(20).frame(maxWidth: .infinity)
                 }
                 .id(question.card.id).clipped()
+                .onChange(of: cursor) { _, index in
+                    if pocket, let index, question.options.indices.contains(index) { proxy.scrollTo(question.options[index]) }
+                }
+                .onChange(of: session.response) { _, choice in
+                    if pocket && choice != nil { proxy.scrollTo("sense.solution", anchor: .top) }
+                }
+                }
+                if pocket && session.response == nil {
+                    Button("确认选择") { handle(.confirm) }.buttonStyle(.glassProminent)
+                        .disabled(cursor == nil).accessibilityIdentifier("sense.confirm").padding(.vertical, 5)
+                }
                 if session.response != nil {
-                    Button {
-                        WordSpeech.shared.stop()
-                        session.advance()
-                    } label: {
+                    Button(action: advance) {
                         Text(session.index + 1 == session.questions.count ? "查看结果" : "下一题")
                             .font(.headline).frame(maxWidth: .infinity)
                     }
@@ -120,6 +173,8 @@ struct ContextPractice: View {
             }
         }
         .navigationTitle("熟词僻义")
+        .arcadeControls(handle)
+        .navigationDestination(isPresented: $secret) { bonus }
         .navigationBarTitleDisplayMode(.inline)
         .background(theme.canvas.ignoresSafeArea())
         .tint(theme.accent)
@@ -138,6 +193,9 @@ struct ContextPractice: View {
 
     private func start(_ cards: [ContextSense], retry: Bool) {
         WordSpeech.shared.stop()
+        cursor = nil
+        bonusChoice = nil
+        bonusIndex = Int.random(in: 0..<4)
         retrying = retry
         session = ContextSession(cards: cards, scores: journal.records.senseScores ?? [:])
     }
@@ -163,14 +221,16 @@ struct ContextPractice: View {
     }
 
     private func option(_ text: String, card: ContextSense) -> some View {
+        let number = session.current?.options.firstIndex(of: text) ?? 0
+        let focused = pocket && session.response == nil && cursor == number
         let selected = session.response == text
         let correct = session.response != nil && text == card.sense
         let ink: Color? = correct ? theme.accent : (selected ? .red : nil)
         return Button {
-            guard let result = session.choose(text, for: card.id) else { return }
-            journal.log("熟词僻义", correct: result ? 1 : 0, count: 1, sense: card.id)
+            if pocket { cursor = number } else { answer(text, card: card) }
         } label: {
             HStack {
+                if pocket { Image(systemName: PocketDirection.allCases[number].symbol) }
                 Text(text).font(.body.weight(.medium)).foregroundStyle(.primary)
                 Spacer()
                 if selected || correct {
@@ -180,12 +240,14 @@ struct ContextPractice: View {
             }.padding(.horizontal, 18).padding(.vertical, 12).frame(minHeight: 54)
                 .contentShape(.rect)
                 .studyTile(theme, corner: 16, fallback: ink?.opacity(0.14) ?? Color(.systemBackground), feedback: ink)
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(theme.accent, lineWidth: focused ? 2 : 0))
         }
         .buttonStyle(AnswerTileStyle(animate: motion && !reduced))
         .disabled(session.response != nil)
         .accessibilityLabel(text)
         .accessibilityValue(correct ? "正确答案" : (selected ? "你的选择" : ""))
         .accessibilityIdentifier("sense.choice")
+        .accessibilityAddTraits(focused ? .isSelected : [])
     }
 
     private func explanation(_ card: ContextSense, correct: Bool) -> some View {
@@ -210,6 +272,12 @@ struct ContextPractice: View {
                     .font(.title.bold()).accessibilityIdentifier("sense.result")
                 Text("词库已练 \(journal.records.senseScores?.count ?? 0) / \(ContextSense.all.count) 词 · 待重练 \(missed.count) 词")
                     .foregroundStyle(.secondary)
+                if pocket {
+                    if unlocked {
+                        Button(bonusChoice == nil ? "隐藏关 · 反向找词" : "查看隐藏关解析") { secret = true }
+                            .buttonStyle(.glassProminent)
+                    } else { Text("本组答对 4 题可开启反向找词隐藏关。").font(.caption) }
+                }
                 if !session.errors.isEmpty {
                     Button("重练本组错题") { start(session.errors, retry: true) }
                         .buttonStyle(.glassProminent)
@@ -220,6 +288,33 @@ struct ContextPractice: View {
                     explanation(card, correct: false)
                 }
             }.frame(maxWidth: 600, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private var bonus: some View {
+        let cards = Array(session.questions.prefix(4)).map(\.card)
+        if cards.indices.contains(bonusIndex) {
+            let target = cards[bonusIndex]
+            let options = cards.map { card in
+                PocketRow(card.word, "diamond", id: "sense.reverse.\(card.word)") {
+                    guard bonusChoice == nil else { return }
+                    bonusChoice = card.word
+                    let correct = card.word == target.word
+                    PocketFX.play(correct ? .right : .wrong)
+                    journal.log("反向找词", correct: correct ? 1 : 0, count: 1)
+                }
+            }
+            let finish = [PocketRow("返回本组结果", "arrow.uturn.backward") { secret = false }]
+            PocketMenu(title: "反向找词", subtitle: "隐藏关", rows: bonusChoice == nil ? options : finish) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(target.zh).font(.headline)
+                    if let bonusChoice {
+                        Text("你的选择 · \(bonusChoice)")
+                        Text(target.en)
+                        explanation(target, correct: bonusChoice == target.word)
+                    } else { Text("哪个词在本句中表示「\(target.sense)」？") }
+                }.padding(8)
+            }
         }
     }
 }

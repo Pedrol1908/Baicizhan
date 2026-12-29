@@ -173,6 +173,7 @@ jobs:
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketFontSettingsKeepTheAnswerAndAllowAnotherSelection \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleFiveTabsAndDirectionalNavigation \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleTwoPlayersAndProfile \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleContextChallengeControlsAndReturn \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketCompactDarkReviewAndInstantAdvance \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee pocket-tests.log | awk '/Test Case |error:|Executed |TEST.*(SUCCEEDED|FAILED)/ { print; fflush() }'
 

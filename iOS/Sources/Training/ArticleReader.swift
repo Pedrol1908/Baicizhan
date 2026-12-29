@@ -299,7 +299,102 @@ struct SyntaxTraining: View {
     let journal: TrainingJournal
     @State private var index = 0
     @State private var done = false
+    @Environment(\.pocketFull) private var pocket
+    @Environment(\.pocketQuickSettings) private var settings
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pocketInk) private var ink
+    @State private var selected = 0
+    @State private var revealed = Set<Int>()
+
     var body: some View {
+        if pocket {
+            Group {
+                if done {
+                    PocketMenu(title: "拆解完成", rows: [PocketRow("返回训练", "arrow.uturn.backward") { dismiss() }]) {
+                        Label("已完成 \(stories.count) 句", systemImage: "checkmark.seal.fill").padding()
+                    }
+                } else if stories.indices.contains(index), stories[index].sentences.indices.contains(stories[index].syntax.index) {
+                    split(stories[index])
+                } else {
+                    ContentUnavailableView("暂无句子", systemImage: "text.alignleft")
+                }
+            }
+            .navigationTitle("长难句 \(min(index + 1, stories.count))/\(stories.count)")
+            .onDisappear { WordSpeech.shared.stop() }
+        } else { classic }
+    }
+
+    private func split(_ story: StudyReading) -> some View {
+        let syntax = story.syntax
+        let line = story.sentences[syntax.index]
+        let labels = ["主语", "谓语", "宾语或补足成分"]
+        let parts = [syntax.subject, syntax.verb, syntax.object]
+        let solved = revealed.count == parts.count
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(story.name).font(.headline)
+                        Spacer()
+                        Button("朗读", systemImage: "speaker.wave.2") { WordSpeech.shared.say(line.en) }
+                            .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                    }.id(-1)
+                    Text(line.en).font(.system(.title3, design: .serif)).lineSpacing(3)
+                    Text("找出主干，再确认逐项揭晓 · \(revealed.count)/3").font(.caption)
+                    ForEach(parts.indices, id: \.self) { i in
+                        Button { reveal(i) } label: {
+                            HStack {
+                                Image(systemName: revealed.contains(i) ? "lock.open" : "lock")
+                                VStack(alignment: .leading) {
+                                    Text(labels[i]).font(.caption.weight(.medium))
+                                    if revealed.contains(i) { Text(parts[i]).font(.body) }
+                                }
+                                Spacer()
+                            }.padding(8).frame(minHeight: 44)
+                            .background(ink.opacity(selected == i ? 0.17 : 0.04), in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(.rect)
+                        }.buttonStyle(.plain).id(i)
+                    }
+                    if solved {
+                        Text(line.zh).font(.headline).id(3)
+                        Text(syntax.note).font(.callout)
+                        Button(index + 1 < stories.count ? "下一句" : "完成分析") { finish(story.id) }
+                            .buttonStyle(.glassProminent)
+                    }
+                }.padding(10).foregroundStyle(ink)
+            }
+            .onChange(of: selected) { _, i in proxy.scrollTo(i) }
+            .onChange(of: solved) { _, complete in if complete { proxy.scrollTo(3, anchor: .top) } }
+        }
+        .id(story.id)
+        .arcadeControls { key in
+            switch key {
+            case .left, .up, .down, .right:
+                selected = PocketSelection.step(selected, by: key == .left || key == .up ? -1 : 1, count: 3)
+            case .confirm: if solved { finish(story.id) } else { reveal(selected) }
+            case .speak: WordSpeech.shared.say(line.en)
+            case .settings: settings()
+            case .back: dismiss()
+            }
+        }
+    }
+
+    private func reveal(_ i: Int) {
+        revealed.insert(i)
+        selected = (0..<3).first { !revealed.contains($0) } ?? i
+        PocketFX.play(.confirm)
+    }
+
+    private func finish(_ id: String) {
+        guard !done, stories.indices.contains(index), stories[index].id == id, revealed.count == 3 else { return }
+        WordSpeech.shared.stop()
+        journal.log("长难句")
+        selected = 0
+        revealed.removeAll()
+        if index + 1 < stories.count { index += 1 } else { done = true }
+    }
+
+    private var classic: some View {
         List {
             if done { Label("今日三句已完成", systemImage: "checkmark.seal.fill") }
             else if stories.indices.contains(index) {

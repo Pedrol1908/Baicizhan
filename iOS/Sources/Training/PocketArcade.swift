@@ -111,11 +111,11 @@ private struct ArcadeShelfMenu<Destination: View>: View {
         case .drill:
             return [
                 entry("confusion", "智能易混词本", "arrow.left.arrow.right", "\(records.pairs.count) 对", .confusion),
-                entry("context", "熟词僻义", "text.magnifyingglass", "语境辨义", .context),
+                entry("context", "熟词僻义", "text.magnifyingglass", "隐藏关", .context),
                 entry("contexts", "多语境记忆", "rectangle.on.rectangle", "一词两用", .contexts),
                 entry("targeted", "专项强化", "scope", "犹豫与听辨", .targeted),
                 entry("phrases", "高频搭配", "text.word.spacing", "10 题", .phrases),
-                entry("network", "词根词缀网络", "point.3.connected.trianglepath.dotted", "派生词", .network)
+                entry("network", "词根技能树", "point.3.connected.trianglepath.dotted", "派生词", .network)
             ]
         }
     }
