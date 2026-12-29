@@ -62,7 +62,7 @@ struct PocketPick {
 }
 
 enum PocketEvent {
-    case select, reveal, settings, next, swipe
+    case select, navigate, reveal, settings, next, swipe
     case submit(String), speak(String?), peek(String)
 }
 
@@ -94,11 +94,13 @@ struct PocketPractice<Tools: View>: View {
     let event: (PocketEvent) -> Void
     @ViewBuilder let tools: () -> Tools
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("pocket.case") private var casing = 0
+    @AppStorage(StudyAppearance.preference) private var tint = StudyAppearance.standard
     @State private var pick: PocketPick?
-    @State private var lastPress: TimeInterval = 0
     @State private var notice: PocketTurn?
+    @State private var reviewMove: PocketReviewMove?
 
-    private var palette: PocketPalette { PocketPalette(dark: scheme == .dark) }
+    private var palette: PocketPalette { PocketPalette(dark: scheme == .dark, casing: casing, tint: tint) }
     private var selected: PocketOption? { hidden ? nil : pick?.option(in: turn, options: options) }
     private var canChoose: Bool { round.feedback == nil && !hidden }
     private var audition: Bool {
@@ -114,6 +116,12 @@ struct PocketPractice<Tools: View>: View {
     }
 
     private func choose(_ direction: PocketDirection) {
+        if let feedback = round.feedback {
+            guard !feedback.correct || direction == .up || direction == .down else { return }
+            reviewMove = PocketReviewMove(direction: direction)
+            event(.navigate)
+            return
+        }
         guard canChoose, let option = options.first(where: { $0.direction == direction }) else { return }
         notice = nil
         if selected?.direction != direction {
@@ -123,20 +131,22 @@ struct PocketPractice<Tools: View>: View {
     }
 
     private func confirm() {
-        let now = ProcessInfo.processInfo.systemUptime
         if round.feedback != nil {
-            // A quick double press must not dismiss an explanation or settle a group.
-            guard now - lastPress > 0.26 else { return }
             event(.next)
         } else if hidden {
             event(.reveal)
         } else if let selected {
-            lastPress = now
             event(.submit(selected.value))
         } else {
             notice = turn
             UIAccessibility.post(notification: .announcement, argument: "请先选择一个方向")
         }
+    }
+
+    private func speak() {
+        guard replay else { return }
+        if audition && selected == nil { notice = turn; return }
+        event(.speak(audition ? selected?.value : nil))
     }
 
     var body: some View {
@@ -148,17 +158,27 @@ struct PocketPractice<Tools: View>: View {
                     .frame(width: w * 0.91, height: viewport.screenHeight)
                     .background(PocketBezel(width: w, palette: palette))
                     .padding(.top, viewport.top)
-                PocketDeck(width: w, selected: selected?.direction, canChoose: canChoose, canSpeak: replay,
+                PocketDeck(width: w, selected: selected?.direction, canChoose: canChoose || round.feedback != nil, canSpeak: replay,
                            animated: animated, confirmTitle: confirmTitle,
                            speechTitle: audition ? "试听所选单词" : "单词发音",
-                           choose: choose, confirm: confirm, speak: {
-                               if audition && selected == nil { notice = turn; return }
-                               event(.speak(audition ? selected?.value : nil))
-                           }, settings: { event(.settings) })
+                           choose: choose, confirm: confirm, speak: speak, settings: { event(.settings) })
                     .id(presentation)
                     .padding(.top, viewport.deckTop)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .background(palette.shell.ignoresSafeArea())
+        .pocketInput { key in
+            switch key {
+            case .up: choose(.up)
+            case .right: choose(.right)
+            case .down: choose(.down)
+            case .left: choose(.left)
+            case .confirm: confirm()
+            case .speak: speak()
+            case .settings: event(.settings)
+            case .back: back()
+            }
         }
     }
 
@@ -181,7 +201,7 @@ struct PocketPractice<Tools: View>: View {
                 if let feedback = round.feedback {
                     PocketVerdict(word: word, prompt: prompt, feedback: feedback, title: round.correctFeedbackTitle,
                                   correction: round.needsCorrection == true, choice: round.mistakenChoice,
-                                  pair: pair, palette: palette, accent: accent, replay: replay,
+                                  pair: pair, palette: palette, accent: accent, replay: replay, move: reviewMove,
                                   animate: animated && (page.accepted != nil || page.mistakeEntranceID != nil))
                         .id(turn)
                         .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { g in
@@ -210,6 +230,15 @@ struct PocketPractice<Tools: View>: View {
         return HStack(spacing: 5) {
             if let success = page.pocketSuccess, let start = page.turnStarted, round.feedback == nil {
                 PocketInstantResult(text: success, start: start, palette: palette).id(prompt.id)
+            } else if round.independentRun >= 2 {
+                HStack(spacing: 2) {
+                    Image(systemName: "flame.fill")
+                    Text("×\(round.independentRun)").monospacedDigit()
+                }
+                .foregroundStyle(palette.green)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("连续独立答对 \(round.independentRun) 题")
+                .accessibilityIdentifier("pocket.combo")
             } else {
                 Image(systemName: "book").accessibilityHidden(true)
             }
@@ -393,7 +422,7 @@ private struct PocketDiamond: View {
             .overlay(shape.strokeBorder(palette.ink.opacity(active ? 1 : 0.48), lineWidth: 1))
             .background(shape.fill(palette.ink.opacity(0.24)).offset(y: 1.5))
             .contentShape(.rect)
-            .animation(animated ? .easeOut(duration: 0.075) : nil, value: active)
+            .animation(animated ? .easeOut(duration: 0.07) : nil, value: active)
         }
         .buttonStyle(.plain)
         .modifier(HoldAction(title: "展开选项", active: true) { peek(option.fullText) })

@@ -118,11 +118,36 @@ struct ExamPaper: Identifiable, Sendable {
 struct ExamReadingList: View {
     let journal: TrainingJournal
     @State private var band: String
+    @Environment(\.pocketFull) private var handheld
+    @State private var chosenPaper: String?
     init(journal: TrainingJournal, band: String = "cet4") {
         self.journal = journal
         _band = State(initialValue: band)
     }
     var body: some View {
+        if handheld {
+            let papers = (ExamPaper.catalog[band] ?? []).map { code in
+                PocketRow(ExamPaper(band: band, code: code).title, "doc.text", id: "exam.paper." + code) {
+                    chosenPaper = code
+                }
+            }
+            let change = PocketRow("切换级别", "arrow.left.arrow.right",
+                                   detail: band == "cet4" ? "四级" : "六级", id: "exam.band") {
+                band = band == "cet4" ? "cet6" : "cet4"
+            }
+            PocketMenu(title: "真题阅读", subtitle: "35 分钟 · 30 题", rows: [change] + papers) {
+                Link("第三方整理 · 可能有校对误差 · 查看来源", destination: ExamPaper.source)
+                    .font(.footnote).padding(.vertical, 4)
+            }
+            .navigationDestination(item: $chosenPaper) { code in
+                PaperSections(paper: ExamPaper(band: band, code: code), journal: journal)
+            }
+        } else {
+            standardList
+        }
+    }
+
+    private var standardList: some View {
         List {
             Picker("级别", selection: $band) {
                 Text("英语四级").tag("cet4")
@@ -148,7 +173,50 @@ private struct PaperSections: View {
     @State private var importing = false
     @State private var attempt = UUID()
     @State private var file: URL?
+    @Environment(\.pocketFull) private var handheld
+    @State private var exercise: String?
+
+    private var modes: [PocketRow] {
+        let timed = PocketRow("限时模拟", "timer", detail: "35 分钟 · 30 题", id: "exam.timed") { exercise = "timed" }
+        return [timed] + ExamPaper.Section.allCases.map { section in
+            PocketRow(section.name, "doc.text.magnifyingglass", detail: "10 题", id: "exam." + section.rawValue) {
+                exercise = section.rawValue
+            }
+        }
+    }
     var body: some View {
+        Group {
+            if handheld && !loaded.isEmpty {
+                PocketMenu(title: "选择题型", rows: modes)
+                    .navigationDestination(item: $exercise) { item in
+                        if let section = ExamPaper.Section(rawValue: item), let questions = loaded[section] {
+                            ExamExercise(section: section, questions: questions, journal: journal)
+                        } else {
+                            ExamExercise(section: .cloze, questions: ExamPaper.Section.allCases.flatMap { loaded[$0] ?? [] },
+                                         journal: journal, timed: true)
+                        }
+                    }
+            } else {
+                standardSections
+            }
+        }
+        .navigationTitle(paper.title).navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            if let url = try? result.get() { file = url; attempt = UUID() }
+        }
+        .task(id: attempt) {
+            guard loaded.isEmpty else { return }
+            failure = nil
+            do { loaded = try await paper.load(importing: file) }
+            catch {
+                if !Task.isCancelled {
+                    failure = file == nil ? "试卷暂时不可用。可重试或导入原站的同一份 JSON 文件。" : "文件不匹配，或阅读题、答案不完整。"
+                }
+            }
+        }
+    }
+
+    private var standardSections: some View {
         List {
             if let failure {
                 Text(failure)
@@ -173,19 +241,6 @@ private struct PaperSections: View {
                 }
             }
         }
-        .navigationTitle(paper.title).navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            if let url = try? result.get() { file = url; attempt = UUID() }
-        }
-        .task(id: attempt) {
-            failure = nil
-            do { loaded = try await paper.load(importing: file) }
-            catch {
-                if !Task.isCancelled {
-                    failure = file == nil ? "试卷暂时不可用。可重试或导入原站的同一份 JSON 文件。" : "文件不匹配，或阅读题、答案不完整。"
-                }
-            }
-        }
     }
 }
 
@@ -200,11 +255,17 @@ private struct ExamExercise: View {
     @State private var answers: [Int: String] = [:]
     @State private var submitted = false
     @State private var showText = false
+    @State private var focus = 0
+    @Environment(\.pocketFull) private var handheld
+    @Environment(\.pocketInk) private var ink
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pocketQuickSettings) private var settings
     private var correct: Int { questions.filter { answers[$0.id] == $0.answer }.count }
 
     private func submit() {
         guard !submitted else { return }
         submitted = true
+        if handheld { PocketFX.play(.finish) }
         showText = false
         journal.log(timed ? "真题阅读限时模考" : "真题 · " + section.name, correct: correct, count: questions.count)
         offset = questions.firstIndex { answers[$0.id] != $0.answer } ?? 0
@@ -215,8 +276,32 @@ private struct ExamExercise: View {
         if timeLeft == 0 { submit() }
     }
 
-    var body: some View {
+    private func choose(_ choice: ExamPaper.Option, question: Int) {
+        tick()
+        guard !submitted, questions[offset].id == question else { return }
+        answers[question] = choice.id
+        if handheld { PocketFX.play(.confirm) }
+    }
+
+    private func handle(_ key: PocketKey) {
+        guard !showText else { return }
         let q = questions[offset]
+        switch key {
+        case .up, .down:
+            focus = PocketSelection.step(focus, by: key == .up ? -1 : 1, count: q.choices.count)
+            PocketFX.play(.move)
+        case .left, .right:
+            offset = min(questions.count - 1, max(0, offset + (key == .left ? -1 : 1)))
+        case .confirm:
+            guard q.choices.indices.contains(focus), !submitted else { return }
+            choose(q.choices[focus], question: q.id)
+        case .speak: showText = true
+        case .settings: settings()
+        case .back: dismiss()
+        }
+    }
+
+    private func answerSheet(_ q: ExamPaper.Item) -> some View {
         List {
             Section {
                 if submitted {
@@ -238,25 +323,49 @@ private struct ExamExercise: View {
                 Button("阅读原文", systemImage: "doc.text") { showText = true }
             }
             Section {
-                Text("\(q.id). \(q.prompt)").font(.headline).textSelection(.enabled)
+                if handheld {
+                    Text("上下选项 · 蓝键确认 · 左右换题").font(.caption).foregroundStyle(ink)
+                }
+                Text("\(q.id). \(q.prompt)").font(.headline).textSelection(.enabled).id("exam.stem")
                 if submitted {
                     Text("你的答案 \(answers[q.id] ?? "–")    参考答案 \(q.answer)").bold()
                     if !q.note.isEmpty { Text(q.note).font(.callout).foregroundStyle(.secondary) }
                 }
-                ForEach(q.choices) { choice in
+                ForEach(q.choices.indices, id: \.self) { i in
+                    let choice = q.choices[i]
                     let chosen = answers[q.id] == choice.id
                     Button {
-                        tick()
-                        if !submitted { answers[q.id] = choice.id }
+                        focus = i
+                        choose(choice, question: q.id)
                     } label: {
                         HStack {
+                            if handheld {
+                                Image(systemName: "arrowtriangle.right.fill").font(.caption)
+                                    .opacity(focus == i ? 1 : 0)
+                            }
                             Image(systemName: chosen ? "largecircle.fill.circle" : "circle")
                             Text((timed ? (36...45).contains(q.id) : section == .matching) ? choice.text : "\(choice.id)   \(choice.text)")
                         }.foregroundStyle(submitted && q.answer == choice.id ? Color.green : Color.primary)
-                    }.disabled(submitted)
+                    }.disabled(submitted).id("exam.answer.\(i)")
                 }
             }
         }
+    }
+
+    var body: some View {
+        let q = questions[offset]
+        ScrollViewReader { proxy in
+            answerSheet(q)
+                .onChange(of: offset) { _, _ in
+                    guard handheld else { return }
+                    focus = q.choices.firstIndex { $0.id == answers[q.id] } ?? 0
+                    proxy.scrollTo("exam.stem", anchor: .top)
+                }
+                .onChange(of: focus) { _, new in
+                    if handheld { proxy.scrollTo("exam.answer.\(new)") }
+                }
+        }
+        .arcadeControls(expanded: true, handle)
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Button("上一题") { offset -= 1 }.disabled(offset == 0)

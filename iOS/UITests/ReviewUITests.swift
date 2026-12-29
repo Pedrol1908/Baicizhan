@@ -42,6 +42,91 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    private func launchConsole() throws -> XCUIApplication {
+        continueAfterFailure = false
+        let target = Word(text: "adapt", meaning: "适应", example: "We adapt to change.", phoneticUS: "əˈdæpt")
+        let others = [Word(text: "adopt", meaning: "采用"), Word(text: "accept", meaning: "接受"),
+                      Word(text: "affect", meaning: "影响")]
+        return try pocketApp(Fixture(words: [target] + others, progress: [target.id: Due()]),
+                             arguments: ["-pocket.full", "YES", "-study.autoNext", "NO",
+                                         "-study.font.zh", "ark12", "-study.font.en", "ark12"])
+    }
+
+    @MainActor
+    func testPocketConsoleFiveTabsAndDirectionalNavigation() throws {
+        let app = try launchConsole()
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 25))
+        let pad = app.buttons["pocket.pad.1"]
+        XCTAssertTrue(pad.waitForExistence(timeout: 10))
+        XCTAssertTrue(pad.isHittable)
+        capture(app, name: "pocket-home")
+        let entries = ["pocket.books", "training.duel", "pocket.profile", "pocket.settings.appearance"]
+        let names = ["books", "arcade", "progress", "system"]
+        for i in entries.indices {
+            pad.tap()
+            let entry = app.buttons[entries[i]]
+            XCTAssertTrue(entry.waitForExistence(timeout: 12), entries[i])
+            XCTAssertTrue(entry.isHittable)
+            XCTAssertTrue(app.buttons["pocket.tab.\(i + 1)"].isSelected)
+            capture(app, name: "pocket-" + names[i])
+        }
+        app.buttons["pocket.confirm"].tap()
+        XCTAssertTrue(app.buttons["pocket.option.0"].waitForExistence(timeout: 12))
+        capture(app, name: "pocket-appearance")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["pocket.tab.0"].waitForExistence(timeout: 12))
+        app.buttons["pocket.tab.0"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        XCTAssertTrue(app.buttons["session.pause"].waitForExistence(timeout: 12))
+        app.buttons["session.pause"].tap()
+        let resume = app.buttons["session.continue"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 12))
+        capture(app, name: "pocket-paused")
+        resume.tap()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 12))
+        XCTAssertEqual(app.buttons.matching(identifier: "pocket.choice").count, 4)
+    }
+
+    @MainActor
+    func testPocketConsoleTwoPlayersAndProfile() throws {
+        let app = try launchConsole()
+        let progress = app.buttons["pocket.tab.3"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 25))
+        progress.tap()
+        let profile = app.buttons["pocket.profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        XCTAssertTrue(app.navigationBars["玩家档案"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any)["pocket.profile.summary"].firstMatch.waitForExistence(timeout: 12))
+        capture(app, name: "pocket-achievements")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let arcade = app.buttons["pocket.tab.2"]
+        XCTAssertTrue(arcade.waitForExistence(timeout: 10))
+        arcade.tap()
+        let duel = app.buttons["training.duel"]
+        XCTAssertTrue(duel.waitForExistence(timeout: 10))
+        duel.tap()
+        let action = app.buttons["arcade.confirm"]
+        for player in 1...2 {
+            let next = app.staticTexts["arcade.handoff"]
+            XCTAssertTrue(next.waitForExistence(timeout: 12))
+            XCTAssertTrue(next.label.contains(String(player)))
+            action.tap()
+            let option = app.buttons["arcade.choice.0"]
+            XCTAssertTrue(option.waitForExistence(timeout: 10))
+            XCTAssertFalse(action.isEnabled)
+            option.tap()
+            XCTAssertTrue(action.isEnabled)
+            if player == 1 { capture(app, name: "pocket-duel") }
+            action.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["arcade.feedback"].firstMatch.waitForExistence(timeout: 10))
+            action.tap()
+        }
+    }
+
+    @MainActor
     func testPocketLearningMistakeCorrectionThreeCuesAndSettlement() throws {
         continueAfterFailure = false
         let target = Word(text: "adapt", meaning: "适应", example: "It takes time to adapt to change.",
@@ -112,6 +197,7 @@ final class ReviewUITests: XCTestCase {
             blue.tap()
         }
         XCTAssertTrue(app.staticTexts["新学完成"].waitForExistence(timeout: 8))
+        capture(app, name: "pocket-settlement")
     }
 
     @MainActor

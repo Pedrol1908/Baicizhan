@@ -20,6 +20,7 @@ jobs:
         run: |
           /usr/libexec/PlistBuddy -c "Add :BuildCommit string $(git rev-parse --short HEAD)" Resources/Info.plist
           xcodebuild -version
+          xcrun swiftc -frontend -parse $(find Sources Shared Tests UITests -name "*.swift")
           xcrun --sdk iphoneos --show-sdk-version
           # Use the upstream universal binary. Homebrew only bottles XcodeGen on arm64.
           curl -fsSL --retry 3 --max-time 90 -o "$RUNNER_TEMP/xcodegen.zip" \
@@ -86,6 +87,7 @@ jobs:
         run: |
           /usr/libexec/PlistBuddy -c "Add :BuildCommit string $(git rev-parse --short HEAD)" Resources/Info.plist
           xcodebuild -version
+          xcrun swiftc -frontend -parse $(find Sources Shared Tests UITests -name "*.swift")
           xcrun --sdk iphoneos --show-sdk-version
           # Use the upstream universal binary. Homebrew only bottles XcodeGen on arm64.
           curl -fsSL --retry 3 --max-time 90 -o "$RUNNER_TEMP/xcodegen.zip" \
@@ -156,7 +158,7 @@ jobs:
           retention-days: 14
 
       - name: Capture handheld practice on the simulator
-        timeout-minutes: 24
+        timeout-minutes: 34
         run: |
           set -eo pipefail
           xcrun simctl io "$UDID" recordVideo --codec=h264 pocket.mp4 > pocket-recorder.log 2>&1 &
@@ -169,6 +171,8 @@ jobs:
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketLearningMistakeCorrectionThreeCuesAndSettlement \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketReviewSettingsRetryAndTimerDoNotStealTheNextPress \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketFontSettingsKeepTheAnswerAndAllowAnotherSelection \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleFiveTabsAndDirectionalNavigation \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleTwoPlayersAndProfile \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketCompactDarkReviewAndInstantAdvance \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee pocket-tests.log | awk '/Test Case |error:|Executed |TEST.*(SUCCEEDED|FAILED)/ { print; fflush() }'
 
@@ -201,6 +205,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('iOS/pocket-tests.log') != ''
         with:
+          compression-level: 1
           name: VocabularyPractice-pocket-motion
           path: |
             iOS/pocket.mp4

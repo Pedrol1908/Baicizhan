@@ -11,8 +11,27 @@ private let listeningUIFixture: URL? = ProcessInfo.processInfo.environment["VOCA
 struct VocabularyPracticeApp: App {
     @State private var store = AccountProfiles().guestStore()
 
+    // New installs of this experimental app start on the five-button menu.
+    // Preserve the two existing choices of 0.28 and isolated UI fixtures.
+    private static func prepareInterface() {
+        let prefs = UserDefaults.standard
+        guard prefs.object(forKey: "pocket.full") == nil else { return }
+        let fresh = prefs.object(forKey: PocketMode.preference) == nil &&
+            prefs.object(forKey: StudyAppearance.preference) == nil &&
+            prefs.object(forKey: ChineseFace.preference) == nil &&
+            prefs.object(forKey: EnglishFace.preference) == nil
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-AppleLanguages") || ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("VOCABULARY_UI_TEST") }) {
+            return
+        }
+        #endif
+        if fresh { prefs.set(true, forKey: PocketMode.preference) }
+        prefs.set(fresh, forKey: "pocket.full")
+    }
+
     #if DEBUG && targetEnvironment(simulator)
     init() {
+        Self.prepareInterface()
         if let fixture = reviewUIFixture {
             let file = URL.temporaryDirectory.appending(path: "review-ui-test-\(UUID().uuidString).json")
             do {
@@ -34,11 +53,14 @@ struct VocabularyPracticeApp: App {
             _store = State(initialValue: StudyStore(stateURL: file))
         }
     }
+    #else
+    init() { Self.prepareInterface() }
     #endif
 
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
+                .pocketDevices()
                 .task { await Task.detached(priority: .utility) {
                     WordInsight.prepare()
                     _ = PaperIndex.uk.count
@@ -122,7 +144,53 @@ private struct AccountTabs: View {
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
     @Environment(\.scenePhase) private var phase
     @State private var presentation: RoundPresentation?
+    @AppStorage(PocketMode.preference) private var pocket = false
+    @AppStorage("pocket.full") private var full = false
+    private var useShell: Bool { pocket && full }
     var body: some View {
+        Group {
+            if useShell {
+                PocketShell(store: store, account: account, openRound: { presentation = RoundPresentation(id: $0) })
+            } else {
+                classicTabs
+            }
+        }
+        .onAppear { RoundActivity.endPrevious() }
+        .background {
+            PracticeWidgetObserver(store: store, account: account, inPractice: presentation != nil)
+        }
+        .task(id: phase == .active && account.signedIn) {
+            guard phase == .active, account.signedIn else { return }
+            while !Task.isCancelled {
+                await account.refreshBooks()
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+        .tint(appearance.accent)
+        .environment(\.practicePresented, presentation != nil)
+        .fullScreenCover(item: $presentation) { item in
+            PracticeView(store: store, account: account, roundID: item.id) { next in
+                presentation = RoundPresentation(id: next)
+            }
+            .environment(\.pocketActive, true)
+            #if DEBUG && targetEnvironment(simulator)
+            .modifier(TestPracticeViewport())
+            #endif
+        }
+        .environment(\.pocketFull, useShell)
+        .environment(\.studyAppearance, appearance)
+        .modifier(StudyFontScope())
+        .alert("操作未完成", isPresented: Binding(
+            get: { store.alert != nil && presentation == nil },
+            set: { shown in if !shown { store.alert = nil } }
+        )) {
+            Button("好", role: .cancel) { store.alert = nil }
+        } message: {
+            Text(store.alert ?? "")
+        }
+    }
+
+    private var classicTabs: some View {
         TabView {
             Tab("今天", systemImage: "sun.max") {
                 TodayView(store: store, account: account, openRound: { presentation = RoundPresentation(id: $0) })
@@ -140,38 +208,7 @@ private struct AccountTabs: View {
                 SettingsView(store: store, account: account)
             }
         }
-        .onAppear { RoundActivity.endPrevious() }
-        .background {
-            PracticeWidgetObserver(store: store, account: account, inPractice: presentation != nil)
-        }
-        .task(id: phase == .active && account.signedIn) {
-            guard phase == .active, account.signedIn else { return }
-            while !Task.isCancelled {
-                await account.refreshBooks()
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            }
-        }
-        .tint(appearance.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .environment(\.practicePresented, presentation != nil)
-        .fullScreenCover(item: $presentation) { item in
-            PracticeView(store: store, account: account, roundID: item.id) { next in
-                presentation = RoundPresentation(id: next)
-            }
-            #if DEBUG && targetEnvironment(simulator)
-            .modifier(TestPracticeViewport())
-            #endif
-        }
-        .environment(\.studyAppearance, appearance)
-        .modifier(StudyFontScope())
-        .alert("操作未完成", isPresented: Binding(
-            get: { store.alert != nil && presentation == nil },
-            set: { shown in if !shown { store.alert = nil } }
-        )) {
-            Button("好", role: .cancel) { store.alert = nil }
-        } message: {
-            Text(store.alert ?? "")
-        }
     }
 }
 

@@ -4,7 +4,6 @@ struct SettingsView: View {
     @AppStorage(RecallDelay.preference) private var recallDelay = RecallDelay.off
     @AppStorage(RoundActivity.preference) private var showLive = true
     @AppStorage(StudyAppearance.preference) private var appearance: StudyAppearance = .standard
-    @AppStorage(PocketMode.preference) private var pocket = false
     let store: StudyStore
     let account: AccountSession
 
@@ -22,9 +21,10 @@ struct SettingsView: View {
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("settings.theme")
                     }
-                    Toggle(isOn: $pocket) {
-                        Label("掌机模式", systemImage: "gamecontroller")
-                    }.accessibilityIdentifier("settings.pocket")
+                    PocketModePicker()
+                    NavigationLink { PocketAppearanceSettings(store: store) } label: {
+                        Label("掌机外观与按键", systemImage: "gamecontroller")
+                    }.accessibilityIdentifier("settings.hardware")
                     StudyFontLink()
                     NavigationLink { CoverEditor() } label: {
                         Label("首页封面", systemImage: "photo.on.rectangle")

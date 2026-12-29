@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.28.0</string>
+	<string>0.34.0</string>
 	<key>CFBundleVersion</key>
-	<string>64</string>
+	<string>65</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>点开始跟读后，麦克风用于在本机评估朗读节奏和音量变化。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -32,7 +32,14 @@
 	<string>$(VOCABULARY_GROUP)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>UIAppFonts</key>
+	<key>GCSupportsControllerUserInteraction</key>
+    <true/>
+    <key>GCSupportedGameControllers</key>
+    <array>
+        <dict><key>ProfileName</key><string>ExtendedGamepad</string></dict>
+        <dict><key>ProfileName</key><string>MicroGamepad</string></dict>
+    </array>
+    <key>UIAppFonts</key>
 	<array>
 		<string>ark-pixel-12px-proportional-zh_hans.ttf</string>
 		<string>ark-pixel-10px-proportional-latin.ttf</string>

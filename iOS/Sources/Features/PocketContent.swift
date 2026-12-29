@@ -108,6 +108,30 @@ struct PocketCue: View {
     }
 }
 
+/// Repeated presses of the same direction must scroll independently.
+struct PocketReviewMove: Equatable {
+    let direction: PocketDirection
+    private(set) var id = UUID()
+}
+
+private struct PocketVerdictMark: Shape {
+    let correct: Bool
+    func path(in rect: CGRect) -> Path {
+        let pixels: [Int] = correct ?
+            [0, 0x003, 0x007, 0x00e, 0x11c, 0x1b8, 0x0f0, 0x060, 0] :
+            [0, 0x0c6, 0x06c, 0x038, 0x010, 0x038, 0x06c, 0x0c6, 0]
+        let unit = min(rect.width, rect.height) / 9
+        var path = Path()
+        for (y, line) in pixels.enumerated() {
+            for x in 0..<9 where line & (1 << (8 - x)) != 0 {
+                path.addRect(CGRect(x: rect.minX + CGFloat(x) * unit, y: rect.minY + CGFloat(y) * unit,
+                                    width: unit, height: unit))
+            }
+        }
+        return path
+    }
+}
+
 struct PocketVerdict: View {
     @Environment(\.studyFonts) private var fonts
     let word: VocabularyWord
@@ -120,8 +144,12 @@ struct PocketVerdict: View {
     let palette: PocketPalette
     let accent: PracticeAccent
     let replay: Bool
+    let move: PocketReviewMove?
     let animate: Bool
     @State private var presented = false
+    @State private var examplePage = false
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var offset: CGFloat = 0
 
     private var correct: Bool { feedback.correct }
     private var tint: Color { correct ? palette.green : palette.red }
@@ -134,7 +162,13 @@ struct PocketVerdict: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Label(headline, systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+            Label {
+                Text(headline)
+            } icon: {
+                PocketVerdictMark(correct: correct).fill(tint).frame(width: 18, height: 18)
+                    .modifier(ShakeTile(amount: !correct && animate && presented ? 1 : 0))
+                    .accessibilityHidden(true)
+            }
                 .font(fonts.chinese(15, .system(size: 15, weight: .bold))).foregroundStyle(tint)
                 .lineLimit(1).minimumScaleFactor(0.78)
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
@@ -143,27 +177,59 @@ struct PocketVerdict: View {
                 .accessibilityIdentifier(correct ? "pocket.correct" : "pocket.miss")
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    if correct { success } else { mistake }
+                    if correct || examplePage { success }
+                    else { mistake }
                     if let sentence = word.example, !sentence.isEmpty {
                         ExampleText(sentence: sentence, word: word, revealed: true)
                     }
-                    if correct {
+                    if correct || examplePage {
                         tip(MemoryCue.tip(for: word))
+                    }
+                    if !correct {
+                        Button {
+                            switchPage(!examplePage)
+                        } label: {
+                            Label(examplePage ? "← 返回错词对比" : "单词与助记 →",
+                                  systemImage: examplePage ? "rectangle.split.2x1" : "text.book.closed")
+                                .font(.footnote.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("pocket.contrast.page")
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 7)
-            }.scrollBounceBehavior(.basedOnSize)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollPosition($scroll)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, value in
+                offset = value
+            }
+            .onChange(of: move) { _, action in
+                guard let action else { return }
+                switch action.direction {
+                case .up, .down:
+                    let next = max(0, offset + (action.direction == .up ? -90 : 90))
+                    withAnimation(animate ? .easeOut(duration: 0.12) : nil) { scroll.scrollTo(y: next) }
+                case .left, .right:
+                    if !correct { switchPage(action.direction == .right) }
+                }
+            }
         }
         .padding(.vertical, 5)
         .opacity(animate && !presented ? 0.72 : 1)
-        .offset(x: animate && !correct && !presented ? 6 : 0,
-                y: animate && correct && !presented ? 4 : 0)
+        .offset(y: animate && !presented ? 5 : 0)
         .onAppear {
             guard animate else { return }
-            withAnimation(.easeOut(duration: correct ? 0.14 : 0.18)) { presented = true }
+            withAnimation(.easeOut(duration: correct ? 0.12 : 0.18)) { presented = true }
         }
+    }
+
+    private func switchPage(_ showExample: Bool) {
+        examplePage = showExample
+        scroll.scrollTo(edge: .top)
     }
 
     private var success: some View {
@@ -178,7 +244,17 @@ struct PocketVerdict: View {
     }
 
     @ViewBuilder private var mistake: some View {
-        if let choice {
+        if prompt.kind == .spelling {
+            // Bound per-letter styling on pasted input. Grading still sees the entire response.
+            let response = feedback.response.prefix(96)
+            let shown = response.endIndex == feedback.response.endIndex ? String(response) : String(response) + "…"
+            MistakeWordGrid(target: word.text, wrong: shown, meaning: word.studyMeaning, otherGloss: nil)
+            if let line = word.spellingCorrection(feedback.response) {
+                Text(line).font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.red).accessibilityIdentifier("practice.correction")
+            }
+            tip(MemoryCue.tip(for: word))
+        } else if let choice {
             let prepared = pair.map { PreparedMistake.make(word, choice: choice, kind: prompt.kind, pair: $0) }
             MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
                             otherGloss: prepared?.otherGloss ?? choice.meaning ?? choice.title)

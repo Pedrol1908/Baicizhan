@@ -32,11 +32,24 @@ struct ArticleReader: View {
     @State private var loop = ReadingLoop()
     @State private var translated = Set<Int>()
     @State private var lookup: ReadingLookup?
+    @Environment(\.pocketFull) private var handheld
+    @Environment(\.pocketInk) private var ink
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.pocketQuickSettings) private var settings
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if handheld {
+                        HStack(spacing: 10) {
+                            ArcadeSprite(icon: .book).fill(ink, style: FillStyle(antialiased: false))
+                                .frame(width: 40, height: 25).accessibilityHidden(true)
+                            Text("左右换句 · 上下翻页 · 蓝键连续朗读").font(.caption)
+                        }.foregroundStyle(ink).id("reader.start")
+                    }
                     Text(story.title).font(fonts.english(34, .system(.largeTitle, design: .serif, weight: .bold), weight: .bold, relativeTo: .largeTitle))
                     Text(story.name).font(fonts.chinese(17, .headline, relativeTo: .headline))
                     if let url = URL(string: story.url) {
@@ -61,19 +74,46 @@ struct ArticleReader: View {
                         ReadingQuiz(story: story, journal: journal)
                     } label: {
                         Label("开始阅读测试", systemImage: "checklist").frame(maxWidth: .infinity)
-                    }.buttonStyle(.glassProminent).accessibilityIdentifier("reader.quiz")
-                }.frame(maxWidth: 650).padding(18).frame(maxWidth: .infinity)
+                    }.buttonStyle(.glassProminent).accessibilityIdentifier("reader.quiz").id("reader.end")
+                }.frame(maxWidth: 650).padding(handheld ? 10 : 18).frame(maxWidth: .infinity)
             }
             .onChange(of: index) { _, i in
-                if playing { withAnimation { proxy.scrollTo(i, anchor: .center) } }
+                if playing { withAnimation(reduced ? nil : .easeOut(duration: 0.16)) { proxy.scrollTo(i, anchor: .center) } }
             }
             .onChange(of: playing) { _, active in
-                if active { withAnimation { proxy.scrollTo(index, anchor: .center) } }
+                if active { withAnimation(reduced ? nil : .easeOut(duration: 0.16)) { proxy.scrollTo(index, anchor: .center) } }
+            }
+            .arcadeControls(expanded: true) { key in
+                guard lookup == nil else { return }
+                switch key {
+                case .left: move(-1)
+                case .right: move(1)
+                case .up, .down:
+                    pause()
+                    let next = index + (key == .up ? -3 : 3)
+                    if next < 0 {
+                        index = 0
+                        proxy.scrollTo("reader.start", anchor: .top)
+                    } else if next >= story.sentences.count {
+                        index = max(0, story.sentences.count - 1)
+                        proxy.scrollTo("reader.end", anchor: .bottom)
+                    } else {
+                        index = next
+                        proxy.scrollTo(next, anchor: .top)
+                    }
+                case .confirm: if playing { pause() } else { play(index, continuous: true) }
+                case .speak: play(index, continuous: false)
+                case .settings: pause(); settings()
+                case .back: pause(); dismiss()
+                }
             }
         }
         .navigationTitle("外刊精读").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { controls }
-        .background(theme.canvas.ignoresSafeArea())
+        .background {
+            if handheld { PocketPalette(dark: scheme == .dark).lcd }
+            else { theme.canvas.ignoresSafeArea() }
+        }
         .sheet(item: $lookup) { item in
             ReadingWordSheet(item: item, story: story, profile: profile)
                 .presentationDetents([.medium, .large])
@@ -171,9 +211,9 @@ struct ArticleReader: View {
                     .disabled(loop.a == nil || index < (loop.a ?? 0))
                 Button("清除循环") { loop = ReadingLoop() }.disabled(loop.a == nil)
             }.font(.subheadline).buttonStyle(.borderless)
-        }.padding(.horizontal, 22).padding(.vertical, 12)
+        }.padding(.horizontal, handheld ? 10 : 22).padding(.vertical, handheld ? 8 : 12)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
-            .padding(.horizontal).padding(.bottom, 4)
+            .padding(.horizontal, handheld ? 4 : 16).padding(.bottom, 4)
     }
 
     private func mark(_ i: Int?) -> String { i.map { String($0 + 1) } ?? "·" }

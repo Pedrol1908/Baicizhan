@@ -34,9 +34,37 @@ enum PocketDirection: Int, CaseIterable, Identifiable {
 
 struct PocketPalette {
     let dark: Bool
-    var shell: Color { dark ? Color(white: 0.145) : Color(white: 0.958) }
-    var ink: Color { dark ? Color(red: 0.81, green: 0.94, blue: 0.85) : Color(red: 0.13, green: 0.23, blue: 0.20) }
-    var lcd: Color { dark ? Color(red: 0.10, green: 0.19, blue: 0.17) : Color(red: 0.89, green: 0.93, blue: 0.87) }
+    private let casing: Int
+    private let tint: StudyAppearance
+    init(dark: Bool, casing: Int? = nil, tint: StudyAppearance? = nil) {
+        self.dark = dark
+        let defaults = UserDefaults.standard
+        self.casing = casing ?? defaults.integer(forKey: "pocket.case")
+        self.tint = tint ?? StudyAppearance(rawValue: defaults.string(forKey: StudyAppearance.preference) ?? "") ?? .standard
+    }
+
+    var shell: Color {
+        switch casing {
+        case 1: Color(white: 0.958)
+        case 2: Color(white: 0.145)
+        case 3: Color(red: 0.74, green: 0.73, blue: 0.69)
+        default: dark ? Color(white: 0.145) : Color(white: 0.958)
+        }
+    }
+    var ink: Color {
+        switch tint {
+        case .standard: dark ? Color(red: 0.81, green: 0.94, blue: 0.85) : Color(red: 0.13, green: 0.23, blue: 0.20)
+        case .sky: dark ? Color(red: 0.80, green: 0.92, blue: 1) : Color(red: 0.08, green: 0.21, blue: 0.34)
+        case .ivory: dark ? Color(red: 0.97, green: 0.91, blue: 0.77) : Color(red: 0.26, green: 0.21, blue: 0.13)
+        }
+    }
+    var lcd: Color {
+        switch tint {
+        case .standard: dark ? Color(red: 0.10, green: 0.19, blue: 0.17) : Color(red: 0.89, green: 0.93, blue: 0.87)
+        case .sky: dark ? Color(red: 0.11, green: 0.16, blue: 0.20) : Color(red: 0.85, green: 0.92, blue: 0.97)
+        case .ivory: dark ? Color(red: 0.19, green: 0.17, blue: 0.14) : Color(red: 0.97, green: 0.93, blue: 0.83)
+        }
+    }
     var green: Color { dark ? Color(red: 0.52, green: 0.98, blue: 0.71) : Color(red: 0.04, green: 0.40, blue: 0.23) }
     var red: Color { dark ? Color(red: 1, green: 0.67, blue: 0.61) : Color(red: 0.69, green: 0.20, blue: 0.15) }
 }
@@ -75,6 +103,25 @@ struct PocketViewport {
     }
 }
 
+struct PocketLCD: View {
+    let palette: PocketPalette
+    @AppStorage("pocket.texture") private var texture = 0.30
+    @AppStorage("pocket.light") private var light = 0.45
+
+    var body: some View {
+        ZStack {
+            palette.lcd
+            if light > 0 {
+                LinearGradient(colors: [.white.opacity(light * (palette.dark ? 0.09 : 0.26)), .clear,
+                                        .black.opacity(light * 0.06)], startPoint: .top, endPoint: .bottom)
+            }
+            if texture > 0 {
+                Image(uiImage: PocketFinish.lcd).resizable(resizingMode: .tile).opacity(texture)
+            }
+        }.accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
 struct PocketBezel: View {
     let width: CGFloat
     let palette: PocketPalette
@@ -87,9 +134,7 @@ struct PocketBezel: View {
                 .overlay(surround.strokeBorder(.black.opacity(0.16), lineWidth: 1))
                 .padding(-width * 0.018)
                 .shadow(color: .white.opacity(palette.dark ? 0.10 : 0.90), radius: 0.6, y: 1.5)
-            rim.fill(palette.lcd)
-            Image(uiImage: PocketFinish.lcd).resizable(resizingMode: .tile)
-                .opacity(palette.dark ? 0.28 : 0.30).clipShape(rim)
+            PocketLCD(palette: palette).clipShape(rim)
             rim.strokeBorder(.black.opacity(0.23), lineWidth: 4).blur(radius: 4).clipShape(rim)
             rim.strokeBorder(.black.opacity(0.65), lineWidth: 1)
         }
@@ -130,16 +175,21 @@ struct PocketCross: Shape {
 /// utility buttons independently tappable on a 320-point display.
 struct PocketDeckLayout {
     let width: CGFloat
-    var pad: CGFloat { width * 0.274 }
+    var scale: CGFloat = 1
+    var offset: CGFloat = 0
+    var pad: CGFloat { max(86, width * 0.274 * scale) }
     var arm: CGFloat { max(31.7, pad * 0.365) }
     var keySpacing: CGFloat { max(22, width * 0.061) }
     var center: CGPoint {
         let leftKey = width / 2 - keySpacing
-        return CGPoint(x: min(width * 0.212, leftKey - arm - 34), y: width * 0.207)
+        let floor = arm + max(23, pad / 6)
+        let x = min(width * 0.212, leftKey - arm - max(34, pad / 6 + 13))
+        let y = min(width * 0.44 - floor, width * (0.207 + offset), width * 0.32 - 29)
+        return CGPoint(x: x, y: max(floor, y))
     }
     var speaker: CGPoint { CGPoint(x: width / 2 - keySpacing, y: width * 0.32) }
     var settings: CGPoint { CGPoint(x: width / 2 + keySpacing, y: width * 0.32) }
-    var confirm: CGPoint { CGPoint(x: width * 0.79, y: width * 0.179) }
+    var confirm: CGPoint { CGPoint(x: width * 0.79, y: width * (0.179 + offset)) }
 }
 
 private struct PocketPad: View {
@@ -150,6 +200,29 @@ private struct PocketPad: View {
     let animated: Bool
     let choose: (PocketDirection) -> Void
     @GestureState private var touching = false
+    @State private var repeating = false
+    @State private var repeatTask: Task<Void, Never>?
+    @State private var dragged = false
+
+    private func stop() {
+        repeatTask?.cancel()
+        repeatTask = nil
+    }
+    private func beginHold(_ point: CGPoint) {
+        guard repeatTask == nil, enabled else { return }
+        let x = point.x - side / 2
+        let y = point.y - side / 2
+        guard max(abs(x), abs(y)) >= side * 0.15 else { return }
+        let key: PocketDirection = abs(x) > abs(y) ? (x > 0 ? .right : .left) : (y > 0 ? .down : .up)
+        repeatTask = Task {
+            try? await Task.sleep(for: .milliseconds(370))
+            while !Task.isCancelled {
+                repeating = true
+                choose(key)
+                try? await Task.sleep(for: .milliseconds(145))
+            }
+        }
+    }
 
     var body: some View {
         let outline = PocketCross()
@@ -168,7 +241,7 @@ private struct PocketPad: View {
                                              startPoint: .top, endPoint: .bottom))
                     .frame(width: side * 0.22)
                 ForEach(PocketDirection.allCases) { dir in
-                    Button { choose(dir) } label: {
+                    Button { if !repeating && !dragged { choose(dir) } } label: {
                         Image(systemName: "triangle.fill")
                             .resizable().frame(width: side * 0.112, height: side * 0.09)
                             .rotationEffect(.degrees(Double(dir.rawValue) * 90))
@@ -189,10 +262,29 @@ private struct PocketPad: View {
         .contentShape(.rect)
         .simultaneousGesture(DragGesture(minimumDistance: 0)
             .updating($touching) { _, pressed, _ in pressed = true }
+            .onChanged { gesture in
+                if PocketDirection.swipe(gesture.translation) != nil {
+                    dragged = true
+                    stop()
+                } else if !dragged { beginHold(gesture.startLocation) }
+            }
             .onEnded { gesture in
-                if let direction = PocketDirection.swipe(gesture.translation) { choose(direction) }
+                stop()
+                if !repeating, let direction = PocketDirection.swipe(gesture.translation) { choose(direction) }
             })
-        .allowsHitTesting(enabled).accessibilityHidden(!enabled)
+        .onChange(of: touching) { _, down in
+            if !down {
+                stop()
+                Task { @MainActor in
+                    await Task.yield()
+                    repeating = false
+                    dragged = false
+                }
+            }
+        }
+        .onChange(of: enabled) { _, on in if !on { stop() } }
+        .onDisappear { stop() }
+        .disabled(!enabled).allowsHitTesting(enabled).accessibilityHidden(!enabled)
     }
 }
 
@@ -217,14 +309,22 @@ struct PocketDeck: View {
     let confirm: () -> Void
     let speak: () -> Void
     let settings: () -> Void
+    @AppStorage("pocket.leftHand") private var leftHand = false
+    @AppStorage("pocket.keyScale") private var scale = 1.0
+    @AppStorage("pocket.keyY") private var offset = 0.0
+
+    private func point(_ raw: CGPoint) -> CGPoint {
+        CGPoint(x: leftHand ? width - raw.x : raw.x, y: raw.y)
+    }
 
     var body: some View {
-        let span = width * 0.215
+        let factor = CGFloat(max(0.88, min(1.10, scale)))
+        let span = width * 0.215 * factor
         let small = max(22, width * 0.078)
-        let layout = PocketDeckLayout(width: width)
+        let layout = PocketDeckLayout(width: width, scale: factor, offset: CGFloat(min(0.025, max(-0.025, offset))))
         ZStack {
             PocketPad(layout: layout, selected: selected, enabled: canChoose, animated: animated, choose: choose)
-                .position(layout.center)
+                .position(point(layout.center))
             Button(action: confirm) {
                 Circle()
                     .fill(LinearGradient(colors: [Color(red: 0.19, green: 0.62, blue: 1),
@@ -245,7 +345,7 @@ struct PocketDeck: View {
                     .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
             }
             .accessibilityLabel(confirmTitle).accessibilityIdentifier("pocket.confirm")
-            .position(layout.confirm)
+            .position(point(layout.confirm))
             smallKey("speaker.wave.2.fill", diameter: small, action: speak)
                 .accessibilityLabel(speechTitle).accessibilityIdentifier("pocket.speak")
                 .opacity(canSpeak ? 1 : 0.51).disabled(!canSpeak)

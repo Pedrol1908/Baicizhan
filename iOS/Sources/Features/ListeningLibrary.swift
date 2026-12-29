@@ -8,60 +8,88 @@ struct ListeningLibrary: View {
 
     var body: some View {
         AudioCatalogList(empty: "官方目录暂无四六级听力分类", load: account.listening.categories) { category in
-            NavigationLink(category.name) {
-                AudioCatalogList(empty: "这个分类暂无试卷", load: { try await account.listening.papers(category: category.id) }) { paper in
-                    NavigationLink(paper.name) {
-                        AudioCatalogList(empty: "这套试卷暂无音轨", load: { try await account.listening.tracks(exam: paper.id) }) { track in
-                            if let url = track.url {
-                                NavigationLink {
-                                    ListeningPlayer(url: url, title: track.title, journal: account.profileStore?.training)
-                                } label: {
-                                    Label(track.title, systemImage: "waveform")
-                                }
-                            } else {
-                                LabeledContent(track.title, value: "音源暂不可用")
-                            }
-                        }
-                        .navigationTitle(paper.name)
-                    }
-                }
-                .navigationTitle(category.name)
-            }
+            papers(in: category)
         }
         .navigationTitle("四六级听力")
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private func papers(in category: ExamListItem) -> some View {
+        AudioCatalogList(empty: "这个分类暂无试卷", load: { try await account.listening.papers(category: category.id) }) { paper in
+            tracks(in: paper)
+        }
+        .navigationTitle(category.name)
+    }
+
+    private func tracks(in paper: ExamListItem) -> some View {
+        AudioCatalogList(empty: "这套试卷暂无音轨", load: { try await account.listening.tracks(exam: paper.id) },
+                         isTrack: true, enabled: { $0.url != nil }) { track in
+            if let url = track.url {
+                ListeningPlayer(url: url, title: track.title, journal: account.profileStore?.training)
+            }
+        }
+        .navigationTitle(paper.name)
+    }
 }
 
-private struct AudioCatalogList<Item: ExamSearchItem, Row: View>: View {
+private struct AudioCatalogList<Item: ExamSearchItem, Destination: View>: View {
     let empty: String
     let load: () async throws -> [Item]
-    @ViewBuilder let row: (Item) -> Row
+    var isTrack = false
+    var enabled: (Item) -> Bool = { _ in true }
+    @ViewBuilder let destination: (Item) -> Destination
+    @Environment(\.pocketFull) private var handheld
     @State private var items: [Item]?
+    @State private var selected: Item.ID?
     @State private var error: String?
     @State private var request = 0
     @State private var search = ""
 
     var body: some View {
-        List {
+        Group {
             if let error {
-                Text(error).foregroundStyle(.secondary)
-                Button("重试") { request += 1 }
+                VStack(spacing: 12) {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("重试") { refresh() }
+                }.padding()
             } else if let items {
                 let matches = items.filter { $0.matches(search) }
                 if items.isEmpty {
                     Text(empty).foregroundStyle(.secondary)
                 } else if matches.isEmpty {
                     ContentUnavailableView.search(text: search)
+                } else if handheld {
+                    let rows = matches.map { item in
+                        PocketRow(item.name, isTrack ? "waveform" : "folder.fill",
+                                  detail: enabled(item) ? "" : "音源暂不可用", id: "audio.\(item.id)") {
+                            if enabled(item) { selected = item.id }
+                        }
+                    }
+                    PocketMenu(title: isTrack ? "选择音轨" : "选择目录", subtitle: "\(matches.count) 项", rows: rows)
                 } else {
-                    ForEach(matches, content: row)
+                    List(matches) { item in
+                        if enabled(item) {
+                            NavigationLink {
+                                destination(item)
+                            } label: {
+                                if isTrack { Label(item.name, systemImage: "waveform") }
+                                else { Text(item.name) }
+                            }
+                        } else {
+                            LabeledContent(item.name, value: "音源暂不可用")
+                        }
+                    }
                 }
             } else {
                 ProgressView("正在读取百词斩音频目录…")
             }
         }
+        .navigationDestination(item: $selected) { id in
+            if let item = items?.first(where: { $0.id == id }) { destination(item) }
+        }
         .searchable(text: $search, prompt: "按年份或名称搜索")
         .task(id: request) {
+            guard items == nil else { return }
             error = nil
             do {
                 let result = try await load()
@@ -72,8 +100,13 @@ private struct AudioCatalogList<Item: ExamSearchItem, Row: View>: View {
             }
         }
         .toolbar {
-            Button("刷新", systemImage: "arrow.clockwise") { request += 1 }.labelStyle(.iconOnly)
+            Button("刷新", systemImage: "arrow.clockwise") { refresh() }.labelStyle(.iconOnly)
         }
+    }
+
+    private func refresh() {
+        items = nil
+        request += 1
     }
 }
 
@@ -88,12 +121,28 @@ struct ListeningPlayer: View {
     @State private var scrubTime: Double?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.pocketFull) private var handheld
+    @Environment(\.pocketInk) private var ink
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pocketQuickSettings) private var settings
 
     var body: some View {
         @Bindable var model = playback
         Form {
             Section {
-                Label(title, systemImage: "headphones").font(.title3.bold())
+                if handheld {
+                    HStack(spacing: 12) {
+                        ArcadeSprite(icon: .tape).fill(ink, style: FillStyle(antialiased: false))
+                            .frame(width: 72, height: 45).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.headline)
+                            Text("左右 ±0.5 秒 · 上设 A · 下设 B")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.accessibilityIdentifier("listening.cassette")
+                } else {
+                    Label(title, systemImage: "headphones").font(.title3.bold())
+                }
                 if let message = playback.error {
                     Text(message).foregroundStyle(.secondary)
                     Button("重新加载") { playback.load(url) }
@@ -161,7 +210,8 @@ struct ListeningPlayer: View {
                 TranscriptControls(playback: playback, url: url)
             }
         }
-        .navigationTitle("听力精听")
+        .navigationTitle(handheld ? "听力磁带" : "听力精听")
+        .arcadeControls(handle)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { playback.load(url, autoplay: autoplay) }
         .onDisappear { playback.close() }
@@ -185,6 +235,30 @@ struct ListeningPlayer: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { note in
             if let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { playback.stop() }
+        }
+    }
+
+    private func handle(_ key: PocketKey) {
+        switch key {
+        case .back: dismiss()
+        case .settings: settings()
+        case .confirm:
+            if playback.error != nil { playback.load(url, autoplay: autoplay) }
+            else if playback.playing { playback.stop() }
+            else { playback.play() }
+        case .left, .right, .up, .down, .speak:
+            guard playback.ready, !scrubbing, playback.error == nil, playback.elapsed.isFinite,
+                  playback.duration.isFinite, playback.duration > 0 else { return }
+            switch key {
+            case .left, .right:
+                playback.seek(playback.elapsed + (key == .left ? -0.5 : 0.5))
+            case .up: playback.markStart()
+            case .down: playback.markEnd()
+            case .speak:
+                playback.seek(playback.loop.a ?? max(0, playback.elapsed - 10))
+                playback.play()
+            default: break
+            }
         }
     }
 
