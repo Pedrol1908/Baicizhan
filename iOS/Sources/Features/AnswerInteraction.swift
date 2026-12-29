@@ -211,6 +211,7 @@ struct GlossPreview: Identifiable {
 struct MeaningLabel: View, Equatable {
     let text: String
     let fontSize: CGFloat
+    var fonts = StudyFonts()
     /// Most choices have one sense and no part-of-speech prefix. Keep the
     /// same line break protection without constructing an attributed string.
     nonisolated static func plainLabel(_ text: String) -> String? {
@@ -238,9 +239,9 @@ struct MeaningLabel: View, Equatable {
     var body: some View { formatted() }
 
     func formatted() -> Text {
-        let key = "\(Double(fontSize).bitPattern)|\(text)" as NSString
+        let key = "\(fonts.cacheKey)|\(Double(fontSize).bitPattern)|\(text)" as NSString
         if let cached = Self.formats.object(forKey: key) { return cached.value }
-        let label = makeText()
+        let label = makeText().font(fonts.choice(text, size: fontSize))
         Self.formats.setObject(Entry(label), forKey: key)
         return label
     }
@@ -255,7 +256,7 @@ struct MeaningLabel: View, Equatable {
             if let span = part.range(of: #"^(adj|adv|vt|vi|prep|conj|pron|num|aux|int|det|art|[nvar])\.\s*"#,
                                      options: [.regularExpression,.caseInsensitive]) {
                 var tag = AttributedString(part[span].trimmingCharacters(in: .whitespaces) + "\u{00A0}")
-                tag.font = .system(size: fontSize * 0.73, weight: .medium)
+                tag.font = fonts.english(fontSize * 0.73, .system(size: fontSize * 0.73, weight: .medium), weight: .medium)
                 tag.foregroundColor = .secondary
                 rich.append(tag)
                 part.removeSubrange(span)
@@ -286,6 +287,7 @@ struct ShakeTile: GeometryEffect {
 }
 
 struct ReadAlong: View {
+    @Environment(\.studyFonts) private var fonts
     let sentence: String
     let playable: Bool
     var focus: String? = nil
@@ -296,6 +298,7 @@ struct ReadAlong: View {
         Text(WordSpeech.shared.cursor.mark(
             ExampleText.style(Self.links(sentence), text: sentence, focus: focus, tint: theme.emphasis),
             text: sentence, color: theme.accent))
+            .font(fonts.english(17, .body, relativeTo: .body))
             .tint(.primary)
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "studyword" else { return .discarded }

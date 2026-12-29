@@ -82,6 +82,7 @@ struct WordInsightLink: View {
 }
 
 struct WordInsightSheet: View {
+    @Environment(\.studyFonts) private var fonts
     let word: VocabularyWord
     let store: StudyStore
     var mastery: WordMastery?
@@ -107,9 +108,10 @@ struct WordInsightSheet: View {
                 Section {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
-                            StudyHeadword(word: word, enabled: store.state.allowsReplay).font(.largeTitle.bold())
+                            StudyHeadword(word: word, enabled: store.state.allowsReplay)
+                                .font(fonts.english(34, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle))
                             if let ipa = preferredAccent.phonetic(word) { StressMark(text: ipa).foregroundStyle(.secondary) }
-                            Text(word.studyMeaning).fixedSize(horizontal: false, vertical: true)
+                            Text(word.studyMeaning).font(fonts.chinese(17, .body, relativeTo: .body)).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                         StarWord(word: word, journal: journal, identifier: "insight.star")

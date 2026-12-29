@@ -147,6 +147,7 @@ struct QuestionTurn: Equatable {
 
 struct PracticeView: View {
     @Environment(\.studyAppearance) private var theme
+    @Environment(\.studyFonts) private var fonts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -299,6 +300,7 @@ struct PracticeView: View {
                                 Text(item.title).tag(item)
                             }
                         }.pickerStyle(.segmented).accessibilityIdentifier("practice.theme")
+                        StudyFontLink()
                     }
                     Section {
                         Toggle("学习图片", isOn: Binding(get: { store.state.showLearningPictures },
@@ -324,7 +326,8 @@ struct PracticeView: View {
         .sheet(item: $peek, onDismiss: resumeInput) { item in
             NavigationStack {
                 ScrollView {
-                    Text(item.text).font(.title3).frame(maxWidth: .infinity, alignment: .leading).padding(24)
+                    Text(item.text).font(StudyFonts.containsHan(item.text) ? fonts.chinese(20, .title3, relativeTo: .title3)
+                                             : fonts.english(20, .title3, relativeTo: .title3)).frame(maxWidth: .infinity, alignment: .leading).padding(24)
                         .accessibilityIdentifier("practice.fullGloss")
                 }
                 .navigationTitle("完整释义").navigationBarTitleDisplayMode(.inline)
@@ -1044,11 +1047,13 @@ struct PracticeView: View {
                 if store.state.showLearningPictures, word.imageURL != nil {
                     media(word, fallback: word.studyMeaning)
                 } else {
-                    Text(word.studyMeaning).font(.title2.weight(.semibold))
+                    Text(word.studyMeaning).font(fonts.chinese(22, .title2.weight(.semibold), relativeTo: .title2))
                 }
             case .sentenceWord:
-                Text(maskedSentence(word) ?? word.exampleTranslation ?? word.studyMeaning)
-                    .font(.title2.weight(.medium))
+                let cue = maskedSentence(word) ?? word.exampleTranslation ?? word.studyMeaning
+                Text(cue)
+                    .font(StudyFonts.containsHan(cue) ? fonts.chinese(22, .title2.weight(.medium), relativeTo: .title2)
+                          : fonts.english(22, .title2.weight(.medium), weight: .medium, relativeTo: .title2))
                     .fixedSize(horizontal: false, vertical: true)
 
             case .audioWord, .listening:
@@ -1076,25 +1081,28 @@ struct PracticeView: View {
                     }
 
                 } else {
-                    Text(prompt.kind == .listening ? word.text : word.studyMeaning).font(.title2.weight(.semibold))
+                    Text(prompt.kind == .listening ? word.text : word.studyMeaning)
+                        .font(prompt.kind == .listening
+                              ? fonts.english(22, .title2.weight(.semibold), weight: .semibold, relativeTo: .title2)
+                              : fonts.chinese(22, .title2.weight(.semibold), relativeTo: .title2))
                 }
             case .spelling:
                 Text(word.studyMeaning)
-                    .font(.title2.weight(.semibold))
+                    .font(fonts.chinese(22, .title2.weight(.semibold), relativeTo: .title2))
                     .fixedSize(horizontal: false, vertical: true)
 
             case .sentence:
                 if let sentence = word.example, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ExampleText(sentence: sentence, word: word, revealed: page.hintLevel >= 2 || feedback != nil, large: true)
                 } else {
-                    Text(word.text).font(.largeTitle.bold())
+                    Text(word.text).font(fonts.english(34, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle))
                 }
             case .sentencePicture:
                 EmptyView()
             case .meaning, .wordPicture:
                 StudyHeadword(word: word, enabled: store.state.allowsReplay)
-                    .font(.system(size: wordSize, weight: .bold, design: .serif))
-                    .tracking(-1.2).minimumScaleFactor(0.53).lineLimit(2)
+                    .font(fonts.english(wordSize, .system(size: wordSize, weight: .bold, design: .serif), weight: .bold))
+                    .tracking(fonts.en == .original ? -1.2 : 0).minimumScaleFactor(0.53).lineLimit(2)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                 phoneticRow(word)
@@ -1106,11 +1114,11 @@ struct PracticeView: View {
             }
             if hintVisible && feedback == nil {
                 if page.hintLevel == 1 {
-                    Text(GuidedHints.first(word, kind: prompt.kind)).font(.subheadline)
+                    Text(GuidedHints.first(word, kind: prompt.kind)).font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
                         .foregroundStyle(.secondary).accessibilityIdentifier("hint.level1")
                 } else if ![.sentence, .sentencePicture, .meaning, .wordPicture].contains(prompt.kind) ||
                             word.example == nil || word.exampleTranslation == nil {
-                    Text(GuidedHints.second(word, kind: prompt.kind)).font(.headline)
+                    Text(GuidedHints.second(word, kind: prompt.kind)).font(fonts.chinese(17, .headline, relativeTo: .headline))
                         .foregroundStyle(theme.accent).accessibilityIdentifier("hint.level2")
                 }
             }
@@ -1128,7 +1136,7 @@ struct PracticeView: View {
                     if let image = phase.image {
                         image.resizable().scaledToFill()
                     } else if let fallback {
-                        Text(fallback).font(.title2.weight(.medium)).multilineTextAlignment(.center)
+                        Text(fallback).font(fonts.chinese(22, .title2.weight(.medium), relativeTo: .title2)).multilineTextAlignment(.center)
                     } else if phase.error != nil {
                         mediaPlaceholder
                     } else {
@@ -1188,7 +1196,7 @@ struct PracticeView: View {
 
     private func typography(tight: Bool) -> ChoiceTypography {
         ChoiceTypography(size: answerSize * typeScale, dense: dense, tight: tight, type: typeSize, bold: weight == .bold,
-                         locale: locale.identifier, rtl: direction == .rightToLeft, scale: displayScale)
+                         locale: locale.identifier, rtl: direction == .rightToLeft, scale: displayScale, fonts: fonts)
     }
 
     private func optionGrid(_ prompt: StudyPrompt, word: VocabularyWord, feedback: AnswerFeedback?, tight: Bool) -> some View {
@@ -1243,15 +1251,15 @@ struct PracticeView: View {
                             case .success(let image):
                                 image.resizable().scaledToFit().frame(height: 104)
                             case .failure:
-                                Text(label)
+                                Text(label).font(fonts.choice(label, size: size))
                             case .empty:
                                 ProgressView().frame(height: 104)
                             @unknown default:
-                                Text(label)
+                                Text(label).font(fonts.choice(label, size: size))
                             }
                         }.id(picture.url)
                     } else {
-                        MeaningLabel(text: label, fontSize: size).equatable()
+                        MeaningLabel(text: label, fontSize: size, fonts: style.fonts).equatable()
                     }
                 }
             }
@@ -1492,7 +1500,7 @@ struct PracticeView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 StudyHeadword(word: word, enabled: store.state.allowsReplay)
-                    .font(.largeTitle.bold()).minimumScaleFactor(0.65)
+                    .font(fonts.english(34, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle)).minimumScaleFactor(0.65)
                 Spacer()
                 Label(status, systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
@@ -1500,7 +1508,7 @@ struct PracticeView: View {
             }
             phoneticRow(word)
             Text(word.studyMeaning)
-                .font(.title3)
+                .font(fonts.chinese(20, .title3, relativeTo: .title3))
                 .fixedSize(horizontal: false, vertical: true)
             memoryTip(word)
             if let sentence = word.example {
@@ -1556,13 +1564,13 @@ struct PracticeView: View {
                     Divider()
                     ForEach(cards.words) { word in
                         LabeledContent {
-                            Text(word.studyMeaning)
+                            Text(word.studyMeaning).font(fonts.chinese(17, .body, relativeTo: .body))
                         } label: {
                             if cards.missedIDs.contains(word.id) {
                                 Label(word.text, systemImage: "arrow.counterclockwise.circle")
                                     .foregroundStyle(theme.accent)
                                     .accessibilityLabel("\(word.text)，答错过")
-                            } else { Text(word.text) }
+                            } else { Text(word.text).font(fonts.english(17, .body, relativeTo: .body)) }
                         }
                     }
                 }

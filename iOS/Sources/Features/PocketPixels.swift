@@ -115,6 +115,7 @@ private struct PocketBitmap {
 }
 
 struct PocketWord: View {
+    @Environment(\.studyFonts) private var fonts
     let text: String
     let ipa: String?
     let ink: Color
@@ -135,7 +136,7 @@ struct PocketWord: View {
     ]
 
     var body: some View {
-        let pixels = !text.isEmpty && text.count <= 12 && text.allSatisfy { Self.alphabet[$0] != nil }
+        let pixels = fonts.drawsOriginalPixels && !text.isEmpty && text.count <= 12 && text.allSatisfy { Self.alphabet[$0] != nil }
         let landscape = scene && pixels && text.count <= 7 && (ipa?.count ?? 0) < 22
         GeometryReader { box in
             let w = box.size.width, h = box.size.height
@@ -169,7 +170,8 @@ struct PocketWord: View {
                         .frame(maxHeight: h * 0.56)
                         .accessibilityElement(children: .ignore).accessibilityLabel(text)
                     } else {
-                        Text(verbatim: text).font(.system(size: h * 0.35, weight: .bold, design: .rounded))
+                        Text(verbatim: text)
+                            .font(fonts.english(h * 0.35, .system(size: h * 0.35, weight: .bold, design: .rounded), weight: .bold))
                             .lineLimit(2).minimumScaleFactor(0.52).multilineTextAlignment(.center)
                     }
                     if let ipa, !ipa.isEmpty {

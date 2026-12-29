@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
+    @Environment(\.studyFonts) private var fonts
     let store: StudyStore
     let account: AccountSession
 
@@ -73,10 +74,10 @@ struct LibraryView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(word.text)
-                                    .font(.headline)
+                                    .font(fonts.english(17, .headline, weight: .semibold, relativeTo: .headline))
                                     .foregroundStyle(.primary)
                                 Text(word.studyMeaning)
-                                    .font(.subheadline)
+                                    .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
                                     .foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -261,6 +262,7 @@ struct OfficialBookDetail: View {
 }
 
 struct WordCard: View {
+    @Environment(\.studyFonts) private var fonts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let word: VocabularyWord
@@ -274,7 +276,7 @@ struct WordCard: View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Text(word.text)
-                            .font(.largeTitle.weight(.semibold))
+                            .font(fonts.english(34, .largeTitle.weight(.semibold), weight: .semibold, relativeTo: .largeTitle))
                             .textSelection(.enabled)
                         if pronunciationEnabled {
                             Button("朗读单词", systemImage: "speaker.wave.2") {
@@ -284,7 +286,7 @@ struct WordCard: View {
                             .buttonStyle(.bordered)
                         }
                     }
-                    Text(word.studyMeaning).font(.title3).textSelection(.enabled)
+                    Text(word.studyMeaning).font(fonts.chinese(20, .title3, relativeTo: .title3)).textSelection(.enabled)
                     MemoryTipView(word)
                     HStack {
                         WordInsightLink(word: word, store: store)
@@ -296,7 +298,7 @@ struct WordCard: View {
                     }
                     if let example = word.example {
                         Text(example)
-                            .font(.body)
+                            .font(fonts.english(17, .body, relativeTo: .body))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                         if pronunciationEnabled {

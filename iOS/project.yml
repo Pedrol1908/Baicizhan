@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    VOCABULARY_GROUP: group.com.pedrol1908.vocabularypractice
+    VOCABULARY_GROUP: group.com.pedrol1908.vocabularypractice.pocket
   configs:
     Release:
       SWIFT_OPTIMIZATION_LEVEL: -Osize
@@ -25,7 +25,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.pocket
         CODE_SIGN_ENTITLEMENTS: VocabularyGroup.entitlements
         INFOPLIST_FILE: Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -44,7 +44,7 @@ targets:
       - path: Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.pocket.widgets
         CODE_SIGN_ENTITLEMENTS: VocabularyGroup.entitlements
         INFOPLIST_FILE: Widgets/Info.plist
         APPLICATION_EXTENSION_API_ONLY: YES
@@ -60,7 +60,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.pocket.tests
   VocabularyPracticeUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -71,5 +71,5 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.pedrol1908.vocabularypractice.pocket.uitests
         TEST_TARGET_NAME: VocabularyPractice

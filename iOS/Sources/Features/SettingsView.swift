@@ -25,6 +25,7 @@ struct SettingsView: View {
                     Toggle(isOn: $pocket) {
                         Label("掌机模式", systemImage: "gamecontroller")
                     }.accessibilityIdentifier("settings.pocket")
+                    StudyFontLink()
                     NavigationLink { CoverEditor() } label: {
                         Label("首页封面", systemImage: "photo.on.rectangle")
                     }.accessibilityIdentifier("settings.cover")

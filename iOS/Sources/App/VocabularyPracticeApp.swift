@@ -163,6 +163,7 @@ private struct AccountTabs: View {
             #endif
         }
         .environment(\.studyAppearance, appearance)
+        .modifier(StudyFontScope())
         .alert("操作未完成", isPresented: Binding(
             get: { store.alert != nil && presentation == nil },
             set: { shown in if !shown { store.alert = nil } }

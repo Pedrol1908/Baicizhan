@@ -51,6 +51,7 @@ struct PairPlayback: View {
 /// Both words share the same three rows. Extra lines in either gloss grow
 /// downwards without moving its heading or the highlighted spelling.
 struct MistakeWordGrid: View {
+    @Environment(\.studyFonts) private var fonts
     let target: String
     let wrong: String
     let meaning: String?
@@ -84,14 +85,14 @@ struct MistakeWordGrid: View {
             Text(correct ? "正确答案" : (alternative ? "对照词" : "你的选择"))
                 .accessibilityIdentifier(correct ? "contrast.target.title" : "contrast.wrong.title")
         }
-        .font(.caption.weight(.semibold))
+        .font(fonts.chinese(12, .caption.weight(.semibold), relativeTo: .caption))
         .foregroundStyle(correct ? theme.correct : theme.incorrect)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func spelling(_ term: String, against other: String, color: Color) -> some View {
         DifferenceWord(word: term, other: other, highlight: color)
-            .font(.system(.title, design: .serif, weight: .bold))
+            .font(fonts.english(28, .system(.title, design: .serif, weight: .bold), weight: .bold, relativeTo: .title))
             .foregroundStyle(theme.ink)
             .minimumScaleFactor(0.72)
             .fixedSize(horizontal: false, vertical: true)
@@ -101,7 +102,7 @@ struct MistakeWordGrid: View {
     private func gloss(_ text: String?, against other: String?, correct: Bool) -> some View {
         let distinct = text.map { StudyMeaning.contrast($0, against: other) } ?? ""
         return Text(StudyMeaning.tile(distinct))
-            .font(.subheadline)
+            .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(correct ? "contrast.target.gloss" : "contrast.wrong.gloss")

@@ -67,6 +67,7 @@ enum PocketEvent {
 }
 
 struct PocketPractice<Tools: View>: View {
+    @Environment(\.studyFonts) private var fonts
     let round: StudyRound
     let prompt: StudyPrompt
     let word: VocabularyWord
@@ -212,7 +213,9 @@ struct PocketPractice<Tools: View>: View {
             } else {
                 Image(systemName: "book").accessibilityHidden(true)
             }
-            Text(label).truncationMode(.head).accessibilityIdentifier("pocket.stage")
+            Text(label)
+                .font(fonts.chinese(max(11.5, width * 0.031), .system(size: max(11.5, width * 0.031), weight: .bold, design: .rounded)))
+                .truncationMode(.head).accessibilityIdentifier("pocket.stage")
             Spacer(minLength: 2)
             HStack(spacing: 2) {
                 ForEach(progress.stages) { part in
@@ -270,7 +273,7 @@ struct PocketPractice<Tools: View>: View {
             }.lineLimit(1).minimumScaleFactor(0.72)
         }
         .padding(.horizontal, margin)
-        .font(.system(size: max(11.5, width * 0.033), weight: .bold))
+        .font(fonts.chinese(max(11.5, width * 0.033), .system(size: max(11.5, width * 0.033), weight: .bold)))
     }
 
     private func question(_ width: CGFloat, answers: CGFloat) -> some View {
@@ -285,7 +288,7 @@ struct PocketPractice<Tools: View>: View {
             if hidden {
                 Button { event(.reveal) } label: {
                     Label("显示选项", systemImage: "eye")
-                        .font(.headline).padding(12)
+                        .font(fonts.chinese(17, .headline, relativeTo: .headline)).padding(12)
                         .background(palette.ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("review.reveal")
@@ -334,6 +337,7 @@ private struct PocketInstantResult: View {
 }
 
 private struct PocketDiamond: View {
+    @Environment(\.studyFonts) private var fonts
     let options: [PocketOption]
     let selected: PocketDirection?
     let palette: PocketPalette
@@ -369,7 +373,7 @@ private struct PocketDiamond: View {
         let active = selected == option.direction
         let shape = RoundedRectangle(cornerRadius: height * 0.21, style: .continuous)
         let label = Text(verbatim: option.title)
-            .font(.system(size: min(21, width * 0.141 * scale), weight: .semibold))
+            .font(fonts.choice(option.title, size: min(21, width * 0.141 * scale)))
             .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.57)
         return Button { choose(option.direction) } label: {
             HStack(spacing: 4) {

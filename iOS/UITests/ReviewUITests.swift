@@ -115,6 +115,57 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testPocketFontSettingsKeepTheAnswerAndAllowAnotherSelection() throws {
+        continueAfterFailure = false
+        let word = Word(text: "adapt", meaning: "适应", example: "We adapt to change.", phoneticUS: "əˈdæpt")
+        let extra = [Word(text: "adopt", meaning: "采用"), Word(text: "accept", meaning: "接受"),
+                     Word(text: "affect", meaning: "影响")]
+        let app = try pocketApp(Fixture(words: [word] + extra, progress: [word.id: Due()]),
+                                arguments: ["-study.autoNext", "NO"])
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        let options = app.buttons.matching(identifier: "pocket.choice")
+        let target = options.matching(NSPredicate(format: "label == %@", word.meaning)).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        target.tap()
+        XCTAssertTrue(target.isSelected)
+        let originalFrame = target.frame
+        let initial = (0..<4).map { options.element(boundBy: $0).label }
+        app.buttons["practice.settings"].tap()
+        let link = app.buttons["settings.fonts"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        for (name, value) in [("fonts.chinese", "方舟像素 12px"), ("fonts.english", "方舟像素 10px")] {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            button.tap()
+            let option = app.buttons[value].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 8))
+            option.tap()
+        }
+        capture(app, name: "pocket-font-settings")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let done = app.buttons["practice.settings.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        XCTAssertEqual(options.count, 4)
+        XCTAssertTrue(target.isSelected)
+        XCTAssertEqual(target.frame, originalFrame)
+        XCTAssertEqual((0..<4).map { options.element(boundBy: $0).label }, initial)
+        capture(app, name: "pocket-font-review")
+        let different = options.matching(NSPredicate(format: "label != %@", word.meaning)).firstMatch
+        different.tap()
+        XCTAssertTrue(different.isSelected)
+        target.tap()
+        app.buttons["pocket.confirm"].tap()
+        XCTAssertTrue(app.staticTexts["pocket.correct"].waitForExistence(timeout: 10))
+        capture(app, name: "pocket-font-correct")
+    }
+
+    @MainActor
     func testPocketReviewSettingsRetryAndTimerDoNotStealTheNextPress() throws {
         continueAfterFailure = false
         let target = Word(text: "adapt", meaning: "适应", example: "We adapt to change.", phoneticUS: "əˈdæpt")
@@ -140,6 +191,7 @@ final class ReviewUITests: XCTestCase {
         let done = app.buttons["practice.settings.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 6))
         done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertTrue(first.isSelected)
         let wrong = choices.matching(NSPredicate(format: "label != %@", target.meaning)).firstMatch

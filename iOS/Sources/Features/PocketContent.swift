@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PocketCue: View {
+    @Environment(\.studyFonts) private var fonts
     let prompt: StudyPrompt
     let word: VocabularyWord
     let palette: PocketPalette
@@ -29,7 +30,7 @@ struct PocketCue: View {
                             .frame(height: height * 0.70)
                         Text(hint == 1 ? GuidedHints.first(word, kind: prompt.kind) :
                                 GuidedHints.second(word, kind: prompt.kind))
-                            .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                            .font(fonts.chinese(13, .footnote.weight(.medium), relativeTo: .footnote)).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("hint.level\(hint)")
                     }.frame(width: box.size.width)
                 }.scrollBounceBehavior(.basedOnSize)
@@ -52,7 +53,8 @@ struct PocketCue: View {
             if let line = word.example, !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let text = ExampleText.style(AttributedString(line), text: line, focus: word.text, tint: palette.green)
                 ScrollView {
-                    Text(text).font(.system(size: line.count > 88 ? 15 : 18, weight: .medium, design: .serif))
+                    let size: CGFloat = line.count > 88 ? 15 : 18
+                    Text(text).font(fonts.english(size, .system(size: size, weight: .medium, design: .serif), weight: .medium))
                         .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
                         .accessibilityIdentifier("pocket.sentence")
@@ -70,7 +72,7 @@ struct PocketCue: View {
                     VStack(spacing: 5) {
                         SpeechSymbol(symbol: "waveform")
                             .font(.system(size: min(height * 0.46, 40), weight: .medium))
-                        Text(replay ? "轻点重播" : "听单词读音").font(.caption.weight(.semibold))
+                        Text(replay ? "轻点重播" : "听单词读音").font(fonts.chinese(12, .caption.weight(.semibold), relativeTo: .caption))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
                 }.buttonStyle(.plain).disabled(!replay).accessibilityIdentifier("pocket.audio")
@@ -85,7 +87,7 @@ struct PocketCue: View {
     private func gloss(_ text: String) -> some View {
         ScrollView {
             Text(verbatim: text)
-                .font(.system(size: text.count > 26 ? 16 : 22, weight: .semibold))
+                .font(fonts.choice(text, size: text.count > 26 ? 16 : 22))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("pocket.gloss")
@@ -107,6 +109,7 @@ struct PocketCue: View {
 }
 
 struct PocketVerdict: View {
+    @Environment(\.studyFonts) private var fonts
     let word: VocabularyWord
     let prompt: StudyPrompt
     let feedback: AnswerFeedback
@@ -132,7 +135,7 @@ struct PocketVerdict: View {
     var body: some View {
         VStack(spacing: 0) {
             Label(headline, systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.system(size: 15, weight: .bold)).foregroundStyle(tint)
+                .font(fonts.chinese(15, .system(size: 15, weight: .bold))).foregroundStyle(tint)
                 .lineLimit(1).minimumScaleFactor(0.78)
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
                 .background(tint.opacity(animate && !presented ? 0.24 : 0.09),
@@ -165,12 +168,12 @@ struct PocketVerdict: View {
 
     private var success: some View {
         VStack(spacing: 4) {
-            Text(verbatim: word.text).font(.system(size: 29, weight: .bold, design: .rounded))
+            Text(verbatim: word.text).font(fonts.english(29, .system(size: 29, weight: .bold, design: .rounded), weight: .bold))
                 .lineLimit(2).minimumScaleFactor(0.6)
             if let ipa = accent.phonetic(word) {
                 StressMark(text: ipa).font(.subheadline)
             }
-            Text(verbatim: word.studyMeaning).font(.body.weight(.semibold))
+            Text(verbatim: word.studyMeaning).font(fonts.chinese(17, .body.weight(.semibold), relativeTo: .body))
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
 
@@ -196,7 +199,7 @@ struct PocketVerdict: View {
     }
 
     private func tip(_ line: String) -> some View {
-        Text(line).font(.footnote.weight(.medium)).lineSpacing(1.5)
+        Text(line).font(fonts.chinese(13, .footnote.weight(.medium), relativeTo: .footnote)).lineSpacing(1.5)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("memory.tip")
     }

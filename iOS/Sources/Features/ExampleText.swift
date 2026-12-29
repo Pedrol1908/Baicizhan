@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ExampleText: View {
+    @Environment(\.studyFonts) private var fonts
     let sentence: String
     let word: VocabularyWord
     let revealed: Bool
@@ -42,12 +43,13 @@ struct ExampleText: View {
                 Text(WordSpeech.shared.cursor.mark(
                     Self.style(AttributedString(sentence), text: sentence, focus: word.text, tint: theme.emphasis),
                     text: sentence, color: theme.accent))
-                    .font(.system(large ? .title : .body, design: .serif, weight: .medium))
-                    .tracking(large ? -0.35 : 0).lineSpacing(large ? 7 : 3)
+                    .font(fonts.english(large ? 28 : 17, .system(large ? .title : .body, design: .serif, weight: .medium),
+                                        weight: .medium, relativeTo: large ? .title : .body))
+                    .tracking(large && fonts.en == .original ? -0.35 : 0).lineSpacing(large ? 7 : 3)
             }
             if let zh = word.exampleTranslation, !zh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 // Reserve the same space without exposing a hidden answer to VoiceOver.
-                Text(paired(zh)).font(large ? .body : .subheadline)
+                Text(paired(zh)).font(fonts.chinese(large ? 17 : 15, large ? .body : .subheadline, relativeTo: large ? .body : .subheadline))
                     .foregroundStyle(.secondary).lineSpacing(3)
                     .opacity(revealed ? 1 : 0).accessibilityHidden(!revealed)
                     .accessibilityIdentifier("example.translation")

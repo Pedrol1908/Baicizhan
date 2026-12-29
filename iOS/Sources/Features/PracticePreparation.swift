@@ -67,6 +67,7 @@ struct ChoiceTypography: Equatable {
     let locale: String
     let rtl: Bool
     let scale: CGFloat
+    var fonts = StudyFonts()
 
     var minimum: CGFloat { tight ? 70 : (dense ? 80 : 92) }
 
@@ -75,7 +76,7 @@ struct ChoiceTypography: Equatable {
     }
 
     func signature(_ labels: [String]) -> String {
-        let prefix = "\(Double(size).bitPattern)|\(dense)|\(tight)|\(type)|\(bold)|\(locale)|\(rtl)|\(scale)|"
+        let prefix = "\(fonts.cacheKey)|\(Double(size).bitPattern)|\(dense)|\(tight)|\(type)|\(bold)|\(locale)|\(rtl)|\(scale)|"
         // All columns have equal width. Reordering the same labels is safe.
         return prefix + labels.sorted().map { "\($0.utf8.count):\($0)" }.joined()
     }
@@ -165,9 +166,10 @@ struct NextChoiceLayout: View, Equatable {
                 if prompt.kind == .meaning || prompt.kind == .wordPicture {
                     let fit = min(1, max(0.62, 9.5 / CGFloat(max(1, word.text.count))))
                     Text(verbatim: word.text)
-                        .font(.system(size: headline * (style.type.isAccessibilitySize ? 1 : fit),
-                                      weight: .bold, design: .serif))
-                        .tracking(-1.2).minimumScaleFactor(0.53).lineLimit(2)
+                        .font(style.fonts.english(headline * (style.type.isAccessibilitySize ? 1 : fit),
+                                                  .system(size: headline * (style.type.isAccessibilitySize ? 1 : fit),
+                                                          weight: .bold, design: .serif), weight: .bold))
+                        .tracking(style.fonts.en == .original ? -1.2 : 0).minimumScaleFactor(0.53).lineLimit(2)
                         .multilineTextAlignment(.center).padding(.horizontal, 7)
                 }
                 ChoiceGridLayout(signature: style.signature(prepared.visibleLabels)) {
@@ -175,7 +177,7 @@ struct NextChoiceLayout: View, Equatable {
                         let choice = prepared.choices[index]
                         let size = style.fontSize(density: prepared.densities[choice] ?? 0)
                         ChoiceSurface(style: style, size: size) {
-                            MeaningLabel(text: prepared.labels[choice] ?? choice, fontSize: size).equatable()
+                            MeaningLabel(text: prepared.labels[choice] ?? choice, fontSize: size, fonts: style.fonts).equatable()
                         }
                     }
                 }

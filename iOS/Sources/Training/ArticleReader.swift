@@ -19,6 +19,7 @@ private struct ReadingLookup: Identifiable {
 }
 
 struct ArticleReader: View {
+    @Environment(\.studyFonts) private var fonts
     let story: StudyReading
     let profile: ReadingProfile
     let journal: TrainingJournal
@@ -36,8 +37,8 @@ struct ArticleReader: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(story.title).font(.system(.largeTitle, design: .serif, weight: .bold))
-                    Text(story.name).font(.headline)
+                    Text(story.title).font(fonts.english(34, .system(.largeTitle, design: .serif, weight: .bold), weight: .bold, relativeTo: .largeTitle))
+                    Text(story.name).font(fonts.chinese(17, .headline, relativeTo: .headline))
                     if let url = URL(string: story.url) {
                         Link("\(story.source) · \(story.type)  ↗", destination: url).font(.subheadline)
                     }
@@ -109,7 +110,7 @@ struct ArticleReader: View {
         let sentence = story.sentences[i]
         return VStack(alignment: .leading, spacing: 8) {
             Text(annotated(sentence.en))
-                .font(.system(.title3, design: .serif)).lineSpacing(6)
+                .font(fonts.english(20, .system(.title3, design: .serif), relativeTo: .title3)).lineSpacing(6)
                 .fixedSize(horizontal: false, vertical: true)
                 .environment(\.openURL, OpenURLAction { url in
                     let terms = ReadingLibrary.words(sentence.en)
@@ -120,7 +121,7 @@ struct ArticleReader: View {
                     return .handled
                 })
             if mode == 1 || (mode == 0 && translated.contains(i)) {
-                Text(sentence.zh).foregroundStyle(.secondary).lineSpacing(4)
+                Text(sentence.zh).font(fonts.chinese(17, .body, relativeTo: .body)).foregroundStyle(.secondary).lineSpacing(4)
             }
             HStack {
                 Button { play(i, continuous: false) } label: {
@@ -195,6 +196,7 @@ struct ArticleReader: View {
 }
 
 private struct ReadingWordSheet: View {
+    @Environment(\.studyFonts) private var fonts
     let item: ReadingLookup
     let story: StudyReading
     let profile: ReadingProfile
@@ -208,7 +210,7 @@ private struct ReadingWordSheet: View {
                 Section {
                     HStack {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(item.word).font(.title.bold())
+                            Text(item.word).font(fonts.english(28, .title.bold(), weight: .bold, relativeTo: .title))
                             Text(term?.ipa ?? "").foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -218,7 +220,10 @@ private struct ReadingWordSheet: View {
                     LabeledContent("词书状态") { Text(status.title).foregroundStyle(status.color) }
                     LabeledContent("本句词义", value: story.glosses[item.word] ?? term?.zh ?? "查看系统词典")
                 }
-                Section("所在句") { Text(item.line.en); Text(item.line.zh).foregroundStyle(.secondary) }
+                Section("所在句") {
+                    Text(item.line.en).font(fonts.english(17, .body, relativeTo: .body))
+                    Text(item.line.zh).font(fonts.chinese(17, .body, relativeTo: .body)).foregroundStyle(.secondary)
+                }
                 MemoryTipView(VocabularyWord(text: item.word, meaning: story.glosses[item.word] ?? term?.zh ?? "",
                                              example: item.line.en))
                 Button("系统词典") { dictionary = true }
@@ -230,13 +235,14 @@ private struct ReadingWordSheet: View {
 }
 
 struct SyntaxExplanation: View {
+    @Environment(\.studyFonts) private var fonts
     let story: StudyReading
     var body: some View {
         let syntax = story.syntax
         let line = story.sentences[syntax.index]
         Section(story.name) {
-            Text(line.en).font(.system(.title3, design: .serif)).lineSpacing(4)
-            Text(line.zh).foregroundStyle(.secondary)
+            Text(line.en).font(fonts.english(20, .system(.title3, design: .serif), relativeTo: .title3)).lineSpacing(4)
+            Text(line.zh).font(fonts.chinese(17, .body, relativeTo: .body)).foregroundStyle(.secondary)
             Button("朗读", systemImage: "speaker.wave.2") { WordSpeech.shared.say(line.en) }
         }
         Section("句子主干") {
