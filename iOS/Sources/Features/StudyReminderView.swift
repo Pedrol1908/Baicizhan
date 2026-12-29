@@ -3,6 +3,7 @@ import UIKit
 
 struct StudyReminderView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.pocketFull) private var pocket
     @State private var reminder = StudyReminder(scheduler: SystemReminderScheduler())
     @State private var draft: Date?
 
@@ -57,8 +58,9 @@ struct StudyReminderView: View {
                 Text("按设备当地时间每天提醒一次。提醒保存在此设备，切换账号后仍然有效。通知里不显示账号和学习记录。")
             }
             .disabled(reminder.busy)
+            if pocket { LiveProgressControls() }
         }
-        .navigationTitle("每日学习提醒")
+        .navigationTitle(pocket ? "提醒与锁屏" : "每日学习提醒")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: phase) {
             if phase == .active { await reminder.refresh() }

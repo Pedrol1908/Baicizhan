@@ -81,13 +81,13 @@ private struct PocketPlan {
 }
 
 private enum PocketHomePanel: Int, Identifiable {
-    case login, more, cover, lookup, quick
+    case login, editor
     var id: Int { rawValue }
 }
 
 private enum PocketHomePage: Hashable {
-    case profile, weak, account
-    case due(Int32)
+    case weak, account, calendar, memory, report, confusion, forecast
+    case due(Int32), extra(Int32)
 }
 
 struct PocketToday: View {
@@ -102,7 +102,8 @@ struct PocketToday: View {
     @State private var now = Date.now
     @State private var page: PocketHomePage?
     @State private var panel: PocketHomePanel?
-    @State private var deferredRound: UUID?
+    @AppStorage(HomeModule.pocketKey) private var modules = HomeModule.pocketStandard
+    @AppStorage("study.examGoal") private var exam = ""
     @State private var preparing: StudyMode?
     @State private var opening: Task<Void, Never>?
     @State private var retrying: UUID?
@@ -122,39 +123,43 @@ struct PocketToday: View {
         }
         .navigationDestination(item: $page) { destination in
             switch destination {
-            case .profile:
-                PocketProfile(store: store, account: account)
+            case .calendar:
+                if account.signedIn {
+                    PocketCalendar(store: store, account: account, openRound: openRound)
+                } else {
+                    PocketLocalCalendar(store: store, now: now).pocketExpanded()
+                }
+            case .memory:
+                if account.signedIn {
+                    if let plan = account.plan, account.planIsCurrent, plan.isCurrent(at: .now) {
+                        MemoryWordsView(account: account, bookID: plan.bookId).pocketExpanded()
+                    } else {
+                        PocketAccountDetails(account: account).pocketExpanded()
+                    }
+                } else {
+                    LearningAnalysis(journal: store.training).pocketExpanded()
+                }
+            case .confusion: ConfusionView(journal: store.training).pocketExpanded()
+            case .report: QualityReport(store: store).pocketExpanded()
+            case .forecast: StudyDashboard(store: store, account: account).pocketExpanded()
+            case .extra(let book):
+                MemoryWordsView(account: account, bookID: book, filter: .extra).pocketExpanded()
             case .weak:
                 if let quality {
                     WeakWordList(store: store, report: quality).pocketExpanded()
                 }
             case .account:
-                ScrollView { AccountPlanCard(account: account, now: .now).padding(8) }
-                    .navigationTitle("词书与计划").navigationBarTitleDisplayMode(.inline).pocketExpanded()
+                PocketAccountDetails(account: account).pocketExpanded()
             case .due(let book):
                 MemoryWordsView(account: account, bookID: book, filter: .due) { plan in
                     start(.review, expected: plan)
                 }.pocketExpanded()
             }
         }
-        .sheet(item: $panel, onDismiss: resumeAfterSheet) { destination in
+        .sheet(item: $panel) { destination in
             switch destination {
-            case .login:
-                AccountLoginView(account: account)
-            case .cover:
-                NavigationStack {
-                    CoverEditor().toolbar { Button("完成") { panel = nil } }
-                }
-            case .more:
-                TodayView(store: store, account: account) { round in
-                    deferredRound = round
-                    panel = nil
-                }
-                .presentationDragIndicator(.visible)
-            case .quick:
-                QuickStudySheet(store: store, account: account)
-            case .lookup:
-                LookupSheet(store: store)
+            case .login: AccountLoginView(account: account)
+            case .editor: EditHome()
             }
         }
         .onChange(of: active) { _, visible in
@@ -186,9 +191,9 @@ struct PocketToday: View {
     }
 
     private func menu(_ plan: PocketPlan) -> some View {
-        let sync = !account.signedIn ? "本机" : !store.state.pendingSync.isEmpty ? "待同步" :
+        let sync = !store.state.pendingSync.isEmpty ? "待同步" :
             plan.waiting ? "待更新" : account.busy ? "同步中" : "已读取"
-        let status = "Lv.\(rewards.level) · 连续 \(rewards.streak) 天 · \(sync)"
+        let status = "连续 \(rewards.streak) 天" + (account.signedIn ? " · \(sync)" : " · Lv.\(rewards.level)")
         return PocketMenu(title: plan.title, subtitle: status, rows: rows(plan), initial: plan.initial) {
             VStack(spacing: 8) {
                 PocketTodayScene(date: now, started: plan.done > 0 || plan.slots.contains(where: \.resume),
@@ -219,14 +224,12 @@ struct PocketToday: View {
         for slot in plan.slots {
             let mode = slot.mode
             items.append(PocketRow(slot.title, mode == .review ? "arrow.counterclockwise" : "book",
-                                   detail: preparing == mode ? "载入中…" : slot.detail,
-                                   id: "practice.start.\(mode.rawValue)") {
+                                   detail: taskDetail(slot, plan: plan),
+                                   id: "practice.start.\(mode.rawValue)", enabled: slot.enabled || account.signedIn) {
                 if slot.enabled {
                     start(mode, expected: account.plan)
                 } else if account.signedIn {
                     page = .account
-                } else {
-                    panel = .more
                 }
             })
         }
@@ -244,38 +247,71 @@ struct PocketToday: View {
                                        detail: retrying == receipt.id ? "同步中…" : "\(receipt.wordCount) 词",
                                        id: "pocket.sync.\(receipt.id)") { retry(receipt) })
             }
-            items.append(PocketRow("今日待复习", "calendar", detail: plan.dueText, id: "memory.due") {
+            items.append(PocketRow("到期词明细", "calendar", detail: plan.dueText, id: "memory.due") {
                 page = .due(book)
             })
-        } else if !account.signedIn && plan.due > 0 {
-            items.append(PocketRow("今日待复习", "calendar", detail: plan.dueText, id: "pocket.today.due") {
-                start(.review, expected: nil)
-            })
+            if let current = account.plan, account.planIsCurrent {
+                let extra = current.extraRecallTopics(at: now).count
+                if extra > 0 {
+                    items.append(PocketRow("加量回看", "rectangle.stack", detail: "\(extra) 词", id: "memory.extra") {
+                        page = .extra(book)
+                    })
+                }
+            }
         }
-        let weak = quality.map { "\($0.risks.filter(\.today).count) 词" } ?? "…"
-        items.append(PocketRow("今日薄弱词", "scope", detail: weak, id: "home.weak") {
-            if quality != nil { page = .weak }
-        })
-        items.append(PocketRow("玩家档案", "person.crop.square", detail: "\(rewards.xp) XP", id: "pocket.today.profile") {
-            page = .profile
-        })
+        for module in HomeModule.visible(modules) {
+            if let shortcut = shortcut(module) { items.append(shortcut) }
+        }
         if !account.signedIn {
-            items.append(PocketRow("登录百词斩", "person", detail: "获取官方计划", id: "pocket.today.login") {
+            items.append(PocketRow("登录百词斩", "person", detail: "同步账号计划", id: "pocket.today.login") {
                 panel = .login
             })
-        } else {
+        } else if !plan.slots.isEmpty {
             let detail = account.busy ? "读取中…" : (account.plan?.readAt.formatted(.dateTime.hour().minute()) ?? "")
-            items.append(PocketRow("刷新账号计划", "arrow.clockwise", detail: detail, id: "pocket.today.refresh") {
+            items.append(PocketRow("刷新计划", "arrow.clockwise", detail: detail, id: "pocket.today.refresh") {
                 refresh()
             })
         }
-        items.append(PocketRow("查单词", "magnifyingglass", id: "tools.lookup") { panel = .lookup })
-        items.append(PocketRow("刷词模式", "bolt.fill", id: "tools.quick") { panel = .quick })
-        items.append(PocketRow("更换首页封面", "photo", id: "pocket.today.cover") { panel = .cover })
-        items.append(PocketRow("完整首页", "square.grid.2x2", detail: "日历与更多", id: "pocket.today.more") {
-            panel = .more
-        })
         return items
+    }
+
+    private func taskDetail(_ slot: PocketPlan.Slot, plan: PocketPlan) -> String {
+        if preparing == slot.mode { return "载入中…" }
+        guard slot.mode == .review, !account.signedIn, plan.due > 0 else { return slot.detail }
+        let count = plan.overdue > 0 ? "逾期 \(plan.overdue) 词" : "到期 \(plan.due) 词"
+        return count + " · " + slot.detail
+    }
+
+    // Only shortcuts deliberately pinned to this home appear next to the daily tasks.
+    private func shortcut(_ module: HomeModule) -> PocketRow? {
+        switch module {
+        case .weak:
+            let weak = quality.map { "\($0.risks.filter(\.today).count) 词" } ?? "…"
+            return PocketRow("今日薄弱词", "scope", detail: weak, id: "home.weak", enabled: quality != nil) {
+                page = .weak
+            }
+        case .calendar:
+            return PocketRow("复习日历", "calendar", detail: "未来 7 天", id: "home.calendar") { page = .calendar }
+        case .memory:
+            return PocketRow(account.signedIn ? "记忆曲线" : "本机记忆预测", "waveform.path.ecg",
+                             id: "home.memory") { page = .memory }
+        case .report:
+            let score = quality?.period(7).rate.map { "近 7 天 \($0)%" } ?? ""
+            return PocketRow("学习质量报告", "chart.bar", detail: score, id: "home.report") { page = .report }
+        case .confusion:
+            let pair = store.training.records.ranked.first { entry in
+                entry.lastMiss.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false
+            }
+            return PocketRow("今日易混词", "arrow.left.arrow.right", detail: pair.map { "\($0.target) / \($0.wrong)" } ?? "",
+                             id: "home.confusion") { page = .confusion }
+        case .finish:
+            guard account.signedIn else { return nil }
+            let forecast = BookEstimateRow(store: store, account: account, now: now)
+            return PocketRow("词书完成预测", "book.closed", detail: forecast.caption, id: "home.finish") { page = .forecast }
+        case .exam:
+            let caption = ExamGoal.read(exam)?.caption(now) ?? "设置考试日期"
+            return PocketRow(caption, "calendar.badge.clock", id: "home.exam") { panel = .editor }
+        }
     }
 
     private func refresh() {
@@ -325,11 +361,28 @@ struct PocketToday: View {
             }
         }
     }
+}
 
-    private func resumeAfterSheet() {
-        guard let id = deferredRound else { return }
-        deferredRound = nil
-        guard active, !inPractice, store.state.round?.id == id else { return }
-        openRound(id)
+private struct PocketLocalCalendar: View {
+    let store: StudyStore
+    let now: Date
+
+    var body: some View {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: now)
+        let dates = (0...7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+        let data = store.state.progress.values.reduce(into: [Date: Int]()) { counts, item in
+            let due = max(start, calendar.startOfDay(for: item.due))
+            counts[due, default: 0] += 1
+        }
+        List {
+            Section {
+                ForEach(dates, id: \.self) { day in
+                    LabeledContent(day == start ? "今天（含逾期）" : day.formatted(.dateTime.month().day().weekday()),
+                                   value: "\(data[day, default: 0]) 词")
+                }
+            } footer: { Text("按本机词库的到期日统计，未来 7 天会随复习更新。") }
+        }
+        .navigationTitle("本机复习日历")
     }
 }

@@ -154,7 +154,7 @@ struct PocketVerdict: View {
     private var correct: Bool { feedback.correct }
     private var tint: Color { correct ? palette.green : palette.red }
     private var headline: String {
-        if !correct { return "再试一次" }
+        if !correct { return examplePage ? "错词回顾" : "错词对比" }
         if correction { return "已订正 · 独立答对后计入进度" }
         if feedback.usedHint == true { return "提示后答对 · 稍后回练" }
         return title
@@ -172,26 +172,24 @@ struct PocketVerdict: View {
                 .font(fonts.chinese(15, .system(size: 15, weight: .bold))).foregroundStyle(tint)
                 .lineLimit(1).minimumScaleFactor(0.78)
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
-                .background(tint.opacity(animate && !presented ? 0.24 : 0.09),
-                            in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier(correct ? "pocket.correct" : "pocket.miss")
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    if correct || examplePage { success }
-                    else { mistake }
-                    if let sentence = word.example, !sentence.isEmpty {
-                        ExampleText(sentence: sentence, word: word, revealed: true)
-                    }
                     if correct || examplePage {
+                        success
+                        if let sentence = word.example, !sentence.isEmpty {
+                            ExampleText(sentence: sentence, word: word, revealed: true)
+                        }
                         tip(MemoryCue.tip(for: word))
+                    } else {
+                        mistake
                     }
                     if !correct {
                         Button {
                             switchPage(!examplePage)
                         } label: {
-                            Label(examplePage ? "← 返回错词对比" : "单词与助记 →",
-                                  systemImage: examplePage ? "rectangle.split.2x1" : "text.book.closed")
-                                .font(.footnote.weight(.semibold))
+                            Text(examplePage ? "← 错词对比" : "单词与助记 →")
+                                .font(fonts.chinese(14, .footnote.weight(.semibold), relativeTo: .footnote))
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(.rect)
                         }
@@ -259,7 +257,13 @@ struct PocketVerdict: View {
             MistakeWordGrid(target: word.text, wrong: choice.word, meaning: word.studyMeaning,
                             otherGloss: prepared?.otherGloss ?? choice.meaning ?? choice.title)
             if let pair { PronunciationContrast(pair: pair) }
-            tip(prepared?.lead ?? MemoryCue.tip(for: word, against: choice.word))
+            // A generated definition pair just repeats the two columns.
+            // Prefer its precomputed spelling cue, preserving curated contrasts.
+            if let prepared, prepared.lead.hasPrefix("本题 "), !prepared.extra.isEmpty {
+                tip(prepared.extra)
+            } else {
+                tip(prepared?.lead ?? MemoryCue.tip(for: word, against: choice.word))
+            }
             if let pair, replay { PairPlayback(pair: pair) }
         } else {
             let other = prompt.pictures?.first { String($0.id) == feedback.response }?.meaning ?? feedback.response

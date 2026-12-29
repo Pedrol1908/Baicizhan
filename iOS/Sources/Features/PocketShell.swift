@@ -22,7 +22,29 @@ private struct PocketMount: ViewModifier {
 
 extension View {
     func pocketLayer(_ kind: PocketLayer) -> some View { modifier(PocketMount(kind: kind)) }
-    func pocketExpanded() -> some View { pocketLayer(.expanded) }
+    func pocketExpanded() -> some View { pocketLayer(.expanded).modifier(PocketNavigationFinish(form: true)) }
+}
+
+/// Extend the active display colour under the native back button and toolbar.
+/// Keep the same hierarchy while a navigation transition changes the available space.
+struct PocketNavigationFinish: ViewModifier {
+    var form = false
+    @Environment(\.pocketLCD) private var lcd
+    @Environment(\.pocketInk) private var ink
+    @Environment(\.pocketFull) private var full
+
+    func body(content: Content) -> some View {
+        if full {
+            Group {
+                if form { content.scrollContentBackground(.hidden).background(lcd) }
+                else { content }
+            }
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(lcd, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .tint(ink)
+        } else { content }
+    }
 }
 
 private struct PocketHost<Content: View>: View {
@@ -73,6 +95,7 @@ private struct PocketHost<Content: View>: View {
             let height = max(1, proxy.size.height - gap * 2 - controls - footer)
             VStack(spacing: 0) {
                 screen(width: width, showTabs: atRoot && !keyboard)
+                    .environment(\.pocketDeckVisible, deck)
                     .frame(width: lcdWidth, height: height)
                     .clipShape(RoundedRectangle(cornerRadius: width * 0.031, style: .continuous))
                     .background(PocketBezel(width: width, palette: palette))
@@ -98,11 +121,14 @@ private struct PocketHost<Content: View>: View {
         }
         .background(palette.shell.ignoresSafeArea())
         .environment(\.pocketInk, palette.ink)
+        .environment(\.pocketLCD, palette.lcd)
         .environment(\.pocketAtRoot, atRoot)
         .environment(\.pocketTabStep, { step in
             switchTab(PocketSelection.step(current, by: step, count: tabs.count))
         })
-        .environment(\.pocketLayerChange, { id, kind in layers[id] = kind })
+        .environment(\.pocketLayerChange, { id, kind in
+            if layers[id] != kind { layers[id] = kind }
+        })
         .onChange(of: atRoot) { _, _ in overrideDeck = nil }
         .onChange(of: expanded) { _, _ in overrideDeck = nil }
         .onChange(of: hasKeys) { _, _ in overrideDeck = nil }
@@ -175,7 +201,7 @@ struct PocketShell: View {
     let openRound: (UUID) -> Void
     @State private var tab = 0
     @State private var visited: Set<Int> = [0]
-    @State private var quick = false
+    @State private var previousTab = 0
     @State private var didBoot = false
     @Environment(\.practicePresented) private var inPractice
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -183,10 +209,7 @@ struct PocketShell: View {
     @AppStorage(StudyAppearance.preference) private var tint = StudyAppearance.standard
 
     var body: some View {
-        PocketHost(selection: Binding(get: { tab }, set: { value in
-            visited.insert(value)
-            tab = value
-        })) {
+        PocketHost(selection: Binding(get: { tab }, set: selectTab)) {
             ZStack {
                 ForEach(0..<5, id: \.self) { index in
                     if visited.contains(index) {
@@ -200,13 +223,22 @@ struct PocketShell: View {
                 }
             }.animation(reduced ? nil : .easeOut(duration: 0.14), value: tab)
         }
-        .environment(\.pocketQuickSettings, { quick = true })
+        .environment(\.pocketQuickSettings, {
+            guard !inPractice else { return }
+            PocketHub.shared.stopRepeat()
+            selectTab(tab == 4 ? previousTab : 4)
+        })
         .onAppear {
             if !didBoot { didBoot = true; PocketFX.play(.boot) }
         }
-        .sheet(isPresented: $quick) {
-            PocketPanel { PocketSettingsMenu(store: store, account: account) }
-        }
+    }
+
+    // Gear and tab share one navigation stack. Gear again restores the original route.
+    private func selectTab(_ value: Int) {
+        guard (0..<5).contains(value), value != tab else { return }
+        if value == 4 { previousTab = tab }
+        visited.insert(value)
+        tab = value
     }
 
     private func page(_ index: Int) -> some View {
@@ -222,7 +254,7 @@ struct PocketShell: View {
     @ViewBuilder private func pageContent(_ index: Int) -> some View {
         switch index {
         case 0: PocketToday(store: store, account: account, openRound: openRound)
-        case 1: PocketShelf(store: store, account: account)
+        case 1: PocketShelf(store: store, account: account, openRound: openRound)
         case 2: if !inPractice { PocketArcade(store: store, account: account) }
         case 3: PocketProgress(store: store, account: account, openRound: openRound)
         default: if !inPractice { PocketSettingsMenu(store: store, account: account) }

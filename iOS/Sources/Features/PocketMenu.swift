@@ -5,13 +5,15 @@ struct PocketRow {
     let symbol: String
     let detail: String
     let id: String
+    let enabled: Bool
     let action: () -> Void
 
-    init(_ title: String, _ symbol: String, detail: String = "", id: String = "", action: @escaping () -> Void) {
+    init(_ title: String, _ symbol: String, detail: String = "", id: String = "", enabled: Bool = true, action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         self.detail = detail
         self.id = id
+        self.enabled = enabled
         self.action = action
     }
 }
@@ -20,6 +22,16 @@ enum PocketSelection {
     static func step(_ current: Int, by delta: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
         return ((current % count + delta % count) % count + count) % count
+    }
+
+    static func selectable(_ proposed: Int, step: Int = 1, enabled: [Bool]) -> Int {
+        guard enabled.contains(true) else { return 0 }
+        var index = min(max(proposed, 0), enabled.count - 1)
+        for _ in enabled.indices {
+            if enabled[index] { return index }
+            index = Self.step(index, by: step < 0 ? -1 : 1, count: enabled.count)
+        }
+        return 0
     }
 
     static func restored(_ index: Int, old: [String], new: [String]) -> Int {
@@ -94,7 +106,7 @@ struct PocketMenu<Header: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.rows = rows
-        _cursor = State(initialValue: max(0, min(initial, rows.count - 1)))
+        _cursor = State(initialValue: PocketSelection.selectable(initial, enabled: rows.map(\.enabled)))
         self.header = header
     }
     init(title: String, subtitle: String = "", rows: [PocketRow], initial: Int = 0) where Header == EmptyView {
@@ -103,7 +115,7 @@ struct PocketMenu<Header: View>: View {
 
     private var lcd: Color { PocketPalette(dark: scheme == .dark, tint: tint).lcd }
     private func pick(_ index: Int) {
-        guard rows.indices.contains(index) else { return }
+        guard rows.indices.contains(index), rows[index].enabled else { return }
         cursor = index
         PocketFX.play(.confirm)
         rows[index].action()
@@ -113,7 +125,8 @@ struct PocketMenu<Header: View>: View {
         case .up, .down, .left, .right:
             guard !rows.isEmpty else { return }
             let step = (key == .up || key == .left) ? -1 : 1
-            cursor = PocketSelection.step(cursor, by: step, count: rows.count)
+            let proposed = PocketSelection.step(cursor, by: step, count: rows.count)
+            cursor = PocketSelection.selectable(proposed, step: step, enabled: rows.map(\.enabled))
             PocketFX.play(.move)
         case .confirm: pick(cursor)
         case .back: if !atRoot { dismiss() }
@@ -127,16 +140,18 @@ struct PocketMenu<Header: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(title).font(fonts.chinese(15, .headline, relativeTo: .headline)).lineLimit(1).minimumScaleFactor(0.68)
-                Spacer(minLength: 3)
-                if !subtitle.isEmpty {
-                    Text(subtitle).font(fonts.chinese(12, .caption.weight(.semibold), relativeTo: .caption))
-                        .monospacedDigit().lineLimit(2).multilineTextAlignment(.trailing)
+            if !title.isEmpty || !subtitle.isEmpty {
+                HStack(spacing: 8) {
+                    Text(title).font(fonts.chinese(15, .headline, relativeTo: .headline)).lineLimit(1).minimumScaleFactor(0.68)
+                    Spacer(minLength: 3)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).font(fonts.chinese(12, .caption.weight(.semibold), relativeTo: .caption))
+                            .monospacedDigit().lineLimit(2).multilineTextAlignment(.trailing)
+                    }
                 }
+                .padding(.horizontal, 13).padding(.vertical, 8).frame(minHeight: 42)
+                Divider().overlay(ink.opacity(0.22))
             }
-            .padding(.horizontal, 13).padding(.vertical, 8).frame(minHeight: 42)
-            Divider().overlay(ink.opacity(0.22))
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 4) {
@@ -149,7 +164,11 @@ struct PocketMenu<Header: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: rows.map(\.id)) { old, new in
-                    cursor = PocketSelection.restored(cursor, old: old, new: new)
+                    let next = PocketSelection.restored(cursor, old: old, new: new)
+                    cursor = PocketSelection.selectable(next, enabled: rows.map(\.enabled))
+                }
+                .onChange(of: rows.map(\.enabled)) { _, enabled in
+                    cursor = PocketSelection.selectable(cursor, enabled: enabled)
                 }
                 .onChange(of: cursor) { _, value in
                     withAnimation(reduce ? nil : .easeOut(duration: 0.10)) {
@@ -163,7 +182,7 @@ struct PocketMenu<Header: View>: View {
     }
 
     private func row(_ item: PocketRow, at index: Int) -> some View {
-        let selected = index == cursor
+        let selected = item.enabled && index == cursor
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                                               : AnyLayout(HStackLayout(spacing: 4))
         return Button { pick(index) } label: {
@@ -179,20 +198,24 @@ struct PocketMenu<Header: View>: View {
                     }
                 }.frame(width: 21).accessibilityHidden(true)
                 layout {
-                    Text(item.title).font(fonts.chinese(15, .subheadline.weight(.semibold), relativeTo: .subheadline))
+                    Text(item.title).font(fonts.chinese(16, .subheadline.weight(.semibold), relativeTo: .subheadline))
                         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                     if !item.detail.isEmpty {
                         Text(item.detail).font(fonts.chinese(12, .caption, relativeTo: .caption))
                             .monospacedDigit().multilineTextAlignment(.trailing)
+                            .lineLimit(type.isAccessibilitySize ? nil : 2)
+                            .opacity(selected ? 1 : 0.84)
                     }
                 }.minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 7).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 46)
+            .padding(.horizontal, 9).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 46)
             .foregroundStyle(selected ? lcd : ink)
             .background(selected ? ink : .clear, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .disabled(!item.enabled)
+        .opacity(item.enabled ? 1 : 0.7)
         .accessibilityIdentifier(item.id.isEmpty ? "pocket.row.\(index)" : item.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .animation(reduce ? nil : .linear(duration: 0.07), value: selected)

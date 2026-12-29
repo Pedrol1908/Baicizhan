@@ -82,13 +82,12 @@ struct PocketSessionRow: View {
                 if !detail.isEmpty {
                     Text(detail).font(fonts.chinese(13, .system(size: 13, weight: .medium)))
                 }
-                if active { Image(systemName: "arrowtriangle.right.fill").font(.caption2) }
             }
             .lineLimit(2).minimumScaleFactor(0.78)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(active ? palette.lcd : palette.ink)
-            .background(palette.ink.opacity(active ? 1 : 0.055), in: RoundedRectangle(cornerRadius: 7))
+            .background(active ? palette.ink : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityLabel(Text(label)).accessibilityValue(Text(detail))
@@ -98,6 +97,7 @@ struct PocketSessionRow: View {
 }
 
 struct PocketSessionSettings: View {
+    @Environment(\.studyFonts) private var fonts
     let store: StudyStore
     let close: () -> Void
     @AppStorage(StudyAppearance.preference) private var appearance = StudyAppearance.standard
@@ -116,7 +116,7 @@ struct PocketSessionSettings: View {
 
         var icon: String {
             switch self {
-            case .fonts: "textformat"
+            case .fonts: "text.alignleft"
             case .theme: "paintpalette"
             case .pictures: "photo"
             case .voice: "speaker.wave.2"
@@ -151,16 +151,16 @@ struct PocketSessionSettings: View {
                                confirm: { activate(selected) }, settings: close, back: close) { palette in
                 VStack(spacing: 0) {
                     HStack {
-                        Label("学习设置", systemImage: "gearshape.fill").font(.headline)
+                        Text("学习设置").font(fonts.chinese(18, .headline))
                         Spacer()
                         Button("完成", action: close)
-                            .font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44)
+                            .font(fonts.chinese(15, .subheadline.bold())).frame(minWidth: 44, minHeight: 44)
                             .accessibilityIdentifier("practice.settings.done")
                     }.padding(.horizontal, 12)
                     Divider()
                     ScrollViewReader { scroll in
                         ScrollView {
-                            VStack(spacing: 4) {
+                            VStack(spacing: 2) {
                                 ForEach(Item.allCases, id: \.self) { item in
                                     PocketSessionRow(palette: palette, active: selected == item,
                                                      label: item.rawValue, symbol: item.icon,

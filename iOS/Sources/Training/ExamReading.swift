@@ -135,10 +135,11 @@ struct ExamReadingList: View {
                                    detail: band == "cet4" ? "四级" : "六级", id: "exam.band") {
                 band = band == "cet4" ? "cet6" : "cet4"
             }
-            PocketMenu(title: "真题阅读", subtitle: "35 分钟 · 30 题", rows: [change] + papers) {
+            PocketMenu(title: "", rows: [change] + papers) {
                 Link("第三方整理 · 可能有校对误差 · 查看来源", destination: ExamPaper.source)
                     .font(.footnote).padding(.vertical, 4)
             }
+            .navigationTitle("真题阅读")
             .navigationDestination(item: $chosenPaper) { code in
                 PaperSections(paper: ExamPaper(band: band, code: code), journal: journal)
             }
@@ -187,7 +188,7 @@ private struct PaperSections: View {
     var body: some View {
         Group {
             if handheld && !loaded.isEmpty {
-                PocketMenu(title: "选择题型", rows: modes)
+                PocketMenu(title: "", rows: modes)
                     .navigationDestination(item: $exercise) { item in
                         if let section = ExamPaper.Section(rawValue: item), let questions = loaded[section] {
                             ExamExercise(section: section, questions: questions, journal: journal)

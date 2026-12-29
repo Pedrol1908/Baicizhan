@@ -20,19 +20,25 @@ struct PocketSessionReview: View {
                            settings: { settings = true }, back: finish) { palette in
             VStack(spacing: 0) {
                 HStack {
-                    Label("暂停学习", systemImage: "pause.circle.fill").font(.headline)
+                    Text("暂停学习").font(fonts.chinese(18, .headline))
+                        .accessibilityHint("作答前会隐藏相关记录。返回后可手动继续自动切题。")
                     Spacer()
-                    Text("本组回顾 · \(entries.count)").font(.caption.monospacedDigit())
-                }.padding(13)
+                    if !entries.isEmpty {
+                        Text("本组回顾 · \(entries.count)").font(fonts.chinese(13, .caption.monospacedDigit()))
+                    }
+                }.frame(minHeight: 44).padding(.horizontal, 12)
                 Divider()
                 ScrollViewReader { scroll in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text("暂停计时中。作答前隐藏可能泄露答案的记录。返回后可手动继续自动切题。")
-                                .font(fonts.chinese(13, .footnote))
-                                .fixedSize(horizontal: false, vertical: true)
                             if entries.isEmpty {
-                                Text("本组暂无可回顾的答案").font(.subheadline).padding(.vertical)
+                                VStack(spacing: 12) {
+                                    Image(systemName: "pause.fill").font(.system(size: 30))
+                                        .accessibilityHidden(true)
+                                    Text("暂无可回顾的作答").font(fonts.chinese(15, .subheadline))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .multilineTextAlignment(.center)
                             }
                             ForEach(entries.reversed()) { item in
                                 let active = current?.id == item.id
@@ -46,14 +52,17 @@ struct PocketSessionReview: View {
                                 .id(item.id)
                             }
                         }.padding(11)
-                    }.onChange(of: selected) { _, _ in
+                    }
+                    .defaultScrollAnchor(entries.isEmpty ? .center : .top, for: .alignment)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: selected) { _, _ in
                         if let current { scroll.scrollTo(current.id) }
                     }
                 }
                 Divider()
                 Button(action: finish) {
                     Label("继续学习", systemImage: "play.fill")
-                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46)
+                        .font(fonts.chinese(15, .subheadline.bold())).frame(maxWidth: .infinity, minHeight: 46)
                         .contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityIdentifier("session.continue")
             }
@@ -81,7 +90,7 @@ struct PocketSessionReview: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .multilineTextAlignment(.leading).padding(10)
         .foregroundStyle(active ? palette.lcd : palette.ink)
-        .background(palette.ink.opacity(active ? 1 : 0.06), in: RoundedRectangle(cornerRadius: 8))
+        .background(active ? palette.ink : Color.clear, in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func move(_ direction: PocketDirection) {

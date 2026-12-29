@@ -29,6 +29,8 @@ enum PocketKey: Equatable, Sendable {
 
 extension EnvironmentValues {
     @Entry var pocketFull = false
+    @Entry var pocketDeckVisible = false
+    @Entry var pocketLCD = Color(.systemBackground)
     @Entry var pocketInk = Color.primary
     @Entry var pocketActive = true
     @Entry var pocketAtRoot = false
@@ -255,6 +257,7 @@ private struct PocketKeys: ViewModifier {
             }
         }
         .pocketLayer(.keys)
+        .modifier(PocketNavigationFinish())
         .onAppear { shown = true }
         .onDisappear { shown = false }
     }

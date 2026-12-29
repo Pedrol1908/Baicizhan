@@ -65,7 +65,7 @@ private struct AudioCatalogList<Item: ExamSearchItem, Destination: View>: View {
                             if enabled(item) { selected = item.id }
                         }
                     }
-                    PocketMenu(title: isTrack ? "选择音轨" : "选择目录", subtitle: "\(matches.count) 项", rows: rows)
+                    PocketMenu(title: "", rows: rows)
                 } else {
                     List(matches) { item in
                         if enabled(item) {

@@ -90,6 +90,51 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testPocketConsoleSingleSettingsAndLocalLibrary() throws {
+        let app = try launchConsole()
+        let review = app.buttons["practice.start.review"]
+        XCTAssertTrue(review.waitForExistence(timeout: 25))
+        XCTAssertFalse(app.buttons["pocket.today.due"].exists)
+        XCTAssertFalse(app.buttons["pocket.today.more"].exists)
+        XCTAssertFalse(app.buttons["pocket.today.profile"].exists)
+        XCTAssertFalse(app.buttons["tools.quick"].exists)
+        let gear = app.buttons["practice.settings"]
+        gear.tap()
+        let study = app.buttons["pocket.settings.study"]
+        XCTAssertTrue(study.waitForExistence(timeout: 12))
+        XCTAssertEqual(app.buttons.matching(identifier: "practice.settings").count, 1)
+        XCTAssertTrue(app.buttons["pocket.tab.4"].isSelected)
+        XCTAssertFalse(app.buttons["pocket.settings.all"].exists)
+        study.tap()
+        XCTAssertTrue(app.navigationBars["新学与复习"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.switches["settings.pronunciation"].firstMatch.waitForExistence(timeout: 10))
+        capture(app, name: "pocket-study-options")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 12))
+        app.buttons["pocket.tab.1"].tap()
+        let books = app.buttons["pocket.books"]
+        XCTAssertTrue(books.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["tools.quick"].exists)
+        XCTAssertTrue(app.buttons["practice.start.spelling"].exists)
+        XCTAssertFalse(app.buttons["pocket.library.more"].exists)
+        books.tap()
+        XCTAssertTrue(app.navigationBars["本机词表"].waitForExistence(timeout: 12))
+        let words = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pocket.word.'"))
+        XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(words.firstMatch.isSelected)
+        app.buttons["pocket.pad.2"].tap()
+        XCTAssertTrue(words.element(boundBy: 1).wait(for: \.isSelected, toEqual: true, timeout: 10))
+        capture(app, name: "pocket-library")
+        gear.tap()
+        XCTAssertTrue(study.waitForExistence(timeout: 12))
+        gear.tap()
+        XCTAssertTrue(app.navigationBars["本机词表"].waitForExistence(timeout: 12))
+        XCTAssertTrue(words.element(boundBy: 1).isSelected)
+    }
+
+    @MainActor
     func testPocketConsoleTwoPlayersAndProfile() throws {
         let app = try launchConsole()
         let progress = app.buttons["pocket.tab.3"]
@@ -113,7 +158,8 @@ final class ReviewUITests: XCTestCase {
         let duel = app.buttons["training.duel"]
         XCTAssertTrue(duel.waitForExistence(timeout: 10))
         duel.tap()
-        let action = app.buttons["arcade.confirm"]
+        let action = app.buttons["pocket.confirm"]
+        XCTAssertTrue(action.waitForExistence(timeout: 12))
         for player in 1...2 {
             let next = app.staticTexts["arcade.handoff"]
             XCTAssertTrue(next.waitForExistence(timeout: 12))
@@ -121,9 +167,13 @@ final class ReviewUITests: XCTestCase {
             action.tap()
             let option = app.buttons["arcade.choice.0"]
             XCTAssertTrue(option.waitForExistence(timeout: 10))
-            XCTAssertFalse(action.isEnabled)
+            XCTAssertFalse(app.buttons["arcade.confirm"].exists)
+            XCTAssertFalse(app.buttons["arcade.speak"].exists)
+            XCTAssertFalse(option.isSelected)
+            action.tap()
+            XCTAssertFalse(app.descendants(matching: .any)["arcade.feedback"].firstMatch.exists)
             option.tap()
-            XCTAssertTrue(action.isEnabled)
+            XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 8))
             if player == 1 { capture(app, name: "pocket-duel") }
             action.tap()
             XCTAssertTrue(app.descendants(matching: .any)["arcade.feedback"].firstMatch.waitForExistence(timeout: 10))
@@ -144,17 +194,39 @@ final class ReviewUITests: XCTestCase {
         XCTAssertTrue(context.waitForExistence(timeout: 12))
         capture(app, name: "pocket-specials")
         context.tap()
-        let confirm = app.buttons["sense.confirm"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
-        XCTAssertFalse(confirm.isEnabled)
+        let choices = app.buttons.matching(identifier: "sense.choice")
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 12))
         let right = app.buttons["pocket.pad.1"]
         XCTAssertTrue(right.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["sense.confirm"].exists)
+        XCTAssertFalse(app.buttons["sense.speak"].exists)
+        let padTop = app.buttons["pocket.pad.0"].frame.minY
+        XCTAssertEqual(choices.count, 4)
+        for choice in choices.allElementsBoundByIndex {
+            XCTAssertTrue(choice.isHittable)
+            XCTAssertLessThan(choice.frame.maxY, padTop)
+        }
         right.tap()
-        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 8))
-        XCTAssertEqual(app.buttons.matching(identifier: "sense.choice").count, 4)
+        XCTAssertEqual(choices.allElementsBoundByIndex.filter { $0.isSelected }.count, 1)
         capture(app, name: "pocket-context")
-        app.buttons["pocket.confirm"].tap()
-        XCTAssertTrue(app.buttons["sense.next"].waitForExistence(timeout: 10))
+        let toggle = app.buttons["pocket.deck.toggle"]
+        toggle.tap()
+        let touch = app.buttons["sense.confirm"]
+        XCTAssertTrue(touch.waitForExistence(timeout: 10))
+        XCTAssertTrue(touch.isEnabled)
+        XCTAssertTrue(app.buttons["sense.speak"].exists)
+        capture(app, name: "pocket-context-touch")
+        toggle.tap()
+        let confirm = app.buttons["pocket.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertFalse(touch.exists)
+        confirm.tap()
+        let solution = app.descendants(matching: .any)["sense.solution"].firstMatch
+        XCTAssertTrue(solution.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["sense.next"].exists)
+        confirm.tap()
+        XCTAssertTrue(solution.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(choices.allElementsBoundByIndex.filter { $0.isSelected }.count, 0)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(context.waitForExistence(timeout: 10))
         XCTAssertTrue(context.isSelected)

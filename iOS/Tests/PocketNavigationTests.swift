@@ -10,6 +10,23 @@ final class PocketNavigationTests: XCTestCase {
         XCTAssertEqual(PocketDisplayMode(pocket: true, full: true), .full)
     }
 
+    func testMenuSkipsUnavailableTasksWithoutLosingDirection() {
+        let selectable = [false, true, true, false]
+        XCTAssertEqual(PocketSelection.selectable(0, enabled: selectable), 1)
+        XCTAssertEqual(PocketSelection.selectable(0, step: -1, enabled: selectable), 2)
+        XCTAssertEqual(PocketSelection.selectable(3, enabled: selectable), 1)
+        XCTAssertEqual(PocketSelection.selectable(2, enabled: selectable), 2)
+        XCTAssertEqual(PocketSelection.selectable(0, enabled: []), 0)
+        XCTAssertEqual(PocketSelection.selectable(1, enabled: [false, false]), 0)
+    }
+
+    func testPocketHomeStartsSmallAndDoesNotOverwriteClassicModuleOrder() {
+        XCTAssertNotEqual(HomeModule.key, HomeModule.pocketKey)
+        XCTAssertEqual(HomeModule.visible(HomeModule.pocketStandard), [.weak])
+        XCTAssertEqual(HomeModule.visible("今日薄弱词|复习日历|今日薄弱词"), [.weak, .calendar])
+        XCTAssertEqual(Set(HomeModule.visible(HomeModule.standard)), Set(HomeModule.allCases))
+    }
+
     func testWrapAndPreserveSelectionAcrossAccountRefresh() {
         XCTAssertEqual(PocketSelection.step(0, by: -1, count: 5), 4)
         XCTAssertEqual(PocketSelection.step(4, by: 1, count: 5), 0)

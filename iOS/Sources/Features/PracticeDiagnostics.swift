@@ -3,6 +3,7 @@ import Darwin
 import QuartzCore
 
 struct ExtraPreferences: View {
+    @Environment(\.pocketFull) private var pocket
     @AppStorage("study.autoNext") private var autoNext = false
     @AppStorage("study.holdSeconds") private var holdSeconds = 0.0
     @AppStorage("study.waitSpeech") private var waitSpeech = false
@@ -53,8 +54,10 @@ struct ExtraPreferences: View {
             Toggle("揭晓后朗读例句", isOn: $sentences)
             Toggle("答错朗读正确词", isOn: $mistake)
             Toggle("答错对比朗读两个词", isOn: $contrast)
-            Toggle("正确音效", isOn: $good)
-            Toggle("错误音效", isOn: $bad)
+            if !pocket {
+                Toggle("正确音效", isOn: $good)
+                Toggle("错误音效", isOn: $bad)
+            }
         } header: { Text("声音细节") }
         footer: { Text("自动朗读遵循发音总开关。有误选词时优先对比朗读。音效独立于练习读音。") }
     }

@@ -227,6 +227,10 @@ struct PocketPractice<Tools: View>: View {
 
     private func status(_ width: CGFloat) -> some View {
         let label = [book, round.mode.title, progress.title].compactMap { $0 }.joined(separator: " · ")
+        // The feedback panel already identifies a correction. VoiceOver
+        // still announces the full book, mode and stage.
+        let onCorrection = round.needsCorrection == true && round.feedback != nil
+        let visible = onCorrection ? [book, round.mode.title].compactMap { $0 }.joined(separator: " · ") : label
         return HStack(spacing: 5) {
             if let success = page.pocketSuccess, let start = page.turnStarted, round.feedback == nil {
                 PocketInstantResult(text: success, start: start, palette: palette).id(prompt.id)
@@ -242,7 +246,8 @@ struct PocketPractice<Tools: View>: View {
             } else {
                 Image(systemName: "book").accessibilityHidden(true)
             }
-            Text(label)
+            Text(visible)
+                .accessibilityLabel(Text(label))
                 .font(fonts.chinese(max(11.5, width * 0.031), .system(size: max(11.5, width * 0.031), weight: .bold, design: .rounded)))
                 .truncationMode(.head).accessibilityIdentifier("pocket.stage")
             Spacer(minLength: 2)
@@ -265,14 +270,8 @@ struct PocketPractice<Tools: View>: View {
     }
 
     private var instruction: String {
-        if let feedback = round.feedback {
-            if !feedback.correct { return "对比后重答" }
-            if round.needsCorrection == true || feedback.usedHint == true { return "稍后独立回练" }
-            return "已答对"
-        }
         if hidden { return "先回忆，再选择" }
         if notice == turn && selected == nil { return "请先选择方向" }
-        if round.needsCorrection == true { return "重新选择" }
         if prompt.pictures != nil { return pictures && !page.useTextChoices ? "选择图片" : "选择释义" }
         if prompt.kind == .meaning { return "选择释义" }
         return prompt.instruction(for: word, picturesOn: pictures, voiceOn: voice)
@@ -285,21 +284,18 @@ struct PocketPractice<Tools: View>: View {
         let titleWidth = width * 0.91 / 2 - margin - 22
         return HStack(spacing: 0) {
             if round.feedback == nil {
-                HStack(spacing: 4) {
-                    Image(systemName: "plus").accessibilityHidden(true)
-                    Text(instruction).accessibilityIdentifier("pocket.instruction")
-                }
-                .lineLimit(2).minimumScaleFactor(0.76)
-                .frame(width: max(0, titleWidth), alignment: .leading)
+                Text(instruction)
+                    .lineLimit(2).minimumScaleFactor(0.76)
+                    .frame(width: max(0, titleWidth), alignment: .leading)
+                    .accessibilityIdentifier("pocket.instruction")
             }
             tools()
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(palette.ink).tint(palette.ink)
             Spacer(minLength: 0)
-            HStack(spacing: 3) {
-                Image(systemName: "circle.inset.filled").accessibilityHidden(true)
-                Text(confirmTitle)
-            }.lineLimit(1).minimumScaleFactor(0.72)
+            if round.feedback != nil {
+                Text(confirmTitle).lineLimit(1).minimumScaleFactor(0.72)
+            }
         }
         .padding(.horizontal, margin)
         .font(fonts.chinese(max(11.5, width * 0.033), .system(size: max(11.5, width * 0.033), weight: .bold)))
@@ -405,9 +401,7 @@ private struct PocketDiamond: View {
             .font(fonts.choice(option.title, size: min(21, width * 0.141 * scale)))
             .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.57)
         return Button { choose(option.direction) } label: {
-            HStack(spacing: 4) {
-                Image(systemName: option.direction.symbol)
-                    .font(.system(size: width * 0.105, weight: .heavy)).opacity(active ? 1 : 0.72)
+            Group {
                 if let url = option.image {
                     LearningImage(url: url) { phase in
                         if let image = phase.image { image.resizable().scaledToFit() }
@@ -420,7 +414,6 @@ private struct PocketDiamond: View {
             .foregroundStyle(active ? palette.lcd : palette.ink)
             .background(shape.fill(active ? palette.ink : palette.lcd.opacity(0.8)))
             .overlay(shape.strokeBorder(palette.ink.opacity(active ? 1 : 0.48), lineWidth: 1))
-            .background(shape.fill(palette.ink.opacity(0.24)).offset(y: 1.5))
             .contentShape(.rect)
             .animation(animated ? .easeOut(duration: 0.07) : nil, value: active)
         }

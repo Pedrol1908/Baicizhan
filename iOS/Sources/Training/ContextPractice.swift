@@ -62,6 +62,10 @@ struct ContextSession {
 struct ContextPractice: View {
     let journal: TrainingJournal
     @Environment(\.pocketFull) private var pocket
+    @Environment(\.pocketDeckVisible) private var deckVisible
+    @Environment(\.pocketInk) private var lcdInk
+    @Environment(\.studyFonts) private var fonts
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.pocketQuickSettings) private var settings
     @State private var cursor: Int?
@@ -124,48 +128,7 @@ struct ContextPractice: View {
     var body: some View {
         VStack(spacing: 0) {
             if let question = session.current {
-                VStack(spacing: 10) {
-                    HStack {
-                        Label(retrying ? "错题重练" : "语境辨义", systemImage: "text.book.closed")
-                        Spacer()
-                        Text("\(session.index + 1) / \(session.questions.count)").monospacedDigit()
-                    }.font(.subheadline.bold())
-                    ProgressView(value: Double(session.index + (session.response == nil ? 0 : 1)),
-                                 total: Double(session.questions.count))
-                }.padding(.horizontal, 20).padding(.vertical, 12)
-                ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        prompt(question.card)
-                        ForEach(question.options, id: \.self) { choice in
-                            option(choice, card: question.card).id(choice)
-                        }
-                        if let answer = session.response {
-                            explanation(question.card, correct: answer == question.card.sense).id("sense.solution")
-                        }
-                        Text("自编练习 · 只统计本机训练成绩").font(.caption).foregroundStyle(.secondary)
-                    }.frame(maxWidth: 600).padding(20).frame(maxWidth: .infinity)
-                }
-                .id(question.card.id).clipped()
-                .onChange(of: cursor) { _, index in
-                    if pocket, let index, question.options.indices.contains(index) { proxy.scrollTo(question.options[index]) }
-                }
-                .onChange(of: session.response) { _, choice in
-                    if pocket && choice != nil { proxy.scrollTo("sense.solution", anchor: .top) }
-                }
-                }
-                if pocket && session.response == nil {
-                    Button("确认选择") { handle(.confirm) }.buttonStyle(.glassProminent)
-                        .disabled(cursor == nil).accessibilityIdentifier("sense.confirm").padding(.vertical, 5)
-                }
-                if session.response != nil {
-                    Button(action: advance) {
-                        Text(session.index + 1 == session.questions.count ? "查看结果" : "下一题")
-                            .font(.headline).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent).controlSize(.large).padding(.horizontal, 20).padding(.vertical, 10)
-                    .accessibilityIdentifier("sense.next")
-                }
+                if pocket { handheld(question) } else { standard(question) }
             } else if session.questions.isEmpty {
                 ContentUnavailableView("暂无可练习的词", systemImage: "text.book.closed")
             } else {
@@ -176,8 +139,11 @@ struct ContextPractice: View {
         .arcadeControls(handle)
         .navigationDestination(isPresented: $secret) { bonus }
         .navigationBarTitleDisplayMode(.inline)
-        .background(theme.canvas.ignoresSafeArea())
-        .tint(theme.accent)
+        .background {
+            if pocket { PocketPalette(dark: scheme == .dark).lcd }
+            else { theme.canvas.ignoresSafeArea() }
+        }
+        .tint(pocket ? lcdInk : theme.accent)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -189,6 +155,118 @@ struct ContextPractice: View {
             }
         }
         .onDisappear { WordSpeech.shared.stop() }
+    }
+
+    @ViewBuilder private func standard(_ question: ContextSession.Question) -> some View {
+        VStack(spacing: 10) {
+            HStack {
+                Label(retrying ? "错题重练" : "语境辨义", systemImage: "text.book.closed")
+                Spacer()
+                Text("\(session.index + 1) / \(session.questions.count)").monospacedDigit()
+            }.font(.subheadline.bold())
+            ProgressView(value: Double(session.index + (session.response == nil ? 0 : 1)),
+                         total: Double(session.questions.count))
+        }.padding(.horizontal, 20).padding(.vertical, 12)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                prompt(question.card)
+                ForEach(question.options, id: \.self) { choice in
+                    option(choice, card: question.card).id(choice)
+                }
+                if let answer = session.response {
+                    explanation(question.card, correct: answer == question.card.sense).id("sense.solution")
+                }
+                Text("自编练习 · 只统计本机训练成绩").font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth: 600).padding(20).frame(maxWidth: .infinity)
+        }
+        .id(question.card.id).clipped()
+        if session.response != nil {
+            Button(action: advance) {
+                Text(session.index + 1 == session.questions.count ? "查看结果" : "下一题")
+                    .font(.headline).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent).controlSize(.large).padding(.horizontal, 20).padding(.vertical, 10)
+            .accessibilityIdentifier("sense.next")
+        }
+    }
+
+    private func handheld(_ question: ContextSession.Question) -> some View {
+        let card = question.card
+        return GeometryReader { area in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(retrying ? "错题重练" : "选出句中义")
+                                .font(fonts.chinese(14, .subheadline.bold(), relativeTo: .subheadline))
+                            Spacer(minLength: 8)
+                            Text("\(session.index + 1) / \(session.questions.count)")
+                                .font(.subheadline.monospacedDigit())
+                        }
+                        Divider().overlay(lcdInk.opacity(0.22))
+                        sentence(card)
+                            .padding(.vertical, max(0, min(28, (area.size.height - 340) * 0.15)))
+                        ArcadeChoicePad(labels: question.options, picked: cursor,
+                                        answer: session.response == nil ? nil : question.options.firstIndex(of: card.sense),
+                                        identifier: { _ in "sense.choice" }) { direction in
+                            guard session.current?.card.id == card.id, session.response == nil else { return }
+                            cursor = direction.rawValue
+                        }
+                        if let response = session.response {
+                            explanation(card, correct: response == card.sense).id("sense.solution")
+                        }
+                    }
+                    .frame(maxWidth: 520).padding(10).frame(maxWidth: .infinity)
+                }
+                .id(card.id)
+                .onChange(of: cursor) { _, index in
+                    if let index { proxy.scrollTo(index) }
+                }
+                .onChange(of: session.response) { _, choice in
+                    if choice != nil { proxy.scrollTo("sense.solution") }
+                }
+            }
+        }
+        .foregroundStyle(lcdInk)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !deckVisible { touchActions(card) }
+        }
+    }
+
+    private func sentence(_ card: ContextSense) -> some View {
+        var text = AttributedString(card.en)
+        if let focus = text.range(of: card.word, options: .caseInsensitive) {
+            text[focus].underlineStyle = .single
+            text[focus].inlinePresentationIntent = .stronglyEmphasized
+            text[focus].backgroundColor = lcdInk.opacity(0.13)
+        }
+        return Text(text)
+            .font(fonts.english(18, .body.weight(.medium), weight: .medium, relativeTo: .body))
+            .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            .accessibilityLabel("\(card.word) · \(card.en)")
+            .accessibilityIdentifier("sense.sentence")
+            .accessibilityAction(named: Text("朗读例句")) { WordSpeech.shared.say(card.en) }
+    }
+
+    private func touchActions(_ card: ContextSense) -> some View {
+        HStack(spacing: 8) {
+            Button { WordSpeech.shared.say(card.en) } label: {
+                Image(systemName: "speaker.wave.2.fill").frame(width: 44, height: 44).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityLabel("朗读例句").accessibilityIdentifier("sense.speak")
+            if session.response == nil {
+                Button { handle(.confirm) } label: {
+                    Text("确认选择").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .disabled(cursor == nil).accessibilityIdentifier("sense.confirm")
+            } else {
+                Button(action: advance) {
+                    Text(session.index + 1 == session.questions.count ? "查看结果" : "下一题")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.accessibilityIdentifier("sense.next")
+            }
+        }.padding(8).buttonStyle(.borderedProminent).tint(.blue)
+            .background(PocketPalette(dark: scheme == .dark).lcd)
     }
 
     private func start(_ cards: [ContextSense], retry: Bool) {
@@ -221,16 +299,13 @@ struct ContextPractice: View {
     }
 
     private func option(_ text: String, card: ContextSense) -> some View {
-        let number = session.current?.options.firstIndex(of: text) ?? 0
-        let focused = pocket && session.response == nil && cursor == number
         let selected = session.response == text
         let correct = session.response != nil && text == card.sense
         let ink: Color? = correct ? theme.accent : (selected ? .red : nil)
         return Button {
-            if pocket { cursor = number } else { answer(text, card: card) }
+            answer(text, card: card)
         } label: {
             HStack {
-                if pocket { Image(systemName: PocketDirection.allCases[number].symbol) }
                 Text(text).font(.body.weight(.medium)).foregroundStyle(.primary)
                 Spacer()
                 if selected || correct {
@@ -240,28 +315,29 @@ struct ContextPractice: View {
             }.padding(.horizontal, 18).padding(.vertical, 12).frame(minHeight: 54)
                 .contentShape(.rect)
                 .studyTile(theme, corner: 16, fallback: ink?.opacity(0.14) ?? Color(.systemBackground), feedback: ink)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(theme.accent, lineWidth: focused ? 2 : 0))
         }
         .buttonStyle(AnswerTileStyle(animate: motion && !reduced))
         .disabled(session.response != nil)
         .accessibilityLabel(text)
         .accessibilityValue(correct ? "正确答案" : (selected ? "你的选择" : ""))
         .accessibilityIdentifier("sense.choice")
-        .accessibilityAddTraits(focused ? .isSelected : [])
     }
 
     private func explanation(_ card: ContextSense, correct: Bool) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Label(correct ? "答对了 · \(card.sense)" : "本句义 · \(card.sense)",
-                  systemImage: correct ? "checkmark.circle.fill" : "lightbulb.fill")
-                .font(.headline).foregroundStyle(theme.emphasis)
+                  systemImage: correct ? "checkmark.circle.fill" : (pocket ? "sparkles" : "lightbulb.fill"))
+                .font(pocket ? fonts.chinese(17, .headline, relativeTo: .headline) : .headline)
+                .foregroundStyle(pocket ? lcdInk : theme.emphasis)
                 .accessibilityIdentifier("sense.solution")
-            Text("常见义 · \(card.common)").font(.subheadline).foregroundStyle(.secondary)
-            Text(card.zh).font(.body)
+            Text("常见义 · \(card.common)")
+                .font(pocket ? fonts.chinese(15, .subheadline, relativeTo: .subheadline) : .subheadline)
+                .foregroundStyle(.secondary)
+            Text(card.zh).font(pocket ? fonts.chinese(16, .body, relativeTo: .body) : .body)
             Divider()
-            Text(card.clue).font(.callout).lineSpacing(3)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(theme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
+            Text(card.clue).font(pocket ? fonts.chinese(15, .callout, relativeTo: .callout) : .callout).lineSpacing(3)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(pocket ? 10 : 16)
+            .background((pocket ? lcdInk : theme.accent).opacity(0.09), in: RoundedRectangle(cornerRadius: pocket ? 8 : 18))
     }
 
     private var results: some View {

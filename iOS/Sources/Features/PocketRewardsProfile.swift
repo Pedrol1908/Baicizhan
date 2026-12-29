@@ -11,7 +11,7 @@ struct PocketProfile: View {
     @State private var rewards: PocketRewards?
     @State private var radar: PocketRadarScores?
     @State private var section = 0
-    private let headings = ["玩家档案", "学习热力图", "五项能力", "成就徽章", "场景收藏"]
+    private let headings = ["等级与战绩", "学习热力图", "五项能力", "成就徽章", "场景收藏"]
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.studyAppearance) private var tint
@@ -46,9 +46,21 @@ struct PocketProfile: View {
             if section == 4 { chooseScene(sceneIndex) }
             else { page(1) }
         case .back: dismiss()
-        case .speak: WordSpeech.shared.say(headings[section], language: "zh-CN")
+        case .speak: WordSpeech.shared.say(spokenSelection, language: "zh-CN")
         case .settings: settings()
         }
+    }
+
+    private var spokenSelection: String {
+        if section == 1, days.indices.contains(dayIndex) {
+            let day = days[dayIndex]
+            return "\(day.id.formatted(.dateTime.month().day()))，完成\(day.groups)组，\(day.words)词次，获得\(day.xp)经验"
+        }
+        if section == 4, let rewards, PocketRewards.sceneNames.indices.contains(sceneIndex) {
+            let status = rewards.isUnlocked(sceneIndex) ? "已解锁" : "还需\(PocketRewards.sceneThresholds[sceneIndex] - rewards.xp)经验"
+            return "\(PocketRewards.sceneNames[sceneIndex])，\(status)"
+        }
+        return headings[section]
     }
 
     private func turnButton(_ step: Int) -> some View {
@@ -66,8 +78,9 @@ struct PocketProfile: View {
             HStack(spacing: 4) {
                 turnButton(-1)
                 Spacer(minLength: 0)
-                Text(headings[section]).font(fonts.chinese(17, .headline, relativeTo: .headline))
-                Text("\(section + 1)/\(headings.count)").font(.caption.monospacedDigit())
+                Text(headings[section]).font(fonts.chinese(16, .headline, relativeTo: .headline))
+                    .lineLimit(2).minimumScaleFactor(0.75)
+                Text("\(section + 1)/\(headings.count)").font(.caption.monospacedDigit()).fixedSize()
                 Spacer(minLength: 0)
                 turnButton(1)
             }
@@ -113,25 +126,29 @@ struct PocketProfile: View {
     }
 
     private func summary(_ data: PocketRewards) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        let advance = data.xp % PocketRewards.levelStep
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
                 PocketGlyph(index: 5).fill(ink, style: FillStyle(antialiased: false))
-                    .frame(width: 29, height: 29).accessibilityHidden(true)
+                    .frame(width: 33, height: 33).accessibilityHidden(true)
                 Text("Lv.\(data.level)")
-                    .font(fonts.english(30, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle))
+                    .font(fonts.english(28, .title.bold(), weight: .bold, relativeTo: .title))
                 Spacer(minLength: 6)
                 Text("\(data.xp) XP").font(.headline.monospacedDigit())
             }
-            ProgressView(value: Double(data.xp % PocketRewards.levelStep), total: Double(PocketRewards.levelStep))
+            .minimumScaleFactor(0.72)
+            ProgressView(value: Double(advance), total: Double(PocketRewards.levelStep))
                 .tint(ink).accessibilityLabel("本级经验")
-            Text("再获得 \(data.nextXP - data.xp) XP 升到下一级").font(.caption)
+            Text("距 Lv.\(data.level + 1) 还差 \(data.nextXP - data.xp) XP")
+                .font(.caption.monospacedDigit())
             Divider()
             LabeledContent("已完成", value: "\(data.rounds) 组 · \(data.words) 词次")
-            LabeledContent("连续完成", value: "\(data.streak) 天 · 最长 \(data.bestStreak) 天")
-            LabeledContent("单组最高连击", value: "\(data.bestCombo) 题")
-            Text(account.signedIn ? "仅统计本机当前账号的练习，不写入官方计划。" : "仅统计本机游客档案的练习。")
+            LabeledContent("连续学习", value: "\(data.streak) 天 · 最长 \(data.bestStreak) 天")
+            LabeledContent("最高连击", value: "\(data.bestCombo) 题")
+            Divider()
+            Text(account.signedIn ? "仅统计本机当前账号的练习，经验不计入官方计划。" : "仅统计本机游客的练习。")
                 .font(.caption)
-            Text("结算时每词次获得 1 XP，组内没答错的词再加 1 XP。重答和重试同步不会重复加分。连续天数统计截至今天每天至少完成一组的天数。")
+            Text("每词次 1 XP，组内未答错再加 1 XP。重答和重复同步不加分。每天完成一组即可连续打卡。")
                 .font(.caption).opacity(0.82)
         }
         .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
@@ -213,7 +230,14 @@ private struct PocketHeatmap: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("近 8 周 · 每列 7 天，颜色越深完成组数越多").font(.caption)
+            if days.indices.contains(index) {
+                let current = days[index]
+                LabeledContent(current.id.formatted(.dateTime.month().day()),
+                               value: "\(current.groups) 组 · \(current.words) 词次 · \(current.xp) XP")
+                    .font(.subheadline.monospacedDigit())
+                    .padding(9).background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            }
+            Text("近 8 周 · 颜色越深，完成组数越多").font(.caption)
             GeometryReader { proxy in
                 let step = min(proxy.size.width / 8, proxy.size.height / 7)
                 Canvas { context, _ in
@@ -239,13 +263,8 @@ private struct PocketHeatmap: View {
                 }
             }
             .aspectRatio(8.0 / 7.0, contentMode: .fit)
-            .frame(maxWidth: 320)
-            if days.indices.contains(index) {
-                let current = days[index]
-                LabeledContent(current.id.formatted(.dateTime.month().day()),
-                               value: "\(current.groups) 组 · \(current.words) 词次 · \(current.xp) XP")
-                    .font(.caption.monospacedDigit())
-            }
+            .frame(maxWidth: 288)
+            .frame(maxWidth: .infinity)
             Text("点选日期或按上下键逐日查看").font(.caption)
         }
         .accessibilityElement(children: .combine)
@@ -263,19 +282,20 @@ private struct PocketSkillRadar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             if radar.scores.isEmpty {
-                Text("完成首答后，这里会显示五项能力。").font(.subheadline)
+                Text("完成首答后，这里会展示释义、反向、语境、听音和拼写的独立答对率。")
+                    .font(.subheadline)
             } else {
                 chart.frame(maxWidth: .infinity).frame(height: 205).accessibilityHidden(true)
+                ForEach(WordSkill.allCases, id: \.self) { skill in
+                    let score = radar.scores[skill] ?? SkillCount()
+                    LabeledContent(skill.rawValue, value: score.percent.map {
+                        "\($0)% · \(score.correct)/\(score.total)"
+                    } ?? "暂无样本")
+                    .font(.subheadline.monospacedDigit())
+                }
+                Text("统计各题型的独立首答。提示、蒙对不计为独立答对，订正和回练不重复计入。")
+                    .font(.caption).opacity(0.82)
             }
-            ForEach(WordSkill.allCases, id: \.self) { skill in
-                let score = radar.scores[skill] ?? SkillCount()
-                LabeledContent(skill.rawValue, value: score.percent.map {
-                    "\($0)% · \(score.correct)/\(score.total)"
-                } ?? "暂无样本")
-                .font(.subheadline.monospacedDigit())
-            }
-            Text("按题型统计独立答对的首答比例。提示、蒙对不算独立答对，订正和回练不重复计入。没有样本的维度留空。")
-                .font(.caption).opacity(0.82)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("pocket.profile.radar")
     }
 

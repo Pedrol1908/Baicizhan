@@ -6,6 +6,8 @@ enum HomeModule: String, CaseIterable, Identifiable {
     case finish = "词书完成预测", exam = "考试倒计时"
     var id: String { rawValue }
     static let key = "study.home.modules"
+    static let pocketKey = "pocket.home.modules"
+    static let pocketStandard = Self.weak.rawValue
     static let standard = ([Self.confusion] + allCases.filter { $0 != .confusion }).map(\.rawValue).joined(separator: "|")
     static func visible(_ order: String) -> [Self] {
         var seen = Set<Self>()
@@ -40,7 +42,15 @@ struct ExamGoal {
 
 struct EditHome: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(HomeModule.key) private var order = HomeModule.standard
+    @Environment(\.pocketFull) private var pocket
+    @AppStorage(HomeModule.key) private var classicOrder = HomeModule.standard
+    @AppStorage(HomeModule.pocketKey) private var pocketOrder = HomeModule.pocketStandard
+    private var order: String {
+        get { pocket ? pocketOrder : classicOrder }
+        nonmutating set {
+            if pocket { pocketOrder = newValue } else { classicOrder = newValue }
+        }
+    }
     @AppStorage("study.examGoal") private var exam = ""
     @State private var level = "四级"
     @State private var date = Date.now
@@ -48,6 +58,13 @@ struct EditHome: View {
     var body: some View {
         NavigationStack {
             List {
+                if pocket {
+                    Section {
+                        NavigationLink { CoverEditor() } label: {
+                            Label("首页封面", systemImage: "photo.on.rectangle")
+                        }.accessibilityIdentifier("settings.cover")
+                    }
+                }
                 Section {
                     ForEach(HomeModule.visible(order)) { module in
                         Button {
@@ -61,7 +78,10 @@ struct EditHome: View {
                         order = modules.map(\.rawValue).joined(separator: "|")
                     }
                 } header: { Text("显示 · 拖动排序") }
-                footer: { Text("今日计划、续答和待同步记录始终保留。") }
+                footer: {
+                    Text(pocket ? "仅调整掌机首页。计划、续答和待同步记录始终保留，账号词书预测在登录后显示。" :
+                        "今日计划、续答和待同步记录始终保留。")
+                }
                 let hidden = HomeModule.allCases.filter { !HomeModule.visible(order).contains($0) }
                 if !hidden.isEmpty {
                     Section("可添加") {
@@ -90,7 +110,7 @@ struct EditHome: View {
                     }
                 } header: { Text("四六级倒计时") }
                 footer: { Text("请按准考证或考试公告填写日期。按本地自然日计算。") }
-                Button("恢复默认模块") { order = HomeModule.standard }
+                Button("恢复默认模块") { order = pocket ? HomeModule.pocketStandard : HomeModule.standard }
             }
             .navigationTitle("编辑首页").navigationBarTitleDisplayMode(.inline)
             .environment(\.editMode, .constant(.active))
@@ -107,7 +127,7 @@ struct BookEstimateRow: View {
     let account: AccountSession
     let now: Date
 
-    private var caption: String {
+    var caption: String {
         guard account.signedIn, account.planIsCurrent, let book = account.plan?.bookId,
               let stamp = account.booksReadAt, Calendar.current.isDate(stamp, inSameDayAs: now),
               let learned = account.bookProgress?.first(where: { $0.id == book })?.learned,

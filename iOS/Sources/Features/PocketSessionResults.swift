@@ -71,6 +71,16 @@ struct PocketSettlement: View {
         return action.label(for: receipt.mode)
     }
 
+    private var primarySymbol: String {
+        if loading { return "hourglass" }
+        if submitting { return "icloud.and.arrow.up" }
+        switch action {
+        case .next: return "play.fill"
+        case .refresh, .retry: return "arrow.clockwise"
+        case .home: return "house"
+        }
+    }
+
     private var disabled: Bool {
         loading || submitting || (receipt.topics != nil && accountBusy && action != .home)
     }
@@ -112,12 +122,12 @@ struct PocketSettlement: View {
                             summary(best: best, palette: palette)
                             syncStatus
                             PocketSessionRow(palette: palette, active: index == 0, label: primaryTitle,
-                                             symbol: action == .retry || action == .refresh ? "arrow.clockwise" : "play.fill",
-                                             identifier: action.identifier) { activate(0) }
+                                             symbol: primarySymbol, identifier: action.identifier) { activate(0) }
                                 .disabled(disabled).opacity(disabled ? 0.6 : 1).id(0)
                             PocketSessionRow(palette: palette, active: index == 1, label: "本组详情",
-                                             symbol: "list.bullet", detail: cards.missed.isEmpty ? "表现与词表" : "回看错词",
-                                             identifier: "pocket.result.details") { activate(1) }.id(1)
+                                             symbol: "list.bullet", identifier: "pocket.result.details") { activate(1) }
+                                .accessibilityHint(cards.missed.isEmpty ? "查看表现与词表" : "查看表现与词表，回看错词")
+                                .id(1)
                             if count == 3 {
                                 PocketSessionRow(palette: palette, active: index == 2, label: "休息一下",
                                                  symbol: "house", identifier: "pocket.result.home") { activate(2) }.id(2)
@@ -125,6 +135,7 @@ struct PocketSettlement: View {
                         }
                         .padding(11)
                     }
+                    .defaultScrollAnchor(.center, for: .alignment)
                     .scrollBounceBehavior(.basedOnSize)
                     .onChange(of: index) { _, value in scroll.scrollTo(value) }
                 }
@@ -172,7 +183,7 @@ struct PocketSettlement: View {
                 }
             }.padding(.top, 6).accessibilityHidden(true)
             HStack(spacing: 2) {
-                stat("本组单词", "\(receipt.wordCount)")
+                stat("单词", "\(receipt.wordCount)")
                 stat("答对", "\(receipt.correctAnswers)/\(receipt.attempts)")
                 stat("错词", "\(receipt.missedWords)")
                 stat("最高连击", "×\(best)")
@@ -200,11 +211,11 @@ struct PocketSettlement: View {
 
     private var syncStatus: some View {
         Group {
-            if receipt.topics == nil { Label("本组已保存在此 iPhone", systemImage: "iphone") }
-            else if receipt.synced == true { Label("已同步到百词斩账号", systemImage: "checkmark.icloud") }
-            else if receipt.nativeRound == nil { Text("旧版组记录已保存在此 iPhone。") }
-            else if submitting { Label("正在同步到百词斩账号…", systemImage: "icloud.and.arrow.up") }
-            else { Text(failure ?? "本组已保存在此 iPhone，等待同步。") }
+            if receipt.topics == nil { Label("已存本机", systemImage: "iphone") }
+            else if receipt.synced == true { Label("已同步至百词斩", systemImage: "checkmark.icloud") }
+            else if receipt.nativeRound == nil { Text("旧版记录已存本机") }
+            else if submitting { Label("已存本机", systemImage: "iphone") }
+            else { Text(failure ?? "已存本机，等待同步") }
         }.font(fonts.chinese(13, .footnote)).fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 4)
     }

@@ -5,6 +5,8 @@ struct LibraryView: View {
     @Environment(\.studyFonts) private var fonts
     let store: StudyStore
     let account: AccountSession
+    enum PocketScope: Equatable { case local, catalog }
+    var pocketScope: PocketScope? = nil
 
     @State private var query = ""
     @State private var showingImporter = false
@@ -21,137 +23,311 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    NavigationLink {
-                        FocusLibrary(store: store)
-                    } label: {
-                        Label("重点词本与个人助记", systemImage: "star.fill")
-                    }.accessibilityIdentifier("library.focus")
-                }
-                Section("在线词书") {
-                    if !account.signedIn {
-                        Text("登录百词斩账号后可加载官方词书。")
-                            .foregroundStyle(.secondary)
-                    } else if account.catalogUnavailable {
-                        Button("重新加载官方词书") { Task { await account.refreshBooks() } }
-                    } else if !account.catalogRead {
-                        ProgressView("正在加载官方词书…")
-                    } else if account.officialBooks.isEmpty {
-                        Button("暂无官方词书，点此刷新") { Task { await account.refreshBooks() } }
-                    } else {
-                        if account.progressUnavailable {
-                            Button("账号进度读取失败，点此重试") { Task { await account.refreshBooks() } }
-                        }
-                        let books = OfficialBook.search(account.officialBooks, query: query,
-                                                        current: account.plan?.bookId, shelf: account.bookProgress)
-                        if books.isEmpty { Text("没有匹配的在线词书").foregroundStyle(.secondary) }
-                        ForEach(books) { book in
-                            NavigationLink {
-                                OfficialBookDetail(book: book, account: account)
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(book.name).font(.headline)
-                                        BookProgressDetail(entry: account.bookProgress?.first { $0.id == book.id },
-                                                           total: book.totalWords)
-                                    }
-                                    Spacer()
-                                    if account.plan?.bookId == book.id {
-                                        Text("在学").font(.caption).foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                            }
-                            .accessibilityIdentifier("library.book.\(book.id)")
-                        }
-                    }
-                }
-                Section("本机词库") {
-                    ForEach(matches) { word in
-                        Button {
-                            selectedWord = word
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(word.text)
-                                    .font(fonts.english(17, .headline, weight: .semibold, relativeTo: .headline))
-                                    .foregroundStyle(.primary)
-                                Text(word.studyMeaning)
-                                    .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(store.training.insights.cards[word.key]?.saved == true ? "移出重点词本" : "加入重点词本",
-                                   systemImage: "star") { store.training.toggleStar(word) }
-                        }
-                    }
-                }
+        if pocketScope == nil {
+            NavigationStack { content }
+        } else {
+            // Pocket already owns its NavigationStack and native back button.
+            content.navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var content: some View {
+        Group {
+            if let pocketScope {
+                let online = pocketScope == .catalog && account.signedIn
+                let books = online ? OfficialBook.search(account.officialBooks, query: query,
+                                                         current: account.plan?.bookId, shelf: account.bookProgress) : []
+                PocketLibraryResults(store: store, account: account, online: online, query: query,
+                                     books: books, words: matches, selectedWord: $selectedWord)
+            } else {
+                standardList
             }
-            .overlay {
-                if !account.signedIn && matches.isEmpty {
-                    ContentUnavailableView(
-                        query.isEmpty ? "词库为空" : "没有找到单词",
-                        systemImage: "magnifyingglass",
-                        description: Text(query.isEmpty ? "可从「导入词表」添加 CSV 或制表符分隔的 TXT。" : "试试英文单词或中文释义。")
-                    )
-                }
-            }
-            .navigationTitle("词库")
-            .searchable(text: $query, prompt: Text(account.signedIn ? "搜索词书、单词或释义" : "搜索单词或释义"))
-            .refreshable { await account.refreshBooks() }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if importing {
-                        ProgressView().accessibilityLabel("正在导入")
-                    } else {
-                        Button("导入词表", systemImage: "square.and.arrow.down") { showingImporter = true }
-                    }
-                }
-            }
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText]
-            ) { result in
-                switch result {
-                case .success(let url):
-                    importing = true
-                    Task {
-                        importReport = await store.importWords(from: url)
-                        importing = false
-                    }
-                case .failure(let error):
-                    store.alert = error.localizedDescription
-                }
-            }
-            .alert("词表已读取", isPresented: Binding(
-                get: { importReport != nil },
-                set: { shown in if !shown { importReport = nil } }
-            )) {
-                Button("好", role: .cancel) { importReport = nil }
-            } message: {
-                if let report = importReport {
-                    Text("新增 \(report.added) 词，跳过 \(report.skipped) 个重复词。")
-                }
-            }
-            .sheet(item: $selectedWord) { word in
-                if let key = word.bookTopic, account.plan?.bookId == key.book,
-                   account.plan?.selection.records[key.topic] != nil {
-                    NavigationStack {
-                        WordMemoryDetail(account: account, bookID: key.book, meta: nil, topic: key.topic)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    Button("完成") { selectedWord = nil }
-                                }
-                            }
-                    }
+        }
+        .navigationTitle(pocketScope == .local ? "本机词表" : (pocketScope == .catalog ? "搜索与导入" : "词库"))
+        .searchable(text: $query, placement: pocketScope == nil ? .automatic : .navigationBarDrawer(displayMode: .always),
+                    prompt: Text(account.signedIn && pocketScope != .local ? "搜索词书、单词或释义" : "搜索单词或释义"))
+        .refreshable { await account.refreshBooks() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if importing {
+                    ProgressView().accessibilityLabel("正在导入")
                 } else {
-                    WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
-                             pronunciationEnabled: store.state.allowsReplay, store: store)
+                    Button("导入词表", systemImage: "square.and.arrow.down") { showingImporter = true }
                 }
+            }
+        }
+        .fileImporter(
+            isPresented: $showingImporter,
+            allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText]
+        ) { result in
+            switch result {
+            case .success(let url):
+                importing = true
+                Task {
+                    importReport = await store.importWords(from: url)
+                    importing = false
+                }
+            case .failure(let error):
+                store.alert = error.localizedDescription
+            }
+        }
+        .alert("词表已读取", isPresented: Binding(
+            get: { importReport != nil },
+            set: { shown in if !shown { importReport = nil } }
+        )) {
+            Button("好", role: .cancel) { importReport = nil }
+        } message: {
+            if let report = importReport {
+                Text("新增 \(report.added) 词，跳过 \(report.skipped) 个重复词。")
+            }
+        }
+        .sheet(item: $selectedWord) { word in
+            if let key = word.bookTopic, account.plan?.bookId == key.book,
+               account.plan?.selection.records[key.topic] != nil {
+                NavigationStack {
+                    WordMemoryDetail(account: account, bookID: key.book, meta: nil, topic: key.topic)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { selectedWord = nil }
+                            }
+                        }
+                }
+            } else {
+                WordCard(word: word, record: word.bookID == nil ? store.state.progress[word.id] : nil,
+                         pronunciationEnabled: store.state.allowsReplay, store: store)
+            }
+        }
+    }
+
+    private var standardList: some View {
+        List {
+            Section {
+                NavigationLink {
+                    FocusLibrary(store: store)
+                } label: {
+                    Label("重点词本与个人助记", systemImage: "star.fill")
+                }.accessibilityIdentifier("library.focus")
+            }
+            Section("在线词书") {
+                if !account.signedIn {
+                    Text("登录百词斩账号后可加载官方词书。")
+                        .foregroundStyle(.secondary)
+                } else if account.catalogUnavailable {
+                    Button("重新加载官方词书") { Task { await account.refreshBooks() } }
+                } else if !account.catalogRead {
+                    ProgressView("正在加载官方词书…")
+                } else if account.officialBooks.isEmpty {
+                    Button("暂无官方词书，点此刷新") { Task { await account.refreshBooks() } }
+                } else {
+                    if account.progressUnavailable {
+                        Button("账号进度读取失败，点此重试") { Task { await account.refreshBooks() } }
+                    }
+                    let books = OfficialBook.search(account.officialBooks, query: query,
+                                                    current: account.plan?.bookId, shelf: account.bookProgress)
+                    if books.isEmpty { Text("没有匹配的在线词书").foregroundStyle(.secondary) }
+                    ForEach(books) { book in
+                        NavigationLink {
+                            OfficialBookDetail(book: book, account: account)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(book.name).font(.headline)
+                                    BookProgressDetail(entry: account.bookProgress?.first { $0.id == book.id },
+                                                       total: book.totalWords)
+                                }
+                                Spacer()
+                                if account.plan?.bookId == book.id {
+                                    Text("在学").font(.caption).foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("library.book.\(book.id)")
+                    }
+                }
+            }
+            Section("本机词库") {
+                ForEach(matches) { word in
+                    Button {
+                        selectedWord = word
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(word.text)
+                                .font(fonts.english(17, .headline, weight: .semibold, relativeTo: .headline))
+                                .foregroundStyle(.primary)
+                            Text(word.studyMeaning)
+                                .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(store.training.insights.cards[word.key]?.saved == true ? "移出重点词本" : "加入重点词本",
+                               systemImage: "star") { store.training.toggleStar(word) }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if !account.signedIn && matches.isEmpty {
+                ContentUnavailableView(
+                    query.isEmpty ? "词库为空" : "没有找到单词",
+                    systemImage: "magnifyingglass",
+                    description: Text(query.isEmpty ? "可从「导入词表」添加 CSV 或制表符分隔的 TXT。" : "试试英文单词或中文释义。")
+                )
+            }
+        }
+    }
+}
+
+/// Keep the search results outside the cursor's state so a D-pad move does not
+/// refilter every word. The list constructs only the currently visible rows.
+private struct PocketLibraryResults: View {
+    let store: StudyStore
+    let account: AccountSession
+    let online: Bool
+    let query: String
+    let books: [OfficialBook]
+    let words: [VocabularyWord]
+    @Binding var selectedWord: VocabularyWord?
+    @State private var cursor = 0
+    @State private var details: Int32?
+    @Environment(\.pocketInk) private var ink
+    @Environment(\.pocketLCD) private var lcd
+    @Environment(\.studyFonts) private var fonts
+    @Environment(\.pocketQuickSettings) private var settings
+    @Environment(\.dismiss) private var dismiss
+
+    private var count: Int { books.count + words.count }
+
+    private func open(_ index: Int) {
+        guard (0..<count).contains(index), selectedWord == nil, details == nil else { return }
+        cursor = index
+        PocketFX.play(.confirm)
+        if books.indices.contains(index) {
+            details = books[index].id
+        } else {
+            selectedWord = words[index - books.count]
+        }
+    }
+
+    private func handle(_ key: PocketKey) {
+        switch key {
+        case .up, .down, .left, .right:
+            guard count > 0 else { return }
+            if key == .left || key == .right {
+                cursor = max(0, min(count - 1, cursor + (key == .left ? -10 : 10)))
+            } else {
+                cursor = PocketSelection.step(cursor, by: key == .up ? -1 : 1, count: count)
+            }
+            PocketFX.play(.move)
+        case .confirm: open(cursor)
+        case .back: dismiss()
+        case .settings: settings()
+        case .speak:
+            if books.indices.contains(cursor) {
+                WordSpeech.shared.say(books[cursor].name, language: "zh-CN")
+            } else if words.indices.contains(cursor - books.count), store.state.allowsReplay {
+                WordSpeech.shared.sayWord(words[cursor - books.count])
+            }
+        }
+    }
+
+    private func row(_ index: Int, title: String, detail: String, isBook: Bool) -> some View {
+        let selected = cursor == index
+        return Button { open(index) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 10)).opacity(selected ? 1 : 0).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(isBook ? fonts.chinese(16, .headline, relativeTo: .headline) :
+                                fonts.english(17, .headline, weight: .semibold, relativeTo: .headline))
+                    Text(detail).font(fonts.chinese(14, .subheadline, relativeTo: .subheadline))
+                        .lineLimit(2).opacity(0.85)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(selected ? lcd : ink)
+            .padding(.vertical, 6).padding(.horizontal, 9).frame(minHeight: 46)
+            .background(selected ? ink : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
+        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var catalog: some View {
+        Section("在线词书") {
+            if account.catalogUnavailable || account.progressUnavailable {
+                Button("读取失败，点此重试") { Task { await account.refreshBooks() } }
+                    .listRowBackground(Color.clear)
+            } else if !account.catalogRead {
+                ProgressView("正在读取词书…").listRowBackground(Color.clear)
+            } else if books.isEmpty {
+                Text("没有匹配的词书").listRowBackground(Color.clear)
+            }
+            ForEach(books.indices, id: \.self) { index in
+                let book = books[index]
+                let entry = account.bookProgress?.first { $0.id == book.id }
+                let meter = PocketBookMeter(total: book.totalWords, learned: entry?.learned)
+                let prefix = account.plan?.bookId == book.id ? "在学 · " : ""
+                row(index, title: book.name, detail: prefix + meter.text, isBook: true)
+                    .accessibilityIdentifier("library.book.\(book.id)")
+            }
+        }
+    }
+
+    private var local: some View {
+        Section {
+            if words.isEmpty {
+                Text(query.isEmpty ? "点右上角导入 CSV 或制表符分隔的 TXT。" : "没有匹配的单词")
+                    .font(.subheadline).listRowBackground(Color.clear)
+            }
+            ForEach(books.count..<count, id: \.self) { index in
+                let word = words[index - books.count]
+                row(index, title: word.text, detail: word.studyMeaning, isBook: false)
+                    .accessibilityIdentifier("pocket.word.\(word.id.uuidString)")
+                    .contextMenu {
+                        Button(store.training.insights.cards[word.key]?.saved == true ? "移出重点词本" : "加入重点词本",
+                               systemImage: "star") { store.training.toggleStar(word) }
+                    }
+            }
+        } header: {
+            if online { Text("本机词表") }
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            List {
+                if online { catalog }
+                local
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(lcd)
+            .foregroundStyle(ink)
+            .tint(ink)
+            .onChange(of: query) { _, _ in
+                cursor = 0
+                if count > 0 { proxy.scrollTo(0, anchor: .top) }
+            }
+            .onChange(of: count) { _, value in cursor = min(cursor, max(0, value - 1)) }
+            .onChange(of: cursor) { _, index in if index < count { proxy.scrollTo(index) } }
+        }
+        .pocketInput(handle)
+        .task { if online && !account.catalogRead && !account.catalogUnavailable { await account.refreshBooks() } }
+        .navigationDestination(item: $details) { id in
+            if let book = books.first(where: { $0.id == id }) {
+                OfficialBookDetail(book: book, account: account)
+                    .scrollContentBackground(.hidden).background(lcd).pocketExpanded()
+            } else {
+                ContentUnavailableView("词书已变更", systemImage: "books.vertical")
             }
         }
     }

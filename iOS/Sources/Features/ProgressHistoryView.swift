@@ -3,39 +3,43 @@ import SwiftUI
 struct ProgressHistoryView: View {
     let store: StudyStore
     let account: AccountSession
+    var showsOverview = true
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
-                Section("学习概览") {
-                    NavigationLink {
-                        StudyDashboard(store: store, account: account)
-                    } label: {
-                        Label("学习数据中心", systemImage: "chart.xyaxis.line")
-                    }.accessibilityIdentifier("progress.dashboard")
-                    NavigationLink { QualityReport(store: store) } label: {
-                        Label("学习质量与趋势", systemImage: "chart.bar.xaxis")
-                    }.accessibilityIdentifier("progress.trend")
-                    if account.signedIn, account.planIsCurrent, let plan = account.plan, plan.isCurrent(at: .now) {
-                        NavigationLink { MemoryWordsView(account: account, bookID: plan.bookId) } label: {
-                            Label("记忆曲线", systemImage: "waveform.path.ecg")
-                        }.accessibilityIdentifier("progress.memory")
+                if showsOverview {
+                    Section("学习概览") {
                         NavigationLink {
-                            List {
-                                ForEach(ReviewCalendar(plan: plan, at: .now).upcoming) { day in
-                                    NavigationLink {
-                                        MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
-                                    } label: {
-                                        LabeledContent(day.label, value: "预计 \(day.topics.count) 词")
-                                    }
-                                }
-                            }.navigationTitle("未来 7 天")
+                            StudyDashboard(store: store, account: account)
                         } label: {
-                            Label("复习日历", systemImage: "calendar")
-                        }.accessibilityIdentifier("progress.calendar")
-                    } else {
-                        NavigationLink { LearningAnalysis(journal: store.training) } label: {
-                            Label("本机记忆预测", systemImage: "brain.head.profile")
+                            Label("学习数据中心", systemImage: "chart.xyaxis.line")
+                        }.accessibilityIdentifier("progress.dashboard")
+                        NavigationLink { QualityReport(store: store) } label: {
+                            Label("学习质量与趋势", systemImage: "chart.bar.xaxis")
+                        }.accessibilityIdentifier("progress.trend")
+                        if account.signedIn, account.planIsCurrent, let plan = account.plan, plan.isCurrent(at: .now) {
+                            NavigationLink { MemoryWordsView(account: account, bookID: plan.bookId) } label: {
+                                Label("记忆曲线", systemImage: "waveform.path.ecg")
+                            }.accessibilityIdentifier("progress.memory")
+                            NavigationLink {
+                                List {
+                                    ForEach(ReviewCalendar(plan: plan, at: .now).upcoming) { day in
+                                        NavigationLink {
+                                            MemoryWordsView(account: account, bookID: plan.bookId, filter: .day(day.id))
+                                        } label: {
+                                            LabeledContent(day.label, value: "预计 \(day.topics.count) 词")
+                                        }
+                                    }
+                                }.navigationTitle("未来 7 天")
+                            } label: {
+                                Label("复习日历", systemImage: "calendar")
+                            }.accessibilityIdentifier("progress.calendar")
+                        } else {
+                            NavigationLink { LearningAnalysis(journal: store.training) } label: {
+                                Label("本机记忆预测", systemImage: "brain.head.profile")
+                            }
                         }
                     }
                 }
@@ -102,7 +106,13 @@ struct ProgressHistoryView: View {
                 }
             }
             .refreshable { await account.refreshBooks() }
-            .navigationTitle("进度")
+            .navigationTitle(showsOverview ? "进度" : (account.signedIn ? "词书与结算" : "结算记录"))
+            .navigationBarTitleDisplayMode(showsOverview ? .automatic : .inline)
+            .toolbar {
+                if !showsOverview {
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                }
+            }
         }
     }
 

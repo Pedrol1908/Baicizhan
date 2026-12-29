@@ -37,19 +37,19 @@ struct ArcadeDirectory<Destination: View>: View {
 
     private var rows: [PocketRow] {
         [
-            PocketRow("今日薄弱词挑战", "bolt.fill", detail: "单人", id: "training.weeklyWeak") { activity = .weak },
+            PocketRow("今日薄弱词挑战", "bolt.fill", id: "training.weeklyWeak") { activity = .weak },
             PocketRow("双人接力", "person.2.fill", detail: "同机轮流", id: "training.duel") { activity = .duel },
             PocketRow("外刊精读", "book.fill", detail: "今日 \(stories.count) 篇", id: "training.reader") { shelf = .reader },
             PocketRow("听力磁带", "headphones", detail: "A–B 循环", id: "training.audioShelf") { shelf = .audio },
             PocketRow("真题与备考", "timer", detail: "限时 35 分", id: "training.examShelf") { shelf = .exam },
-            PocketRow("词汇与表达", "square.stack.3d.up.fill", detail: "专项", id: "training.practiceShelf") { shelf = .drill },
+            PocketRow("词汇与表达", "square.stack.3d.up.fill", id: "training.practiceShelf") { shelf = .drill },
             PocketRow("训练记录", "chart.bar.fill", detail: "近 7 天", id: "training.history") { activity = .history }
         ]
     }
 
     var body: some View {
         let today = records.days[day] ?? TrainingRecords.Daily()
-        PocketMenu(title: "英语训练", subtitle: "本机 · 今日答对 \(today.correct)/\(today.attempts)", rows: rows)
+        PocketMenu(title: "英语训练", subtitle: today.attempts > 0 ? "今日答对 \(today.correct)/\(today.attempts)" : "本机训练", rows: rows)
             .navigationDestination(item: $activity) { target in
                 destination(target).arcadeSurface()
             }
@@ -133,7 +133,7 @@ private struct ArcadeShelfMenu<Destination: View>: View {
     }
 
     var body: some View {
-        PocketMenu(title: shelf.rawValue, subtitle: "本机训练", rows: rows) {
+        PocketMenu(title: "", rows: rows) {
             HStack(spacing: 12) {
                 ArcadeSprite(icon: shelf == .audio ? .tape : shelf == .reader ? .book : shelf == .exam ? .clock : .blocks)
                     .fill(ink, style: FillStyle(antialiased: false))
@@ -141,7 +141,8 @@ private struct ArcadeShelfMenu<Destination: View>: View {
                 Text(caption).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
             }.padding(8)
         }
-        .background(PocketPalette(dark: scheme == .dark).lcd)
+        .navigationTitle(shelf.rawValue)
+        .background(PocketLCD(palette: PocketPalette(dark: scheme == .dark)))
         .navigationDestination(item: $activity) { target in
             destination(target).arcadeSurface()
         }
@@ -162,7 +163,8 @@ private struct ArcadeSurface: ViewModifier {
         content.navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden)
             .tint(ink)
-            .background(PocketPalette(dark: scheme == .dark).lcd)
+            .background(PocketLCD(palette: PocketPalette(dark: scheme == .dark)))
+            .modifier(PocketNavigationFinish())
     }
 }
 

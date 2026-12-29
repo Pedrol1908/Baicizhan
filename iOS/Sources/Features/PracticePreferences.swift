@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PracticePreferences: View {
     let store: StudyStore
+    @Environment(\.pocketFull) private var pocket
     @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
     @AppStorage("study.answerTouch") private var haptics = true
     @AppStorage("study.choiceMotion") private var motion = true
@@ -38,14 +39,16 @@ struct PracticePreferences: View {
             } footer: {
                 Text("下组易混词练习开始生效。参考本机首答、犹豫和误选记录，逐步增加同词性、音形相近和近义词。随机词模式保持原样。")
             }
-            Section {
-                Toggle("答题触感", isOn: $haptics).accessibilityIdentifier("practice.haptics")
-                Toggle("选项按压与高亮动效", isOn: $motion).accessibilityIdentifier("practice.motion")
-                Toggle("流畅优先", isOn: $smoothTransitions).accessibilityIdentifier("practice.smoothTransitions")
-            } header: {
-                Text("答题反馈")
-            } footer: {
-                Text("开启时仅题干轻滑进入。关闭后题干和选项一同过渡，保留答对时的光效。答错和重答时选项保持原位。")
+            if !pocket {
+                Section {
+                    Toggle("答题触感", isOn: $haptics).accessibilityIdentifier("practice.haptics")
+                    Toggle("选项按压与高亮动效", isOn: $motion).accessibilityIdentifier("practice.motion")
+                    Toggle("流畅优先", isOn: $smoothTransitions).accessibilityIdentifier("practice.smoothTransitions")
+                } header: {
+                    Text("答题反馈")
+                } footer: {
+                    Text("开启时仅题干轻滑进入。关闭后题干和选项一同过渡，保留答对时的光效。答错和重答时选项保持原位。")
+                }
             }
             Section {
                 Toggle("预加载后两题", isOn: $preload).accessibilityIdentifier("practice.preload")

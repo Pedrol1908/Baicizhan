@@ -30,50 +30,73 @@ struct PocketModePicker: View {
 struct PocketSettingsMenu: View {
     let store: StudyStore
     let account: AccountSession
-    private enum Page: String, Identifiable {
-        case appearance, fonts, cover, prefs, reminder, backup, mode
-        var id: String { rawValue }
+    private enum Page: Hashable {
+        case appearance, mode, fonts, study, reminder, backup, account
     }
     @State private var page: Page?
-    @State private var all = false
+    @State private var editor = false
     @State private var login = false
     @AppStorage(StudyAppearance.preference) private var theme = StudyAppearance.standard
 
     private var rows: [PocketRow] {
-        var list: [PocketRow] = [
-            PocketRow("掌机外观与按键", "gamecontroller.fill", detail: theme.title, id: "pocket.settings.appearance") { page = .appearance },
+        [
+            PocketRow("掌机外观与按键", "gamecontroller.fill", detail: theme == .standard ? "默认绿" : theme.title,
+                      id: "pocket.settings.appearance") { page = .appearance },
             PocketRow("界面模式", "square.stack.3d.up", detail: "全应用掌机", id: "pocket.settings.mode") { page = .mode },
-            PocketRow("中英文字体", "textformat", detail: "预览", id: "settings.fonts") { page = .fonts },
-            PocketRow("首页封面", "photo", id: "settings.cover") { page = .cover },
-            PocketRow("练习读音", "speaker.wave.2", detail: store.state.autoPronounce ? "开" : "关",
-                      id: "settings.pronunciation") { store.setAutoPronounce(!store.state.autoPronounce) },
-            PocketRow("学习配图", "photo.on.rectangle", detail: store.state.showLearningPictures ? "开" : "关",
-                      id: "settings.pictures") { store.setShowLearningPictures(!store.state.showLearningPictures) },
-            PocketRow("发音与答题体验", "slider.horizontal.3", id: "settings.experience") { page = .prefs },
-            PocketRow("学习提醒", "bell", id: "settings.reminder") { page = .reminder },
+            PocketRow("中英文字体", "character.book.closed", id: "settings.fonts") { page = .fonts },
+            PocketRow("首页与倒计时", "photo", detail: "封面与模块", id: "home.edit") { editor = true },
+            PocketRow("新学与复习", "slider.horizontal.3", detail: "发音与答题", id: "pocket.settings.study") { page = .study },
+            PocketRow("提醒与锁屏", "bell", id: "settings.reminder") { page = .reminder },
             PocketRow("导出与备份", "externaldrive", id: "settings.backup") { page = .backup },
-            PocketRow("全部设置与账号", "gearshape", id: "pocket.settings.all") { all = true }
+            PocketRow(account.signedIn ? "账号与计划" : "登录百词斩", "person.crop.circle",
+                      id: account.signedIn ? "pocket.settings.account" : "pocket.settings.login") {
+                if account.signedIn { page = .account } else { login = true }
+            }
         ]
-        if !account.signedIn {
-            list.append(PocketRow("登录百词斩账号", "person.crop.circle", id: "pocket.settings.login") { login = true })
-        }
-        return list
     }
+
     var body: some View {
-        PocketMenu(title: "系统设置", subtitle: "WORD POCKET", rows: rows)
+        PocketMenu(title: "设置", rows: rows)
             .navigationDestination(item: $page) { target in
                 switch target {
                 case .appearance: PocketAppearanceSettings(store: store)
                 case .mode: PocketModeMenu()
                 case .fonts: StudyFontSettings().pocketExpanded()
-                case .cover: CoverEditor().pocketExpanded()
-                case .prefs: PracticePreferences(store: store).pocketExpanded()
+                case .study:
+                    Form { StudyPlanControls(store: store, account: account) }
+                        .navigationTitle("新学与复习")
+                        .pocketExpanded()
                 case .reminder: StudyReminderView().pocketExpanded()
                 case .backup: BackupCenter(journal: store.training).pocketExpanded()
+                case .account: PocketAccountDetails(account: account).pocketExpanded()
                 }
             }
-            .sheet(isPresented: $all) { SettingsView(store: store, account: account).presentationDetents([.large]) }
+            .sheet(isPresented: $editor) { EditHome() }
             .sheet(isPresented: $login) { AccountLoginView(account: account) }
+    }
+}
+
+struct PocketAccountDetails: View {
+    let account: AccountSession
+    @State private var logout = false
+    @Environment(\.pocketLCD) private var lcd
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                AccountPlanCard(account: account, now: .now)
+                if account.signedIn {
+                    Button("退出此设备的账号登录", role: .destructive) { logout = true }
+                        .disabled(account.busy)
+                }
+            }.padding(12)
+        }
+        .background(lcd)
+        .navigationTitle("账号与计划")
+        .confirmationDialog("退出此设备上的百词斩账号？", isPresented: $logout, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) { account.signOut() }
+            Button("取消", role: .cancel) {}
+        }
     }
 }
 
@@ -93,7 +116,8 @@ private struct PocketModeMenu: View {
                 }
             }
         }
-        PocketMenu(title: "界面模式", rows: rows, initial: current.rawValue)
+        PocketMenu(title: "", rows: rows, initial: current.rawValue)
+            .navigationTitle("界面模式")
             .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -124,8 +148,7 @@ struct PocketAppearanceSettings: View {
     @AppStorage("pocket.bootSound") private var boot = false
     @State private var cursor = 0
     @State private var unlockHint: String?
-    @State private var face = false
-    @State private var cover = false
+    @Environment(\.studyFonts) private var fonts
 
     private struct Option {
         let title: String
@@ -175,8 +198,6 @@ struct PocketAppearanceSettings: View {
                     unlockHint = "\(scenes[i])将在 \(PocketRewards.sceneThresholds[i]) XP 解锁。当前 \(awards.xp) XP。"
                 }
             },
-            Option("首页封面", "打开") { _ in cover = true },
-            Option("中英文字体", "预览") { _ in face = true },
             Option("左手确认", $left),
             scaleOption("按键大小", $scale, min: 0.88, max: 1.10, increment: 0.02),
             Option("按键位置", "\(Int((offset * 1000).rounded())) ‰") { delta in
@@ -197,14 +218,19 @@ struct PocketAppearanceSettings: View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(spacing: 4) {
-                    HStack {
-                        RoundedRectangle(cornerRadius: 5).fill(palette.shell).frame(width: 30, height: 25)
-                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(palette.ink.opacity(0.4)))
-                        Text("上下选项 · 左右调整").font(.caption)
-                        Spacer()
-                        Text("LCD").font(.caption.monospaced().bold())
-                    }.padding(.vertical, 6)
                     ForEach(values.indices, id: \.self) { i in
+                        if i == 0 || i == 6 || i == 14 {
+                            HStack(spacing: 7) {
+                                if i == 0 {
+                                    RoundedRectangle(cornerRadius: 4).fill(palette.shell).frame(width: 19, height: 16)
+                                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(palette.ink.opacity(0.4)))
+                                }
+                                Text(i == 0 ? "机身与屏幕" : i == 6 ? "按键与反馈" : "音效")
+                                    .font(fonts.chinese(14, .subheadline.bold(), relativeTo: .subheadline))
+                                Spacer()
+                                if i == 0 { Text("左右调整").font(.caption) }
+                            }.padding(.top, i == 0 ? 3 : 12).padding(.bottom, 5)
+                        }
                         optionRow(values[i], index: i, palette: palette).id(i)
                         if i == 5, let unlockHint { Text(unlockHint).font(.caption).padding(.bottom, 4) }
                     }
@@ -216,8 +242,6 @@ struct PocketAppearanceSettings: View {
         }
         .background(PocketLCD(palette: palette))
         .navigationTitle("掌机外观与按键").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $face) { StudyFontSettings().pocketExpanded() }
-        .navigationDestination(isPresented: $cover) { CoverEditor().pocketExpanded() }
         .pocketInput { key in
             switch key {
             case .up, .down:
@@ -237,14 +261,12 @@ struct PocketAppearanceSettings: View {
                 cursor = index
                 item.change(1)
             } label: {
-                Text(item.title).font(.subheadline).multilineTextAlignment(.leading)
+                Text(item.title).font(fonts.chinese(15, .subheadline, relativeTo: .subheadline)).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
             }.accessibilityIdentifier("pocket.option.\(index)")
-            if item.detail != "打开" && item.detail != "预览" {
-                Button { cursor = index; item.change(-1) } label: {
-                    Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(.rect)
-                }.accessibilityLabel("上一项，" + item.title)
-            }
+            Button { cursor = index; item.change(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(.rect)
+            }.accessibilityLabel("上一项，" + item.title)
             Text(item.detail).font(.caption.weight(.semibold)).monospacedDigit()
             Button { cursor = index; item.change(1) } label: {
                 Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(.rect)
