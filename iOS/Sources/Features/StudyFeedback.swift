@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PairPlayback: View {
+    @Environment(\.studyFonts) private var fonts
     let pair: Confusion
     var compact = false
     @State private var playing = false
@@ -21,7 +22,7 @@ struct PairPlayback: View {
                 Label(playing ? "停止对比" : "交替朗读", systemImage: playing ? "stop.fill" : "waveform")
             }
         }
-        .font(.subheadline.weight(.medium))
+        .font(fonts.chinese(15, .subheadline.weight(.medium), relativeTo: .subheadline))
         .buttonStyle(.glass).buttonBorderShape(.capsule)
         .accessibilityLabel(playing ? "停止对比" : "交替朗读")
         .accessibilityIdentifier("pair.listen")
@@ -110,6 +111,7 @@ struct MistakeWordGrid: View {
 }
 
 struct ContrastPanel: View {
+    @Environment(\.studyFonts) private var fonts
     let pair: Confusion
     let audio: Bool
     var compact = false
@@ -132,7 +134,8 @@ struct ContrastPanel: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 PronunciationContrast(pair: pair)
-                Text(pair.distinction).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                fonts.mixed(pair.distinction, size: 15, original: .subheadline, relativeTo: .subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
                 if audio { PairPlayback(pair: pair).frame(maxWidth: .infinity) }
             }
         }
@@ -142,15 +145,21 @@ struct ContrastPanel: View {
         let entry = WordInsight.lookup(term)
         return VStack(alignment: .leading, spacing: 3) {
             Label(correct ? "原正确词" : "原误选词", systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.caption.weight(.medium)).foregroundStyle(correct ? theme.correct : theme.incorrect)
-            DifferenceWord(word: term, other: other).font(.title2.bold())
+                .font(fonts.chinese(12, .caption.weight(.medium), relativeTo: .caption))
+                .foregroundStyle(correct ? theme.correct : theme.incorrect)
+            DifferenceWord(word: term, other: other).font(fonts.english(22, .title2.bold(), weight: .bold, relativeTo: .title2))
                 .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
-            if let phonetic = accent == .uk ? PaperIndex.pronunciation(term, accent: accent) : (ipa ?? entry.i) { StressMark(text: phonetic).font(.footnote).foregroundStyle(.secondary) }
+            if let phonetic = accent == .uk ? PaperIndex.pronunciation(term, accent: accent) : (ipa ?? entry.i) {
+                StressMark(text: phonetic).font(fonts.phonetic(13, .footnote, relativeTo: .footnote, text: phonetic))
+                    .foregroundStyle(.secondary)
+            }
             if let meaning {
                 Text(StudyMeaning.contrast(meaning, against: correct ? pair.otherGloss : pair.meaning))
-                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline)).fixedSize(horizontal: false, vertical: true)
             }
-            if let first = entry.p?.first { Text(first).font(.caption).foregroundStyle(.secondary) }
+            if let first = entry.p?.first {
+                fonts.mixed(first, size: 12, original: .caption, relativeTo: .caption).foregroundStyle(.secondary)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,6 +167,7 @@ struct ContrastPanel: View {
 }
 
 struct MistakeHistory: View {
+    @Environment(\.studyFonts) private var fonts
     let journal: TrainingJournal
     let word: VocabularyWord
     var audio = true
@@ -171,12 +181,12 @@ struct MistakeHistory: View {
                 if let previous, let seen {
                     ContrastPanel(pair: previous, audio: audio)
                     Text("上次误选 \(previous.wrong) · \(seen.when.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(fonts.chinese(13, .footnote, relativeTo: .footnote)).foregroundStyle(.secondary)
                 }
                 ForEach(matches) { pair in
                     LabeledContent(pair.wrong, value: "累计误选 \(pair.mistakes) 次")
                 }
-            } header: { Text("历史误选 · 本机") }
+            } header: { Text("历史误选 · 本机").font(fonts.insightHeader) }
         }
     }
 }

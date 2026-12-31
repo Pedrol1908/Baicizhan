@@ -26,26 +26,27 @@ struct PocketCue: View {
             if hint > 0 {
                 ScrollView {
                     VStack(spacing: 4) {
-                        cue(height * 0.70)
+                        cue(height * 0.70, width: box.size.width)
                             .frame(height: height * 0.70)
-                        Text(hint == 1 ? GuidedHints.first(word, kind: prompt.kind) :
-                                GuidedHints.second(word, kind: prompt.kind))
-                            .font(fonts.chinese(13, .footnote.weight(.medium), relativeTo: .footnote)).fixedSize(horizontal: false, vertical: true)
+                        let hintLine = hint == 1 ? GuidedHints.first(word, kind: prompt.kind) : GuidedHints.second(word, kind: prompt.kind)
+                        fonts.mixed(hintLine, size: 13, original: .footnote.weight(.medium), relativeTo: .footnote)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("hint.level\(hint)")
                     }.frame(width: box.size.width)
                 }.scrollBounceBehavior(.basedOnSize)
             } else {
-                cue(height).frame(width: box.size.width, height: height)
+                cue(height, width: box.size.width).frame(width: box.size.width, height: height)
             }
         }.padding(.vertical, 3)
     }
 
-    @ViewBuilder private func cue(_ height: CGFloat) -> some View {
+    @ViewBuilder private func cue(_ height: CGFloat, width: CGFloat) -> some View {
         switch prompt.kind {
         case .meaning, .wordPicture:
             HStack(spacing: 5) {
                 if let url = picture, scene, prompt.pictures == nil {
-                    photo(url, primary: false).frame(width: height * 0.88, height: height * 0.85)
+                    let share: CGFloat = word.text.count > 12 ? 0.30 : 0.45
+                    photo(url, primary: false).frame(width: min(width * share, height * 0.88), height: height * 0.85)
                 }
                 PocketWord(text: word.text, ipa: accent.phonetic(word), ink: palette.ink, scene: scene && picture == nil)
             }
@@ -232,12 +233,11 @@ struct PocketVerdict: View {
 
     private var success: some View {
         VStack(spacing: 4) {
-            Text(verbatim: word.text).font(fonts.english(29, .system(size: 29, weight: .bold, design: .rounded), weight: .bold))
-                .lineLimit(2).minimumScaleFactor(0.6)
+            PocketHeadword(text: word.text, size: 29)
             if let ipa = accent.phonetic(word) {
-                StressMark(text: ipa).font(.subheadline)
+                StressMark(text: ipa).font(fonts.phonetic(16, .subheadline, relativeTo: .subheadline, text: ipa))
             }
-            Text(verbatim: word.studyMeaning).font(fonts.chinese(17, .body.weight(.semibold), relativeTo: .body))
+            fonts.mixed(word.studyMeaning, size: 17, original: .body.weight(.semibold), relativeTo: .body)
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
 
@@ -248,7 +248,7 @@ struct PocketVerdict: View {
             let shown = response.endIndex == feedback.response.endIndex ? String(response) : String(response) + "…"
             MistakeWordGrid(target: word.text, wrong: shown, meaning: word.studyMeaning, otherGloss: nil)
             if let line = word.spellingCorrection(feedback.response) {
-                Text(line).font(.subheadline.weight(.medium))
+                fonts.mixed(line, size: 15, original: .subheadline.weight(.medium), relativeTo: .subheadline)
                     .foregroundStyle(palette.red).accessibilityIdentifier("practice.correction")
             }
             tip(MemoryCue.tip(for: word))
@@ -271,15 +271,16 @@ struct PocketVerdict: View {
                 MistakeWordGrid(target: word.text, wrong: other, meaning: word.studyMeaning, otherGloss: nil)
             } else {
                 Label(word.text + " · " + word.studyMeaning, systemImage: "checkmark")
+                    .font(fonts.chinese(17, .body, relativeTo: .body))
                     .foregroundStyle(palette.green)
-                Label(other, systemImage: "xmark").foregroundStyle(palette.red)
+                Label(other, systemImage: "xmark").font(fonts.choice(other, size: 17)).foregroundStyle(palette.red)
             }
             tip(MemoryCue.tip(for: word))
         }
     }
 
     private func tip(_ line: String) -> some View {
-        Text(line).font(fonts.chinese(13, .footnote.weight(.medium), relativeTo: .footnote)).lineSpacing(1.5)
+        fonts.mixed(line, size: 13, original: .footnote.weight(.medium), relativeTo: .footnote).lineSpacing(1.5)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("memory.tip")
     }

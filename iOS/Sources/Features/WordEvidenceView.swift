@@ -42,6 +42,7 @@ struct WordShelves: View {
 }
 
 struct HistoryRows: View {
+    @Environment(\.studyFonts) private var fonts
     let word: VocabularyWord
     let journal: TrainingJournal
     var body: some View {
@@ -49,7 +50,7 @@ struct HistoryRows: View {
             $0.wordID == word.id && $0.wordKey == word.key
         }.sorted { $0.when < $1.when }
         if let first = rows.first {
-            Section("熟练度档案 · 本机") {
+            Section {
                 LabeledContent("首次记录", value: first.when.formatted(date: .numeric, time: .omitted))
                 LabeledContent("首次答对率", value: GroupReport(rows).firstAccuracy.map { "\($0)%" } ?? "—")
                 LabeledContent("复习首答 / 错误", value: "\(rows.filter { $0.mode == .review && $0.first }.count) / \(rows.filter { !$0.correct }.count)")
@@ -58,18 +59,19 @@ struct HistoryRows: View {
                         VStack(alignment: .leading, spacing: 3) {
                             let kind = row.first ? "首答" : (row.correction == true ? "订正" : "再次作答")
                             let mark = row.guessed ? "蒙对" : (row.correct ? "答对" : "答错")
-                            Text("\(kind) · \(mark) " + (row.mistaken ?? ""))
+                            fonts.mixed("\(kind) · \(mark) " + (row.mistaken ?? ""), size: 17, original: .body, relativeTo: .body)
                             Text(row.when.formatted() + (row.reason.map { " · 可能是" + $0 } ?? ""))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(fonts.insightCaption).foregroundStyle(.secondary)
                         }
                     }
                 }
-            }
+            } header: { Text("熟练度档案 · 本机").font(fonts.insightHeader) }
         }
     }
 }
 
 struct Derivation: View {
+    @Environment(\.studyFonts) private var fonts
     let word: VocabularyWord
     @Environment(\.studyAppearance) private var theme
     var body: some View {
@@ -79,8 +81,9 @@ struct Derivation: View {
                     if !parts[i].isEmpty {
                         let ink: Color = [theme.accent, .teal, .orange][i]
                         VStack(spacing: 4) {
-                            Text(parts[i]).font(.headline).minimumScaleFactor(0.7)
-                            Text(["前缀", "词基", "后缀"][i]).font(.caption)
+                            Text(parts[i]).font(fonts.english(17, .headline, weight: .semibold, relativeTo: .headline))
+                                .minimumScaleFactor(0.7)
+                            Text(["前缀", "词基", "后缀"][i]).font(fonts.insightCaption)
                         }
                         .padding(10).background(ink.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                     }
@@ -89,39 +92,42 @@ struct Derivation: View {
             NavigationLink("探索同词基与词缀") {
                 FamilyNode(term: word.key, playable: false)
             }
-            Text("MorphyNet · 英语维基词典派生关系。仅标注有记录的构词成分。")
-                .font(.caption).foregroundStyle(.secondary)
+            fonts.mixed("MorphyNet · 英语维基词典派生关系。仅标注有记录的构词成分。",
+                        size: 12, original: .caption, relativeTo: .caption).foregroundStyle(.secondary)
         }
     }
 }
 
 struct ContrastDetails: View {
+    @Environment(\.studyFonts) private var fonts
     let pair: Confusion
     let journal: TrainingJournal
     let playable: Bool
     @State private var reverse = false
     var body: some View {
         let current = journal.records.pairs[pair.id] ?? pair
-        Section("易混词辨析 · 本机") {
+        Section {
             ContrastPanel(pair: current, audio: playable)
-            if let reason = pair.reason { Text("可能的错因 · " + reason).font(.subheadline) }
+            if let reason = pair.reason {
+                fonts.mixed("可能的错因 · " + reason, size: 15, original: .subheadline, relativeTo: .subheadline)
+            }
             if current.mistakes > 1 {
                 Label("这对词已混淆 \(current.mistakes) 次", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.subheadline.weight(.medium))
-            } else { Text("累计误选 1 次").font(.subheadline) }
-            if let date = current.previousMiss { Text("上次误选 " + date.formatted()).font(.caption) }
+                    .font(fonts.chinese(15, .subheadline.weight(.medium), relativeTo: .subheadline))
+            } else { Text("累计误选 1 次").font(fonts.chinese(15, .subheadline, relativeTo: .subheadline)) }
+            if let date = current.previousMiss { Text("上次误选 " + date.formatted()).font(fonts.insightCaption) }
             Button(current.pinned == true ? "已加入强化 · 取消优先" : "加入专项辨析训练") {
                 journal.update { records in records.pairs[pair.id]?.pinned = current.pinned != true }
             }.accessibilityIdentifier("pair.priority")
             NavigationLink("立即双向练习") {
                 ConfusionSession(queue: [current, current], journal: journal)
             }
-        }
+        } header: { Text("易混词辨析 · 本机").font(fonts.insightHeader) }
         Section {
             Button("交换顺序", systemImage: "arrow.up.arrow.down") { reverse.toggle() }
             context(reverse ? pair.wrong : pair.target)
             context(reverse ? pair.target : pair.wrong)
-        } header: { Text("对照用法") }
+        } header: { Text("对照用法").font(fonts.insightHeader) }
         footer: { Text("保留原题释义。词卡例句优先，WordNet 补充用例与本题可能属于不同义项。") }
     }
 
@@ -129,19 +135,19 @@ struct ContrastDetails: View {
         let entry = WordInsight.lookup(word)
         let source = WordSource.lookup(word)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(word).font(.headline)
+            Text(word).font(fonts.english(17, .headline, weight: .semibold, relativeTo: .headline))
             let original = VocabularyWord.normalized(pair.target) == VocabularyWord.normalized(word)
             let gloss = original ? pair.meaning : pair.otherGloss
-            if let gloss { Text(gloss).foregroundStyle(.secondary) }
+            if let gloss { fonts.mixed(gloss, size: 17, original: .body, relativeTo: .body).foregroundStyle(.secondary) }
             if let phrases = entry.p {
-                Text("学习词典 · 常用搭配").font(.caption).foregroundStyle(.secondary)
-                Text(phrases.prefix(2).joined(separator: "\n")).font(.subheadline)
+                Text("学习词典 · 常用搭配").font(fonts.insightCaption).foregroundStyle(.secondary)
+                fonts.mixed(phrases.prefix(2).joined(separator: "\n"), size: 15, original: .subheadline, relativeTo: .subheadline)
             }
             if original, let sentence = pair.targetExample, !sentence.isEmpty {
-                Text("本题词卡例句").font(.caption).foregroundStyle(.secondary)
+                Text("本题词卡例句").font(fonts.insightCaption).foregroundStyle(.secondary)
                 ReadAlong(sentence: sentence, playable: playable)
             } else if let gloss, let example = source?.usage(for: gloss) {
-                Text("WordNet · 其他语境").font(.caption).foregroundStyle(.secondary)
+                fonts.mixed("WordNet · 其他语境", size: 12, original: .caption, relativeTo: .caption).foregroundStyle(.secondary)
                 ReadAlong(sentence: example, playable: playable)
             } else if entry.p == nil {
                 Text("暂无可核对的用例").foregroundStyle(.secondary)
@@ -151,6 +157,7 @@ struct ContrastDetails: View {
 }
 
 struct PaperExamples: View {
+    @Environment(\.studyFonts) private var fonts
     let word: String
     let playable: Bool
     @State private var hits = [String: String]()
@@ -163,17 +170,17 @@ struct PaperExamples: View {
         Section {
             Button(running ? "停止检索" : (started ? "重新检索" : "查找真题语境")) { running.toggle() }
             if started {
-                Text("已检索 \(searched) 套 · 未能读取 \(failed) 套").font(.caption).foregroundStyle(.secondary)
+                Text("已检索 \(searched) 套 · 未能读取 \(failed) 套").font(fonts.insightCaption).foregroundStyle(.secondary)
                 if !running && hits.isEmpty { Text("已读卷中未找到此词形").foregroundStyle(.secondary) }
                 ForEach(hits.keys.sorted(), id: \.self) { id in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(id).font(.caption).foregroundStyle(.secondary)
+                        Text(id).font(fonts.insightCaption).foregroundStyle(.secondary)
                         ReadAlong(sentence: hits[id] ?? "", playable: playable)
                     }
                 }
             }
             Link("材料出处 · exam-quiz", destination: ExamPaper.source)
-        } header: { Text("四六级阅读") }
+        } header: { Text("四六级阅读").font(fonts.insightHeader) }
         footer: { Text("按原词形检索第三方整理的试卷。首次需联网下载，仅读取试卷，无需上传查询词。每卷显示一处，最多四处。") }
         .task(id: running) {
             guard running else { return }

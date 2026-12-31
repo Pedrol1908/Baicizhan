@@ -314,17 +314,20 @@ struct ReadAlong: View {
                     let gloss = exact?.zh ?? lemma.flatMap { WordSource.lookup($0)?.zh }
                     NavigationStack {
                         List {
-                            if let ipa = PaperIndex.pronunciation(key, accent: .current) { StressMark(text: ipa) }
-                            if let lemma { Text("原形  \(lemma)") }
+                            if let ipa = PaperIndex.pronunciation(key, accent: .current) {
+                                StressMark(text: ipa).font(fonts.phonetic(17, .body, relativeTo: .body, text: ipa))
+                            }
+                            if let lemma { fonts.mixed("原形  \(lemma)", size: 17, original: .body, relativeTo: .body) }
                             if let gloss {
-                                Text(gloss)
-                                Text("ECDICT" + (exact?.zh == nil ? " · 原形释义" : "")).font(.caption).foregroundStyle(.secondary)
+                                fonts.mixed(gloss, size: 17, original: .body, relativeTo: .body)
+                                Text("ECDICT" + (exact?.zh == nil ? " · 原形释义" : "")).font(fonts.chinese(12, .caption, relativeTo: .caption)).foregroundStyle(.secondary)
                             } else { Text("内置词典暂未收录") }
                             if playable {
                                 Button("发音", systemImage: "speaker.wave.2") { WordSpeech.shared.say(term) }
                             }
                             Button("系统词典") { system = true }
                         }
+                        .font(fonts.chinese(17, .body, relativeTo: .body))
                         .navigationTitle(term)
                         .toolbar { Button("完成") { self.term = nil } }
                         .sheet(isPresented: $system) { DictionaryPage(term: term) }

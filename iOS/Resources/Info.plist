@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.35.0</string>
+	<string>0.35.1</string>
 	<key>CFBundleVersion</key>
-	<string>67</string>
+	<string>68</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>点开始跟读后，麦克风用于在本机评估朗读节奏和音量变化。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -44,6 +44,7 @@
 		<string>ark-pixel-12px-proportional-zh_hans.ttf</string>
 		<string>ark-pixel-10px-proportional-latin.ttf</string>
 		<string>ark-pixel-12px-proportional-latin.ttf</string>
+		<string>PocketPhonetic.ttf</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

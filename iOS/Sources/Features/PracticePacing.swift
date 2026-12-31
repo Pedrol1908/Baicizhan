@@ -44,6 +44,7 @@ struct TurnCountdown: Equatable {
 }
 
 struct TurnPauseButton: View {
+    @Environment(\.studyFonts) private var fonts
     let clock: TurnCountdown
     var inline = false
     let toggle: () -> Void
@@ -54,7 +55,8 @@ struct TurnPauseButton: View {
             TimelineView(.explicit(clock.ticks())) { _ in
                 VStack(spacing: 1) {
                     Image(systemName: clock.paused ? "play.fill" : "pause.fill").font(.caption)
-                    Text(String(format: "%.1fs", clock.left())).font(.caption2.monospacedDigit())
+                    Text(String(format: "%.1fs", clock.left()))
+                        .font(inline ? fonts.english(12, .caption2.monospacedDigit()) : .caption2.monospacedDigit())
                 }.frame(width: 48, height: 48).contentShape(.circle)
             }
         }

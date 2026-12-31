@@ -59,6 +59,7 @@ jobs:
           test -s "$APP/FSRS-LICENSE.txt"
           test -f "$APP/StudyLexicon-LICENSE.txt"
           test -s "$APP/ArkPixel-OFL.txt"
+          cmp Resources/PocketPhonetic.ttf "$APP/PocketPhonetic.ttf"
           for face in ark-pixel-12px-proportional-zh_hans ark-pixel-10px-proportional-latin ark-pixel-12px-proportional-latin; do
             cmp "Resources/$face.ttf" "$APP/$face.ttf"
           done
@@ -171,6 +172,7 @@ jobs:
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketLearningMistakeCorrectionThreeCuesAndSettlement \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketReviewSettingsRetryAndTimerDoNotStealTheNextPress \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketFontSettingsKeepTheAnswerAndAllowAnotherSelection \
+            -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketLongWordAndCorrectDetails \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleFiveTabsAndDirectionalNavigation \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleSingleSettingsAndLocalLibrary \
             -only-testing:VocabularyPracticeUITests/ReviewUITests/testPocketConsoleTwoPlayersAndProfile \

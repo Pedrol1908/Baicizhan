@@ -361,6 +361,45 @@ final class ReviewUITests: XCTestCase {
     }
 
     @MainActor
+    func testPocketLongWordAndCorrectDetails() throws {
+        continueAfterFailure = false
+        // Longer than the original 12-letter bitmap limit. Exercise the
+        // default handheld style, independent of earlier font picker tests.
+        let sentence = "The app supports internationalization."
+        let translation = "此应用支持国际化。"
+        let word = Word(text: "internationalization", meaning: "国际化", example: sentence,
+                        phoneticUS: "ˌɪntərˌnæʃənələˈzeɪʃən", exampleTranslation: translation)
+        let fixture = Fixture(words: [word, Word(text: "translation", meaning: "翻译"),
+                                      Word(text: "organization", meaning: "组织"),
+                                      Word(text: "communication", meaning: "交流")],
+                              progress: [word.id: Due()])
+        let app = try pocketApp(fixture, arguments: ["-pocket.full", "YES", "-study.autoNext", "NO",
+                                                     "-study.font.en", "original", "-study.font.zh", "automatic"])
+        let start = app.buttons["practice.start.review"]
+        XCTAssertTrue(start.waitForExistence(timeout: 25))
+        start.tap()
+        let choices = app.buttons.matching(identifier: "pocket.choice")
+        let answer = choices.matching(NSPredicate(format: "label == %@", word.meaning)).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", word.text)).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(title.frame.width, 0)
+        XCTAssertLessThanOrEqual(title.frame.maxY, choices.allElementsBoundByIndex.map { $0.frame.minY }.min() ?? 0)
+        capture(app, name: "pocket-long-word")
+        answer.tap()
+        app.buttons["pocket.confirm"].tap()
+        XCTAssertTrue(app.staticTexts["pocket.correct"].waitForExistence(timeout: 10))
+        XCTAssertEqual(choices.count, 0)
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(app.staticTexts[sentence].exists)
+        XCTAssertEqual(app.staticTexts["example.translation"].firstMatch.label, translation)
+        capture(app, name: "pocket-long-correct")
+        app.buttons["word.insight"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["insight.done"].waitForExistence(timeout: 10))
+        capture(app, name: "pocket-long-insight")
+    }
+
+    @MainActor
     func testPocketReviewSettingsRetryAndTimerDoNotStealTheNextPress() throws {
         continueAfterFailure = false
         let target = Word(text: "adapt", meaning: "适应", example: "We adapt to change.", phoneticUS: "əˈdæpt")

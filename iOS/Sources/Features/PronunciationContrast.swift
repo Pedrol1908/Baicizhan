@@ -27,6 +27,7 @@ extension Confusion {
 }
 
 struct PronunciationContrast: View {
+    @Environment(\.studyFonts) private var fonts
     let pair: Confusion
     @AppStorage(PracticeAccent.preference) private var accent = PracticeAccent.us
     @Environment(\.studyAppearance) private var theme
@@ -52,7 +53,7 @@ struct PronunciationContrast: View {
             text.append(glyph)
         }
         text.append(AttributedString("/"))
-        return Text(text)
+        return Text(text).font(fonts.phonetic(15, .subheadline, relativeTo: .subheadline, text: value))
     }
 
     var body: some View {
@@ -64,7 +65,7 @@ struct PronunciationContrast: View {
                 phonemes(b, other: a, tint: theme.incorrect).frame(maxWidth: .infinity, alignment: .leading)
             }.font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("contrast.sounds")
-            if a == b { Text("两条音标相同，留意拼写与语境。").font(.caption) }
+            if a == b { Text("两条音标相同，留意拼写与语境。").font(fonts.chinese(12, .caption, relativeTo: .caption)) }
         }
     }
 }

@@ -114,6 +114,26 @@ private struct PocketBitmap {
     ])
 }
 
+/// Share one live typeface across long words, phrases and the answer panel.
+/// A regular headword shrinks as a unit instead of breaking in the middle.
+struct PocketHeadword: View {
+    @Environment(\.studyFonts) private var fonts
+    let text: String
+    let size: CGFloat
+
+    static func lines(_ text: String) -> Int {
+        text.count > 26 || text.contains(where: \.isWhitespace) ? 2 : 1
+    }
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(fonts.english(size, .system(size: size, weight: .bold), weight: .bold))
+            .lineLimit(Self.lines(text)).minimumScaleFactor(0.18)
+            .multilineTextAlignment(.center)
+            .accessibilityLabel(Text(verbatim: text))
+    }
+}
+
 struct PocketWord: View {
     @Environment(\.studyFonts) private var fonts
     let text: String
@@ -170,14 +190,15 @@ struct PocketWord: View {
                         .frame(maxHeight: h * 0.56)
                         .accessibilityElement(children: .ignore).accessibilityLabel(text)
                     } else {
-                        Text(verbatim: text)
-                            .font(fonts.english(h * 0.35, .system(size: h * 0.35, weight: .bold, design: .rounded), weight: .bold))
-                            .lineLimit(2).minimumScaleFactor(0.52).multilineTextAlignment(.center)
+                        PocketHeadword(text: text, size: min(74, max(14, h * 0.35)))
                     }
                     if let ipa, !ipa.isEmpty {
                         let clean = ipa.trimmingCharacters(in: CharacterSet(charactersIn: "/[] "))
-                        Text(verbatim: "/\(clean)/").font(.system(size: min(22, max(13, h * 0.155)), weight: .medium))
-                            .lineLimit(1).minimumScaleFactor(0.7)
+                        let size = min(22, max(13, h * 0.155))
+                        let line = "/\(clean)/"
+                        Text(verbatim: line)
+                            .font(fonts.phonetic(size, .system(size: size, weight: .medium), text: line))
+                            .lineLimit(1).minimumScaleFactor(0.42)
                     }
                 }
                 .frame(width: w * (landscape ? 0.635 : 0.97))

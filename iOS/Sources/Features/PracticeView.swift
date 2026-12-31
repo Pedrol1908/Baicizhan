@@ -1396,7 +1396,7 @@ struct PracticeView: View {
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel(spellingFocused ? "收起键盘" : "返回今天").accessibilityIdentifier("pocket.back")
                     Text("拼写 · \(progress.completed)/\(progress.total)")
-                        .font(.subheadline.bold().monospacedDigit()).accessibilityIdentifier("pocket.stage")
+                        .font(fonts.chinese(15, .subheadline.bold().monospacedDigit())).accessibilityIdentifier("pocket.stage")
                     Spacer(minLength: 0)
                     if spellingFocused {
                         Button(action: settings) {
@@ -1422,7 +1422,7 @@ struct PracticeView: View {
                         if hintVisible {
                             Text(page.hintLevel == 1 ? GuidedHints.first(word, kind: .spelling)
                                  : GuidedHints.second(word, kind: .spelling))
-                                .font(.subheadline).accessibilityIdentifier("hint.level\(page.hintLevel)")
+                                .font(fonts.chinese(15, .subheadline)).accessibilityIdentifier("hint.level\(page.hintLevel)")
                         }
                         spellingInput(feedback: nil, palette: palette)
                     }

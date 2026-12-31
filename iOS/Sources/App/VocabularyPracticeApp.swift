@@ -176,10 +176,11 @@ private struct AccountTabs: View {
             #if DEBUG && targetEnvironment(simulator)
             .modifier(TestPracticeViewport())
             #endif
+            .modifier(StudyFontScope(pocket: pocket))
         }
         .environment(\.pocketFull, useShell)
         .environment(\.studyAppearance, appearance)
-        .modifier(StudyFontScope())
+        .modifier(StudyFontScope(pocket: useShell))
         .alert("操作未完成", isPresented: Binding(
             get: { store.alert != nil && presentation == nil },
             set: { shown in if !shown { store.alert = nil } }

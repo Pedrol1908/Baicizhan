@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Used only when the word has already been revealed.
 struct MemoryTipView: View {
+    @Environment(\.studyFonts) private var fonts
     let text: String
     var count: Int?
     private let extras: [String]
@@ -25,28 +26,29 @@ struct MemoryTipView: View {
             HStack(alignment: .firstTextBaseline) {
                 Label("助记小技巧", systemImage: "lightbulb.fill")
                     .foregroundStyle(theme.accent)
-                    .font(.subheadline.weight(.semibold))
+                    .font(fonts.chinese(15, .subheadline.weight(.semibold), relativeTo: .subheadline))
                 Spacer(minLength: 4)
                 if let count, count > 0 {
-                    Text("误选 \(count) 次").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("误选 \(count) 次").font(fonts.chinese(12, .caption.monospacedDigit(), relativeTo: .caption)).foregroundStyle(.secondary)
                 }
                 if !extras.isEmpty {
                     Button(expanded ? "收起" : "更多", systemImage: expanded ? "chevron.up" : "chevron.down") {
                         expanded.toggle()
                     }
-                    .font(.caption.weight(.semibold))
+                    .font(fonts.chinese(12, .caption.weight(.semibold), relativeTo: .caption))
                     .buttonStyle(.borderless).tint(theme.accent)
                     .accessibilityIdentifier("memory.more")
                 }
             }
-            Text(text)
-                .font(.callout).lineSpacing(3)
+            fonts.mixed(text, size: 16, original: .callout, relativeTo: .callout)
+                .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("memory.tip")
             if expanded {
                 Divider()
                 ForEach(extras, id: \.self) { line in
-                    Text(line).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    fonts.mixed(line, size: 15, original: .subheadline, relativeTo: .subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("memory.line")
                 }
             }

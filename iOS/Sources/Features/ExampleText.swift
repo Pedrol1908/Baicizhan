@@ -57,7 +57,7 @@ struct ExampleText: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if WordSpeech.shared.cursor.estimated && WordSpeech.shared.cursor.sentence == sentence {
-                Text("逐词位置估算").font(.caption2).foregroundStyle(.secondary)
+                Text("逐词位置估算").font(fonts.chinese(11, .caption2, relativeTo: .caption2)).foregroundStyle(.secondary)
                     .offset(y: 14).allowsHitTesting(false)
             }
         }

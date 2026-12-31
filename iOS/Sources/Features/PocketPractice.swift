@@ -226,6 +226,7 @@ struct PocketPractice<Tools: View>: View {
     }
 
     private func status(_ width: CGFloat) -> some View {
+        let size = max(11.5, width * 0.031)
         let label = [book, round.mode.title, progress.title].compactMap { $0 }.joined(separator: " · ")
         // The feedback panel already identifies a correction. VoiceOver
         // still announces the full book, mode and stage.
@@ -248,7 +249,7 @@ struct PocketPractice<Tools: View>: View {
             }
             Text(visible)
                 .accessibilityLabel(Text(label))
-                .font(fonts.chinese(max(11.5, width * 0.031), .system(size: max(11.5, width * 0.031), weight: .bold, design: .rounded)))
+                .font(fonts.chinese(size, .system(size: size, weight: .bold)))
                 .truncationMode(.head).accessibilityIdentifier("pocket.stage")
             Spacer(minLength: 2)
             HStack(spacing: 2) {
@@ -265,7 +266,7 @@ struct PocketPractice<Tools: View>: View {
                 .monospacedDigit().layoutPriority(1).accessibilityIdentifier("pocket.progress")
                 .accessibilityLabel("已完成 \(progress.completed) / \(progress.total)")
         }
-        .font(.system(size: max(11.5, width * 0.031), weight: .bold, design: .rounded))
+        .font(fonts.english(size, .system(size: size, weight: .bold), weight: .bold))
         .lineLimit(1).minimumScaleFactor(0.78)
     }
 
@@ -341,6 +342,7 @@ struct PocketPractice<Tools: View>: View {
 
 // Zero-delay turns never mount an intermediate explanation or lock input.
 private struct PocketInstantResult: View {
+    @Environment(\.studyFonts) private var fonts
     let text: String
     let start: TimeInterval
     let palette: PocketPalette
@@ -350,7 +352,8 @@ private struct PocketInstantResult: View {
             if finished {
                 Image(systemName: "book").accessibilityHidden(true)
             } else {
-                Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(palette.green)
+                Label(text, systemImage: "checkmark.circle.fill")
+                    .font(fonts.chinese(12, .caption.bold())).foregroundStyle(palette.green)
             }
         }
         .task {

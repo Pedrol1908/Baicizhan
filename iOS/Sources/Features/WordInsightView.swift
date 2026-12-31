@@ -105,43 +105,18 @@ struct WordInsightSheet: View {
                 if let comparison {
                     ContrastDetails(pair: comparison, journal: journal, playable: store.state.allowsReplay)
                 }
-                Section {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            StudyHeadword(word: word, enabled: store.state.allowsReplay)
-                                .font(fonts.english(34, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle))
-                            if let ipa = preferredAccent.phonetic(word) { StressMark(text: ipa).foregroundStyle(.secondary) }
-                            Text(word.studyMeaning).font(fonts.chinese(17, .body, relativeTo: .body)).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        StarWord(word: word, journal: journal, identifier: "insight.star")
-                    }
-                    if store.state.allowsReplay {
-                        HStack {
-                            sound("美音", language: "en-US", recording: word.audioUS, ipa: PracticeAccent.us.phonetic(word))
-                            sound("英音", language: "en-GB", recording: word.audioUK, ipa: PracticeAccent.uk.phonetic(word))
-                            Button(slow ? "0.75×" : "1.0×") { slow.toggle() }
-                                .buttonStyle(.glass).accessibilityIdentifier("word.slow")
-                                .accessibilityLabel(slow ? "恢复正常语速" : "调到慢速")
-                        }
-                        Text("有词卡录音时优先播放原音，缺失或加载失败时使用对应口音的系统朗读。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let mastery {
-                        Text("\(mastery.level) · 上次学习 \(mastery.previous) · \(mastery.source)")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
+                wordCard
                 Section {
                     if let saved = journal.insights.cards[word.key], !saved.note.isEmpty {
-                        Text(saved.note).accessibilityIdentifier("word.savedNote")
+                        fonts.mixed(saved.note, size: 17, original: .body, relativeTo: .body)
+                            .accessibilityIdentifier("word.savedNote")
                     }
                     Button("编辑个人助记", systemImage: "square.and.pencil") { noteOpen = true }
                         .accessibilityIdentifier("word.note")
                     MemoryTipView(word)
-                } header: { Text("我的助记") }
+                } header: { Text("我的助记").font(fonts.insightHeader) }
                 if let sentence = word.example, !sentence.isEmpty {
-                    Section("词卡例句") {
+                    Section {
                         ExampleText(sentence: sentence, word: word, revealed: true,
                                     interactive: true, playable: store.state.allowsReplay)
                         Button("查看语法拆解", systemImage: "text.magnifyingglass") { grammar = true }
@@ -150,9 +125,9 @@ struct WordInsightSheet: View {
                             SentenceSpeechButton(sentence: sentence, audio: word.sentenceAudioURL)
                                 .buttonStyle(.borderless)
                         }
-                    }
+                    } header: { Text("词卡例句").font(fonts.insightHeader) }
                 }
-                Section("本机学习") {
+                Section {
                     NavigationLink("记忆预测与五项能力") {
                         SingleWordAnalysis(word: word, journal: journal)
                     }.accessibilityIdentifier("word.analysis")
@@ -162,7 +137,7 @@ struct WordInsightSheet: View {
                             ContextPairs(journal: journal, preferred: [word.key], only: word.key)
                         }
                     }
-                }
+                } header: { Text("本机学习").font(fonts.insightHeader) }
                 LexicalSections(word: word, entry: entry, lookup: { dictionary = $0 })
                 MistakeHistory(journal: journal, word: word, audio: store.state.allowsReplay)
                 HistoryRows(word: word, journal: journal)
@@ -170,14 +145,23 @@ struct WordInsightSheet: View {
                 if let question {
                     let notes = IssueNote.suspect(word, labels: Array(question.displayLabels(for: word).values))
                     if !notes.isEmpty {
-                        Section("资源自检") { ForEach(notes, id: \.self) { Text($0) } }
+                        Section {
+                            ForEach(notes, id: \.self) { fonts.mixed($0, size: 17, original: .body, relativeTo: .body) }
+                        } header: { Text("资源自检").font(fonts.insightHeader) }
                     }
                 }
                 Section { Button("打开系统词典") { dictionary = word.text } }
             }
+            .font(fonts.chinese(17, .body, relativeTo: .body))
             .navigationTitle("单词详解")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if fonts.pixelChinese {
+                    ToolbarItem(placement: .principal) {
+                        Text("单词详解").font(fonts.chinese(17, .headline, relativeTo: .headline))
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
                 if let question {
                     ToolbarItem(placement: .topBarLeading) {
                         Menu {
@@ -191,7 +175,9 @@ struct WordInsightSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }.accessibilityIdentifier("insight.done")
+                    Button("完成") { dismiss() }
+                        .font(fonts.chinese(17, .headline, relativeTo: .headline))
+                        .accessibilityIdentifier("insight.done")
                 }
             }
             .sheet(isPresented: $noteOpen) {
@@ -209,15 +195,57 @@ struct WordInsightSheet: View {
         .onChange(of: phase) { _, next in if next != .active { WordSpeech.shared.stop() } }
     }
 
+    private var wordCard: some View {
+        Section {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    StudyHeadword(word: word, enabled: store.state.allowsReplay)
+                        .font(fonts.english(34, .largeTitle.bold(), weight: .bold, relativeTo: .largeTitle))
+                        .lineLimit(fonts.pocket ? PocketHeadword.lines(word.text) : nil)
+                        .minimumScaleFactor(fonts.pocket ? 0.32 : 1)
+                    if let ipa = preferredAccent.phonetic(word) {
+                        StressMark(text: ipa)
+                            .font(fonts.phonetic(17, .body, relativeTo: .body, text: ipa))
+                            .foregroundStyle(.secondary)
+                    }
+                    fonts.mixed(word.studyMeaning, size: 17, original: .body, relativeTo: .body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                StarWord(word: word, journal: store.training, identifier: "insight.star")
+            }
+            if store.state.allowsReplay {
+                HStack {
+                    sound("美音", language: "en-US", recording: word.audioUS, ipa: PracticeAccent.us.phonetic(word))
+                    sound("英音", language: "en-GB", recording: word.audioUK, ipa: PracticeAccent.uk.phonetic(word))
+                    Button(slow ? "0.75×" : "1.0×") { slow.toggle() }
+                        .font(fonts.english(17, .body, relativeTo: .body))
+                        .buttonStyle(.glass).accessibilityIdentifier("word.slow")
+                        .accessibilityLabel(slow ? "恢复正常语速" : "调到慢速")
+                }
+                Text("有词卡录音时优先播放原音，缺失或加载失败时使用对应口音的系统朗读。")
+                    .font(fonts.insightCaption).foregroundStyle(.secondary)
+            }
+            if let mastery {
+                Text("\(mastery.level) · 上次学习 \(mastery.previous) · \(mastery.source)")
+                    .font(fonts.chinese(15, .subheadline, relativeTo: .subheadline)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func sound(_ title: String, language: String, recording: String?, ipa: String?) -> some View {
         let original = recording?.lowercased().hasPrefix("https://") == true
         return Button {
             WordSpeech.shared.say(word.text, audioURL: recording, language: language, speed: slow ? 0.75 : 1)
         } label: {
             VStack(spacing: 4) {
-                Label(title, systemImage: "speaker.wave.2.fill").font(.subheadline.bold())
-                Text(original ? "词卡原音" : "系统朗读").font(.caption)
-                if let ipa, !ipa.isEmpty { Text(ipa).font(.caption) }
+                Label(title, systemImage: "speaker.wave.2.fill")
+                    .font(fonts.chinese(15, .subheadline.bold(), relativeTo: .subheadline))
+                Text(original ? "词卡原音" : "系统朗读").font(fonts.insightCaption)
+                if let ipa, !ipa.isEmpty {
+                    Text(ipa).font(fonts.phonetic(12, .caption, relativeTo: .caption, text: ipa))
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                }
             }.frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderless)
@@ -225,14 +253,22 @@ struct WordInsightSheet: View {
     }
 }
 
+extension StudyFonts {
+    var insightCaption: Font { chinese(12, .caption, relativeTo: .caption) }
+    var insightHeader: Font? {
+        pixelChinese ? chinese(15, .subheadline, relativeTo: .subheadline) : nil
+    }
+}
+
 private struct LexicalSections: View {
+    @Environment(\.studyFonts) private var fonts
     let word: VocabularyWord
     let entry: WordInsight
     let lookup: (String) -> Void
     @Environment(\.studyAppearance) private var theme
 
     var body: some View {
-        Section("构词与词形") {
+        Section {
             Derivation(word: word)
             if let parts = entry.m {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -242,51 +278,62 @@ private struct LexicalSections: View {
                             let fields = part.split(separator: " ", maxSplits: 1)
                             let color: Color = index == 0 ? theme.accent : index == 1 ? .teal : .orange
                             VStack(spacing: 5) {
-                                Text(String(fields.first ?? "")).font(.title3.bold())
-                                if fields.count == 2 { Text(String(fields[1])).font(.caption) }
+                                Text(String(fields.first ?? ""))
+                                    .font(fonts.english(20, .title3.bold(), weight: .bold, relativeTo: .title3))
+                                if fields.count == 2 { Text(String(fields[1])).font(fonts.insightCaption) }
                             }.padding(9).background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
                 }.accessibilityIdentifier("insight.roots")
-                Text("内置学习词典 · 构词助记，含规则拆分。历史来源可在词典原文核对。").font(.caption).foregroundStyle(.secondary)
+                Text("内置学习词典 · 构词助记，含规则拆分。历史来源可在词典原文核对。")
+                    .font(fonts.insightCaption).foregroundStyle(.secondary)
             }
             if word.key.allSatisfy({ $0.isLetter || $0 == "-" }), !word.key.isEmpty,
                let url = URL(string: "https://en.wiktionary.org/wiki/" + word.key + "#English") {
-                Link("核对历史词源 · Wiktionary 英语词条", destination: url).font(.footnote)
+                Link(destination: url) {
+                    fonts.mixed("核对历史词源 · Wiktionary 英语词条", size: 13, original: .footnote, relativeTo: .footnote)
+                }
             }
             if !entry.forms.isEmpty {
-                ForEach(entry.forms, id: \.self) { form in Text(form).font(.subheadline) }
+                ForEach(entry.forms, id: \.self) { form in
+                    fonts.mixed(form, size: 15, original: .subheadline, relativeTo: .subheadline)
+                }
             } else if entry.m == nil && WordSource.roots[word.key] == nil {
                 Text("暂无可靠的构词或变形记录。").foregroundStyle(.secondary)
             }
-        }
+        } header: { Text("构词与词形").font(fonts.insightHeader) }
         Section {
             Text(entry.sample).bold().accessibilityIdentifier("insight.frequency")
             if let senses = entry.g {
-                Text("常考义项 · 独立标注样本").font(.caption).foregroundStyle(.secondary)
-                ForEach(senses, id: \.self) { Text($0).font(.subheadline) }
+                Text("常考义项 · 独立标注样本").font(fonts.insightCaption).foregroundStyle(.secondary)
+                ForEach(senses, id: \.self) {
+                    fonts.mixed($0, size: 15, original: .subheadline, relativeTo: .subheadline)
+                }
             }
-        } header: { Text("四六级考频") }
+        } header: { Text("四六级考频").font(fonts.insightHeader) }
         footer: {
             Text("按原词形统计四级 2016–2018 年 6 套、六级 2020–2026 年 20 套的段落匹配和仔细阅读。义项另取四级 2021–2025 年材料与六级 39 套选词填空，次数不可相加。")
         }
         if let phrases = entry.p {
-            Section("常用搭配") {
-                ForEach(phrases, id: \.self) { phrase in Text(phrase) }
-            }
+            Section {
+                ForEach(phrases, id: \.self) { phrase in
+                    fonts.mixed(phrase, size: 17, original: .body, relativeTo: .body)
+                }
+            } header: { Text("常用搭配").font(fonts.insightHeader) }
         }
         if entry.s != nil || entry.a != nil || entry.d != nil {
             Section {
                 HStack {
                     Spacer()
-                    Text(word.text).bold().padding(.horizontal, 16).padding(.vertical, 8)
+                    Text(word.text).font(fonts.english(17, .body.bold(), weight: .bold, relativeTo: .body))
+                        .padding(.horizontal, 16).padding(.vertical, 8)
                         .background(theme.accent.opacity(0.14), in: Capsule())
                     Spacer()
                 }
                 relation("近义", entry.s, "equal.circle", theme.accent)
                 relation("反义", entry.a, "arrow.left.and.right.circle", .orange)
                 relation("同根与派生", entry.d, "point.3.connected.trianglepath.dotted", .teal)
-            } header: { Text("词汇关系图") }
+            } header: { Text("词汇关系图").font(fonts.insightHeader) }
               footer: { Text("点词查义。关系来自不同义项与词性，请结合例句辨别。") }
         }
     }
@@ -294,10 +341,13 @@ private struct LexicalSections: View {
     @ViewBuilder private func relation(_ title: String, _ terms: [String]?, _ icon: String, _ color: Color) -> some View {
         if let terms, !terms.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Label(title, systemImage: icon).font(.caption.bold()).foregroundStyle(color)
+                Label(title, systemImage: icon)
+                    .font(fonts.chinese(12, .caption.bold(), relativeTo: .caption)).foregroundStyle(color)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], alignment: .leading) {
                     ForEach(terms, id: \.self) { item in
-                        Button(item) { lookup(item) }.buttonStyle(.bordered).tint(color)
+                        Button(item) { lookup(item) }
+                            .font(fonts.english(17, .body, relativeTo: .body))
+                            .buttonStyle(.bordered).tint(color)
                     }
                 }
             }
